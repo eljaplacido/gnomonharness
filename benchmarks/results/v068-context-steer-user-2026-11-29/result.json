@@ -1,0 +1,201 @@
+{
+  "spec": "E-CONTEXT #301 dropped-step digest (steer_role=user, benchmarks/results/v068-nextgen/PRE-REGISTRATION.md), GBS-REPORTING v0.2",
+  "level": "harness",
+  "result_type": "comparison",
+  "preregistration": {
+    "url": "benchmarks/results/v068-nextgen/PRE-REGISTRATION.md",
+    "commit": "af786126c"
+  },
+  "harness": {
+    "name": "gnomon",
+    "version": "0.6.8",
+    "build": "gnomon/0.6.8+09c96aac4-dirty",
+    "commit": "09c96aac4bde2003c5329cf28da2b255505578dc"
+  },
+  "harness_config_hash": {
+    "off": [
+      "347559f23a5f8c51e2261af32fe97365370f7161f40d03cf9a6399b4ec1a64fe"
+    ],
+    "digest": [
+      "824f25d214fb1440a91586edd7badceb5507197ab5bb8360042c8e7f84be19b2"
+    ]
+  },
+  "models": [
+    {
+      "id": "qwen3.6-35b",
+      "endpoint": "http://127.0.0.1:18080/v1/chat/completions",
+      "lane": "local",
+      "billing": "$0 (local llama-server)"
+    }
+  ],
+  "hardware": {
+    "platform": "Linux aarch64",
+    "os": "Linux-6.17.0-1014-nvidia-aarch64-with-glibc2.39",
+    "kernel": "6.17.0-1014-nvidia",
+    "node": "v22.22.2",
+    "python": "3.12.3",
+    "machine": "gx10 (NVIDIA GB10, local llama-server :18080)"
+  },
+  "apparatus": {
+    "runner": "benchmarks/v068-ab/run_context.mjs",
+    "suite": "context",
+    "tasks": [
+      "ctx-01-deploy",
+      "ctx-02-billing",
+      "ctx-03-auth",
+      "ctx-04-storage",
+      "ctx-05-queue",
+      "ctx-06-search",
+      "ctx-07-mlserve",
+      "ctx-08-telemetry"
+    ],
+    "waves": 2,
+    "max_context_tokens": 6200,
+    "steer_role": "user",
+    "order": "interleaved, alternating arm order by wave"
+  },
+  "n": {
+    "tasks": 8,
+    "waves": 2,
+    "arms": 2,
+    "trials_planned": 32,
+    "trials_run": 32
+  },
+  "validity": {
+    "pass": 16,
+    "fail": 16,
+    "timeout": 0,
+    "apparatus_failure": 0,
+    "excluded": 0,
+    "sum_equals_planned": true
+  },
+  "mde": "8 multi-shard tasks x 2 paired waves (16 paired cells/arm); mechanism endpoints (early-fact recall, trim counts, early re-reads) directly resolvable",
+  "resolution": "n/a: comparison result",
+  "primary": {
+    "contrast": "digest - off",
+    "solved": {
+      "a_mean": 1.0,
+      "b_mean": 0.0,
+      "boot95": [
+        1.0,
+        1.0
+      ],
+      "est": 1.0,
+      "mcnemar": {
+        "a_only": 16,
+        "b_only": 0,
+        "both": 0,
+        "neither": 0,
+        "p": 3.0517578125e-05,
+        "pairs": 16
+      },
+      "n_tasks": 8,
+      "signflip95": [
+        0.9999999992000003,
+        1.0000000007999996
+      ],
+      "signflip_exact": true,
+      "signflip_p": 0.0078125,
+      "tasks_neg": 0,
+      "tasks_pos": 8,
+      "tasks_zero": 0,
+      "verdict": "better"
+    },
+    "hidden_share": {
+      "a_mean": 1.0,
+      "b_mean": 0.4791625,
+      "boot95": [
+        0.5,
+        0.55209375
+      ],
+      "est": 0.5208375000000001,
+      "n_tasks": 8,
+      "signflip95": [
+        0.4999999995916652,
+        0.5555666668101873
+      ],
+      "signflip_exact": true,
+      "signflip_p": 0.0078125,
+      "tasks_neg": 0,
+      "tasks_pos": 8,
+      "tasks_zero": 0,
+      "verdict": "better"
+    },
+    "mechanism": {
+      "off": {
+        "early_recall_rate": 0.0417,
+        "late_recall_rate": 0.9167,
+        "cells_with_trims": 16,
+        "mean_trims": 3.25,
+        "mean_dropped": 19.75,
+        "total_early_rereads": 6,
+        "cells_with_early_reread": 1
+      },
+      "digest": {
+        "early_recall_rate": 1,
+        "late_recall_rate": 1,
+        "cells_with_trims": 16,
+        "mean_trims": 3,
+        "mean_dropped": 18,
+        "total_early_rereads": 0,
+        "cells_with_early_reread": 0
+      }
+    }
+  },
+  "profile": "n/a: comparison result",
+  "reliability": {
+    "per_arm_solve_rate": {
+      "off": 0,
+      "digest": 1
+    },
+    "per_arm_hidden_share": {
+      "off": 0.4792,
+      "digest": 1
+    }
+  },
+  "cost": {
+    "usd_total": 0.0,
+    "note": "Local llama-server inference ($0 cloud spend)",
+    "tokens": {
+      "off": {
+        "tokens_in_total": 844582,
+        "tokens_out_total": 22501,
+        "mean_tokens_in": 52786,
+        "mean_tokens_out": 1406
+      },
+      "digest": {
+        "tokens_in_total": 834342,
+        "tokens_out_total": 20225,
+        "mean_tokens_in": 52146,
+        "mean_tokens_out": 1264
+      }
+    }
+  },
+  "telemetry": {
+    "audit_enabled": true,
+    "mean_tool_steps": {
+      "off": 14.69,
+      "digest": 13.81
+    }
+  },
+  "latency": {
+    "mean_wall_s": {
+      "off": 32.03,
+      "digest": 30.26
+    },
+    "started_at": "2026-11-29T10:03:41.835Z",
+    "finished_at": "2026-11-29T10:20:19.511Z"
+  },
+  "incidents": [],
+  "deviations": [
+    "Tests the concrete #301 opt-in key `[context] digest = true` vs default (`false`) under `max_context_tokens = 6200` and `steer_role = \"user\"` (10 pointer-chained shards totaling ~12k est tokens so working-set trimming fires reliably). 8 tasks x 2 waves = 32 live cells (draft pre-registration targeted 16 tasks)."
+  ],
+  "traces": {
+    "cells_csv": "benchmarks/results/v068-context-steer-user-2026-11-29/cells.csv",
+    "cells_jsonl": "benchmarks/results/v068-context-steer-user-2026-11-29/cells.jsonl",
+    "analysis_json": "benchmarks/results/v068-context-steer-user-2026-11-29/analysis.json",
+    "analysis_txt": "benchmarks/results/v068-context-steer-user-2026-11-29/analysis.txt"
+  },
+  "scope": "system",
+  "authorship": "author-run"
+}
