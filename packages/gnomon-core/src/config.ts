@@ -4691,6 +4691,47 @@ for (const [roleName, rawRole] of Object.entries(config.roles ?? {})) {
     }
   }
 
+  // ── [context] digest = true on a local lane with undeclared steer_role ───
+  //
+  // Dropped-step digests are emitted as mid-conversation system messages.
+  // Local chat templates such as llama.cpp serving Qwen3.6 silently drop
+  // mid-conversation `role: "system"` messages on HTTP 200 (never triggering
+  // steerRoleAdapted): E-CONTEXT (2026-11-29) measured 0/24 vs 0/24 solves
+  // under default steer_role = "system" and 16/16 vs 0/16 under
+  // steer_role = "user". An explicit `steer_role = "system"` is left alone.
+  if (resolveDigest(config)) {
+    const localImplicit = new Set<string>();
+    for (const def of Object.values(config.roles ?? {})) {
+      const eps = [
+        def?.endpoint ?? (def?.model ? "local" : undefined),
+        def?.fallback?.endpoint,
+        def?.escalate?.endpoint,
+      ];
+      for (const ep of eps) {
+        if (!ep) continue;
+        const block = declared[ep];
+        if (block?.steer_role !== undefined) continue;
+        const url = block?.url ?? BUILTIN_ENDPOINTS[ep]?.url;
+        if (url && isLocalEndpoint(url)) localImplicit.add(ep);
+      }
+    }
+    const list = [...localImplicit].sort();
+    if (list.length > 0) {
+      problems.push({
+        where: ".gnomon/config.toml [context] digest",
+        problem:
+          `digest = true, but local endpoint${list.length === 1 ? "" : "s"} ${list.join(", ")} ` +
+          `leave${list.length === 1 ? "s" : ""} steer_role undeclared (default "system"): ` +
+          `local chat templates such as llama.cpp/Qwen3 silently drop mid-conversation system messages ` +
+          `on HTTP 200, making [gnomon context digest] invisible to the model.`,
+        fix:
+          `Declare steer_role = "user" under [endpoints.${list[0]}] so dropped-step digests are ` +
+          `sent as user messages (or steer_role = "system" if you verified your template keeps them).`,
+        fatal: false,
+      });
+    }
+  }
+
   // ── exec = "docker" on the default image (#208) ──────────────────────────
   //
   // The container contains; it does not carry the project. debian:stable-slim

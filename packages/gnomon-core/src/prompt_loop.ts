@@ -6016,6 +6016,9 @@ export const DIGEST_TOTAL_CHARS = 16_000;
 /**
  * The facts a dropped tool result carries, for a digest line: its first
  * non-empty line, then up to three distinct `key: value` / `key=value` lines.
+ * Strips `read`'s line-number (`N\t`) and hashline (`N:xx|`) prefixes so
+ * `key: value` lines on lines 2..N are recognized and the 70-char clip is
+ * spent on content rather than line numbers.
  * Pure: the same result gives the same text on every machine.
  */
 export function resultFacts(content: string): string[] {
@@ -6035,11 +6038,14 @@ export function resultFacts(content: string): string[] {
   const { exit, lines } = resultLines(content);
   const clip = (l: string) => (l.length > 70 ? `${l.slice(0, 70)}…` : l);
   const facts: string[] = exit !== undefined ? [`exit ${exit}`] : [];
-  if (lines.length === 0) return facts;
-  facts.push(clip(lines[0]!));
+  const cleanLines = lines
+    .map((l) => l.replace(/^(?:\d+\t|\d+:[0-9a-f]{2}\|)/, "").trim())
+    .filter((l) => l !== "");
+  if (cleanLines.length === 0) return facts;
+  facts.push(clip(cleanLines[0]!));
   const kv = /^[A-Za-z_][\w.\-]{0,40}\s*[:=]\s*\S/;
   let more = 0;
-  for (const l of lines.slice(1)) {
+  for (const l of cleanLines.slice(1)) {
     if (more >= 3) break;
     if (kv.test(l) && !facts.includes(clip(l))) {
       facts.push(clip(l));

@@ -124,6 +124,35 @@ describe("dropped-step digest", () => {
     ]);
   });
 
+  it("strips read line-number and hashline prefixes so key: value lines on lines 2..N are captured", () => {
+    const numbered = [
+      "    1\t# service config header",
+      "    2\tplain comment line",
+      "    3\tapi_port: 8443",
+      "    4\tregion=eu-west-1",
+      "    5\tmax_retries: 4",
+      "    6\textra_key: ignored-fourth",
+    ].join("\n");
+    expect(resultFacts(numbered)).toEqual([
+      "# service config header",
+      "api_port: 8443",
+      "region=eu-west-1",
+      "max_retries: 4",
+    ]);
+
+    const hashlined = [
+      "1:a3|",
+      "2:b4|# shard header",
+      "3:c5|token_prefix: cobalt-99",
+      "4:d6|next_file=hop_02.cfg",
+    ].join("\n");
+    expect(resultFacts(hashlined)).toEqual([
+      "# shard header",
+      "token_prefix: cobalt-99",
+      "next_file=hop_02.cfg",
+    ]);
+  });
+
   it("a bash result's exit line and stdout header are not 'the first line'", () => {
     expect(resultFacts("exit: 0\nstdout:\nNEEDLE-1: code is amber-4037\nhash hash")).toEqual(["exit 0", "NEEDLE-1: code is amber-4037"]);
     expect(resultFacts("exit: 2\nstderr:\nboom: failed to open x")).toEqual(["exit 2", "boom: failed to open x"]);
@@ -139,6 +168,38 @@ describe("dropped-step digest", () => {
     expect(resolveDigest(cfgWith(""))).toBe(false);
     expect(resolveDigest(cfgWith("\n[context]\ndigest = true\n"))).toBe(true);
     expect(auditSurface(cfgWith('\n[context]\ndigest = "yes"\n')).some((p) => p.fatal && p.where.includes("digest"))).toBe(true);
+  });
+
+  it("auditSurface warns when [context] digest = true meets a local endpoint with undeclared steer_role", () => {
+    const baseRoles = { smol: { model: "qwen3.6-35b", endpoint: "local_llm", tools: ["read"] } };
+    const mk = (epBlock: string, digest = true) => {
+      const cfg = cfgWith(`${epBlock}\n${digest ? "[context]\ndigest = true\n" : ""}`);
+      cfg.roles = baseRoles as unknown as typeof cfg.roles;
+      return cfg;
+    };
+
+    const implicitLocal = auditSurface(mk('\n[endpoints.local_llm]\nurl = "http://127.0.0.1:18080/v1/chat/completions"\nkind = "openai"\n'));
+    const warn = implicitLocal.find((p) => p.where.includes("[context] digest"));
+    expect(warn).toBeDefined();
+    expect(warn!.fatal).toBe(false);
+    expect(warn!.problem).toContain("local_llm");
+    expect(warn!.fix).toContain('steer_role = "user"');
+
+    // Explicit steer_role = "user" clears the warning.
+    const steerUser = auditSurface(mk('\n[endpoints.local_llm]\nurl = "http://127.0.0.1:18080/v1/chat/completions"\nkind = "openai"\nsteer_role = "user"\n'));
+    expect(steerUser.some((p) => p.where.includes("[context] digest"))).toBe(false);
+
+    // Explicit steer_role = "system" is respected as the operator's choice.
+    const steerSystem = auditSurface(mk('\n[endpoints.local_llm]\nurl = "http://127.0.0.1:18080/v1/chat/completions"\nkind = "openai"\nsteer_role = "system"\n'));
+    expect(steerSystem.some((p) => p.where.includes("[context] digest"))).toBe(false);
+
+    // Cloud endpoints do not warn.
+    const cloud = auditSurface(mk('\n[endpoints.local_llm]\nurl = "https://openrouter.ai/api/v1/chat/completions"\nkind = "openai"\n'));
+    expect(cloud.some((p) => p.where.includes("[context] digest"))).toBe(false);
+
+    // Digest off does not warn.
+    const digestOff = auditSurface(mk('\n[endpoints.local_llm]\nurl = "http://127.0.0.1:18080/v1/chat/completions"\nkind = "openai"\n', false));
+    expect(digestOff.some((p) => p.where.includes("[context] digest"))).toBe(false);
   });
 });
 
@@ -179,7 +240,12 @@ function turnSurface(url: string, extra: string): string {
   writeFileSync(join(root, ".gnomon", "system.md"), "Read what you are asked to read.\n");
   writeFileSync(join(root, ".gnomon", "tools.toml"), `[[tools]]\nname = "read"\ndescription = "Read a file."\nenabled = true\n`);
   for (let i = 1; i <= 16; i++) {
-    writeFileSync(join(root, `f${i}.txt`), `secret_${i}: value-${i}\n` + Array.from({ length: 40 }, (_, k) => `file ${i} line ${k} ${"abcdefghij".repeat(7)}`).join("\n") + "\n");
+    writeFileSync(
+      join(root, `f${i}.txt`),
+      `# header for shard ${i}\nsecret_${i}: value-${i}\n` +
+        Array.from({ length: 40 }, (_, k) => `file ${i} line ${k} ${"abcdefghij".repeat(7)}`).join("\n") +
+        "\n"
+    );
   }
   return root;
 }
