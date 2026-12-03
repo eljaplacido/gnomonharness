@@ -2921,6 +2921,14 @@ digest = true
   cache. When the total is spent, the oldest lines of the newest message give
   way and it says how many.
 - **Never digested away:** the system prompt and the pinned task text.
+- **Local endpoints (`steer_role = "user"`):** the digest is sent as a
+  mid-conversation steering message. Local chat templates such as `llama.cpp`
+  serving Qwen3.6 silently drop mid-conversation `role: "system"` messages on
+  HTTP 200 — in `E-CONTEXT` (2026-11-29), `[context] digest = true` went from
+  **0/24** solves under default `steer_role = "system"` to **16/16 (100%)**
+  once `steer_role = "user"` was declared on the endpoint. `auditSurface`
+  warns when `digest = true` meets a local endpoint with undeclared
+  `steer_role`.
 - **Recorded:** `counters.digest` (`trims`, `steps`, `chars`) on every turn
   of a surface that declares it.
 
