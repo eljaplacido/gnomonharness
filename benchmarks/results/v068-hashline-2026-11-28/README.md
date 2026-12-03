@@ -40,7 +40,7 @@
 ## Mechanism Observations & Limits
 
 1. **Why `hashline` regressed on `qwen3.6-35b`:** `qwen3.6-35b` already achieves **0/109 (0.0%)** edit errors with standard `str_replace`, so there was no string-matching failure floor for `hashline` to eliminate. Under `hashline`, the model incurred **14/108 (13.0%)** `stale anchor` / `refused` errors across multi-hunk edits, occasionally mis-scoped line ranges (producing partial fixes on `csv-stream-escape`, `js-event-bus`, `ledger-rounding`, `repeated-guards`), and paid **+44.6% higher input tokens** due to `LINE:HASH|` prefixes and retry turns.
-2. **Telemetry note discovered by measuring:** `counters.per_tool.edit.refusals` reported `0` in both arms even though `tool_log` recorded 14 `edit <file> — stale anchor` / `edit <file> — refused` entries under `hashline`. Both numbers are reported in `result.json` (`edit_refusals_counter` vs `edit_tool_log_failures`).
+2. **Telemetry bucket note:** Under gnomon's exit-code contract, `edit` failures (`stale anchor`, `old_text not found`, invalid anchors) return `TOOL_FAILED` (code 11 → `apparatus_failure`), so they increment `counters.per_tool.edit.apparatus` (**14/108** in `hashline` vs **0/109** in `str_replace`) rather than `counters.per_tool.edit.refusals` (which counts policy/sandbox/approval refusals, code 2–4, `0` in both arms). Both counts are preserved in `cells.csv` and `result.json`.
 3. **Scope limit:** Single local model (`qwen3.6-35b`, 11 synthetic brownfield tasks, 3 waves). Results do not rule out `hashline` helping models that have high `str_replace` mismatch rates; they show it is **harmful** as a blanket default on models already strong at `str_replace`.
 
 ## Artifacts

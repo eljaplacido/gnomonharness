@@ -309,6 +309,205 @@ def build_st0_result(result_dir: Path, prereg_commit: str) -> dict:
     return doc
 
 
+def build_context_result(result_dir: Path, prereg_commit: str) -> dict:
+    summary = json.loads((result_dir / "summary.json").read_text(encoding="utf-8"))
+    analysis = json.loads((result_dir / "analysis.json").read_text(encoding="utf-8"))
+    arms = summary["arms"]
+    contrast = analysis["contrasts"][0]
+    planned = sum(a["cells"] for a in arms.values())
+    total_solves = sum(a["solves"] for a in arms.values())
+    total_valid = sum(a["valid"] for a in arms.values())
+    total_app = sum(a["apparatus_failures"] for a in arms.values())
+    total_fail = total_valid - total_solves
+    n_tasks = len(summary["tasks"])
+    waves = summary["waves"]
+    paired_per_arm = n_tasks * waves
+    steer_role = "user" if "steer-user" in result_dir.name else "system"
+
+    doc = {
+        "spec": f"E-CONTEXT #301 dropped-step digest (steer_role={steer_role}, benchmarks/results/v068-nextgen/PRE-REGISTRATION.md), GBS-REPORTING v0.2",
+        "level": "harness",
+        "result_type": "comparison",
+        "preregistration": {
+            "url": "benchmarks/results/v068-nextgen/PRE-REGISTRATION.md",
+            "commit": prereg_commit,
+        },
+        "harness": {
+            "name": "gnomon",
+            "version": "0.6.8",
+            "build": summary.get("harness", ""),
+            "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        },
+        "harness_config_hash": {arm: info["surface_hashes"] for arm, info in arms.items()},
+        "models": [{"id": summary["model"], "endpoint": summary["endpoint"], "lane": "local", "billing": "$0 (local llama-server)"}],
+        "hardware": hardware_info(),
+        "apparatus": {
+            "runner": "benchmarks/v068-ab/run_context.mjs",
+            "suite": summary["suite"],
+            "tasks": summary["tasks"],
+            "waves": waves,
+            "max_context_tokens": 6200,
+            "steer_role": steer_role,
+            "order": "interleaved, alternating arm order by wave",
+        },
+        "n": {"tasks": n_tasks, "waves": waves, "arms": len(arms), "trials_planned": planned, "trials_run": planned},
+        "validity": {
+            "pass": total_solves,
+            "fail": total_fail,
+            "timeout": 0,
+            "apparatus_failure": total_app,
+            "excluded": 0,
+            "sum_equals_planned": (total_solves + total_fail + total_app) == planned,
+        },
+        "mde": f"{n_tasks} multi-shard tasks x {waves} paired waves ({paired_per_arm} paired cells/arm); mechanism endpoints (early-fact recall, trim counts, early re-reads) directly resolvable",
+        "resolution": "n/a: comparison result",
+        "primary": {
+            "contrast": "digest - off",
+            "solved": contrast["solved"],
+            "hidden_share": contrast["hidden_share"],
+            "mechanism": {
+                arm: {
+                    "early_recall_rate": info["early_recall_rate"],
+                    "late_recall_rate": info["late_recall_rate"],
+                    "cells_with_trims": info["cells_with_trims"],
+                    "mean_trims": info["mean_trims"],
+                    "mean_dropped": info["mean_dropped"],
+                    "total_early_rereads": info["total_early_rereads"],
+                    "cells_with_early_reread": info["cells_with_early_reread"],
+                }
+                for arm, info in arms.items()
+            },
+        },
+        "profile": "n/a: comparison result",
+        "reliability": {
+            "per_arm_solve_rate": {arm: info["solve_rate"] for arm, info in arms.items()},
+            "per_arm_hidden_share": {arm: info["mean_hidden_share"] for arm, info in arms.items()},
+        },
+        "cost": {
+            "usd_total": 0.0,
+            "note": "Local llama-server inference ($0 cloud spend)",
+            "tokens": {
+                arm: {
+                    "tokens_in_total": info["tokens_in_total"],
+                    "tokens_out_total": info["tokens_out_total"],
+                    "mean_tokens_in": info["mean_tokens_in"],
+                    "mean_tokens_out": info["mean_tokens_out"],
+                }
+                for arm, info in arms.items()
+            },
+        },
+        "telemetry": {"audit_enabled": True, "mean_tool_steps": {arm: info["mean_tool_steps"] for arm, info in arms.items()}},
+        "latency": {"mean_wall_s": {arm: info["mean_wall_s"] for arm, info in arms.items()}, "started_at": summary["started_at"], "finished_at": summary["finished_at"]},
+        "incidents": [],
+        "deviations": [
+            f"Tests the concrete #301 opt-in key `[context] digest = true` vs default (`false`) under `max_context_tokens = 6200` and `steer_role = \"{steer_role}\"` (10 pointer-chained shards totaling ~12k est tokens so working-set trimming fires reliably). {n_tasks} tasks x {waves} waves = {planned} live cells (draft pre-registration targeted 16 tasks).",
+        ],
+        "traces": {
+            "cells_csv": str((result_dir / "cells.csv").relative_to(ROOT)),
+            "cells_jsonl": str((result_dir / "cells.jsonl").relative_to(ROOT)),
+            "analysis_json": str((result_dir / "analysis.json").relative_to(ROOT)),
+            "analysis_txt": str((result_dir / "analysis.txt").relative_to(ROOT)),
+        },
+        "scope": "system",
+        "authorship": "author-run",
+    }
+    (result_dir / "result.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    return doc
+
+
+def build_parallel_result(result_dir: Path, prereg_commit: str) -> dict:
+    summary = json.loads((result_dir / "summary.json").read_text(encoding="utf-8"))
+    analysis = json.loads((result_dir / "analysis.json").read_text(encoding="utf-8"))
+    arms = summary["arms"]
+    contrast = analysis["contrasts"][0]
+    planned = sum(a["cells"] for a in arms.values())
+    total_solves = sum(a["solves"] for a in arms.values())
+    total_valid = sum(a["valid"] for a in arms.values())
+    total_app = sum(a["apparatus_failures"] for a in arms.values())
+    total_fail = total_valid - total_solves
+    n_tasks = len(summary["tasks"])
+    waves = summary["waves"]
+    paired_per_arm = n_tasks * waves
+
+    doc = {
+        "spec": "E-PARALLEL local-only lane L3 vs L1 (benchmarks/results/v068-nextgen/PRE-REGISTRATION.md), GBS-REPORTING v0.2",
+        "level": "harness",
+        "result_type": "comparison",
+        "preregistration": {
+            "url": "benchmarks/results/v068-nextgen/PRE-REGISTRATION.md",
+            "commit": prereg_commit,
+        },
+        "harness": {
+            "name": "gnomon",
+            "version": "0.6.8",
+            "build": summary.get("harness", ""),
+            "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        },
+        "harness_config_hash": {arm: info["surface_hashes"] for arm, info in arms.items()},
+        "models": [{"id": summary["model"], "endpoint": summary["endpoint"], "lane": "local", "billing": "$0 (local llama-server)"}],
+        "hardware": hardware_info(),
+        "apparatus": {
+            "runner": "benchmarks/v068-ab/run_parallel.mjs",
+            "suite": summary["suite"],
+            "tasks": summary["tasks"],
+            "waves": waves,
+            "max_parallel": 1,
+            "order": "interleaved, alternating arm order by wave",
+        },
+        "n": {"tasks": n_tasks, "waves": waves, "arms": len(arms), "trials_planned": planned, "trials_run": planned},
+        "validity": {
+            "pass": total_solves,
+            "fail": total_fail,
+            "timeout": 0,
+            "apparatus_failure": total_app,
+            "excluded": 0,
+            "sum_equals_planned": (total_solves + total_fail + total_app) == planned,
+        },
+        "mde": f"{n_tasks} hard brownfield tasks x {waves} paired waves ({paired_per_arm} paired cells/arm); local-only arms L3 (--attempts 3) vs L1 (k=1)",
+        "resolution": "n/a: comparison result",
+        "primary": {
+            "contrast": "L3 - L1",
+            "solved": contrast["solved"],
+            "hidden_share": contrast["hidden_share"],
+            "mechanism": {
+                arm: {
+                    "check_pass_rate": info["check_pass_rate"],
+                    "mean_attempts_run": info["mean_attempts_run"],
+                    "early_stop_cells": info["early_stop_cells"],
+                    "chosen_attempt_gt1": info["chosen_attempt_gt1"],
+                }
+                for arm, info in arms.items()
+            },
+        },
+        "profile": "n/a: comparison result",
+        "reliability": {
+            "per_arm_solve_rate": {arm: info["solve_rate"] for arm, info in arms.items()},
+            "per_arm_hidden_share": {arm: info["mean_hidden_share"] for arm, info in arms.items()},
+        },
+        "cost": {
+            "usd_total": 0.0,
+            "note": "Local llama-server inference ($0 cloud spend); HYB and CLD arms remain pending",
+            "tokens": {arm: {"tokens_total": info["tokens_total"], "mean_tokens_total": info["mean_tokens_total"]} for arm, info in arms.items()},
+        },
+        "telemetry": {"audit_enabled": True},
+        "latency": {"mean_wall_s": {arm: info["mean_wall_s"] for arm, info in arms.items()}, "started_at": summary["started_at"], "finished_at": summary["finished_at"]},
+        "incidents": [],
+        "deviations": [
+            f"Local-only subset of E-PARALLEL (L3 vs L1 at $0 cloud spend on {n_tasks} non-saturating brownfield tasks x {waves} waves = {planned} cells; HYB cloud-rescue and CLD cloud-only Terminal-Bench arms remain pending).",
+        ],
+        "traces": {
+            "cells_csv": str((result_dir / "cells.csv").relative_to(ROOT)),
+            "cells_jsonl": str((result_dir / "cells.jsonl").relative_to(ROOT)),
+            "analysis_json": str((result_dir / "analysis.json").relative_to(ROOT)),
+            "analysis_txt": str((result_dir / "analysis.txt").relative_to(ROOT)),
+        },
+        "scope": "system",
+        "authorship": "author-run",
+    }
+    (result_dir / "result.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    return doc
+
+
 if __name__ == "__main__":
     mode = sys.argv[1]
     out_dir = Path(sys.argv[2]).resolve()
@@ -354,6 +553,10 @@ if __name__ == "__main__":
         )
     elif mode == "st0":
         build_st0_result(out_dir, prereg_commit="af786126c")
+    elif mode == "context":
+        build_context_result(out_dir, prereg_commit="af786126c")
+    elif mode == "parallel-local":
+        build_parallel_result(out_dir, prereg_commit="af786126c")
     else:
         raise SystemExit(f"Unknown mode: {mode}")
     print(f"Wrote {out_dir / 'result.json'}")
