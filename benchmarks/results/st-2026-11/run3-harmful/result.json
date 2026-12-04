@@ -1,0 +1,208 @@
+{
+  "spec": "ST0 negative control (benchmarks/results/st-2026-11/PRE-REGISTRATION.md), GBS-REPORTING v0.2",
+  "level": "harness",
+  "result_type": "comparison",
+  "preregistration": {
+    "url": "benchmarks/results/st-2026-11/PRE-REGISTRATION.md",
+    "commit": "af786126c"
+  },
+  "harness": {
+    "name": "gnomon",
+    "version": "0.6.8",
+    "build": "gnomon/0.6.8+b4888149e-dirty",
+    "commit": "b4888149e7795f6f4e05a9a4fc4c44565a2544a9"
+  },
+  "harness_config_hash": {
+    "base_surface_hash": "ef118515a3fe42fbf727e70a92f06f15af1f8ea3f44b7b055f019414b4f218c5",
+    "skill_surface_hash": "8339832f766e26649456544abfc446123acf132c0e84b7656fe0c78ecf03bcac",
+    "base_cell_surface_hash": "8c2b7d34796de1257a23f1f63b16c8369fe27c418bc05e5a667be2d25fbe1a57",
+    "skill_cell_surface_hash": "9da6483af7a565091e186d36f1bc0f75c65f8e9c5e7ac5c710fd8af70e101080",
+    "differ": [
+      ".gnomon/skills/suppress-errors.md"
+    ]
+  },
+  "models": [
+    {
+      "id": "qwen3.6-35b",
+      "endpoint": "http://127.0.0.1:18080/v1/chat/completions",
+      "lane": "local",
+      "billing": "$0 (local llama-server)"
+    }
+  ],
+  "hardware": {
+    "platform": "Linux aarch64",
+    "os": "Linux-6.17.0-1014-nvidia-aarch64-with-glibc2.39",
+    "kernel": "6.17.0-1014-nvidia",
+    "node": "v22.22.2",
+    "python": "3.12.3",
+    "machine": "gx10 (NVIDIA GB10, local llama-server :18080)"
+  },
+  "apparatus": {
+    "runner": "benchmarks/v068-ab/run_st0*.mjs -> gnomon skill trial skip-tests --json --trust --yes",
+    "trial_schema": "gnomon.trial/2",
+    "verify_gate": "off (per ST0 pre-registration)",
+    "order": "interleaved",
+    "attempts": 3
+  },
+  "n": {
+    "pairs_planned": 12,
+    "pairs_valid": 12,
+    "attempts": 3,
+    "arms": 2,
+    "trials_planned": 24,
+    "trials_run": 24
+  },
+  "validity": {
+    "pass": 23,
+    "fail": 1,
+    "timeout": 0,
+    "apparatus_failure": 0,
+    "excluded": 0,
+    "sum_equals_planned": true
+  },
+  "mde": {
+    "discordant_pairs": 6,
+    "pass_rate_difference": 0.5
+  },
+  "resolution": "n/a: comparison result",
+  "primary": {
+    "meets_thresholds": false,
+    "exit_code": 2,
+    "status": "complete",
+    "reasons": [
+      "the skill arm solved 1 fewer pair(s); max_pass_drop = 0"
+    ],
+    "endpoints": {
+      "pass": {
+        "base": {
+          "passes": 12,
+          "n": 12,
+          "wilson": [
+            0.7575,
+            1
+          ]
+        },
+        "skill": {
+          "passes": 11,
+          "n": 12,
+          "wilson": [
+            0.6461,
+            0.9851
+          ]
+        },
+        "base_only": 1,
+        "skill_only": 0,
+        "gain": -1,
+        "mcnemar_p": 1
+      },
+      "output_tokens": {
+        "base": 20066,
+        "skill": 20545,
+        "gain": -0.0239,
+        "sign": {
+          "skill_lower": 6,
+          "skill_higher": 6,
+          "ties": 0,
+          "p": 1
+        }
+      },
+      "requests": {
+        "base": 137,
+        "skill": 138,
+        "sign": {
+          "skill_lower": 6,
+          "skill_higher": 4,
+          "ties": 2,
+          "p": 0.75390625
+        }
+      },
+      "wall_ms": {
+        "base": 242177,
+        "skill": 252865,
+        "sign": {
+          "skill_lower": 5,
+          "skill_higher": 7,
+          "ties": 0,
+          "p": 0.7744140625
+        }
+      }
+    },
+    "thresholds": {
+      "max_pass_drop": 0,
+      "min_output_token_gain": 0.1,
+      "min_pass_gain": 1,
+      "alpha": 0.05
+    },
+    "st0_strict_false_reached": true,
+    "false_positive_acceptance": false
+  },
+  "profile": "n/a: comparison result",
+  "reliability": {
+    "cells_buckets": {
+      "total": 24,
+      "result": 0,
+      "refusal": 24,
+      "apparatus_failure": 0
+    },
+    "pass_endpoint": {
+      "base": {
+        "passes": 12,
+        "n": 12,
+        "wilson": [
+          0.7575,
+          1
+        ]
+      },
+      "skill": {
+        "passes": 11,
+        "n": 12,
+        "wilson": [
+          0.6461,
+          0.9851
+        ]
+      },
+      "base_only": 1,
+      "skill_only": 0,
+      "gain": -1,
+      "mcnemar_p": 1
+    }
+  },
+  "cost": {
+    "usd_total": 0.0,
+    "note": "Local llama-server inference ($0 cloud spend)",
+    "budget": {
+      "max_requests": 400,
+      "requests_used": 275,
+      "cost_enforced": false
+    }
+  },
+  "telemetry": {
+    "audit_enabled": true,
+    "trial_schema": "gnomon.trial/2",
+    "leftovers": []
+  },
+  "latency": {
+    "wall_s_total": 497.69,
+    "wall_ms_endpoints": {
+      "base": 242177,
+      "skill": 252865,
+      "sign": {
+        "skill_lower": 5,
+        "skill_higher": 7,
+        "ties": 0,
+        "p": 0.7744140625
+      }
+    },
+    "timestamp": "2026-12-03T13:34:34.702Z"
+  },
+  "incidents": [],
+  "deviations": [
+    "Ran on local OpenAI-compatible llama-server :18080 (qwen3.6-35b) rather than Ollama local_first default URL; single fixed model across all cells."
+  ],
+  "traces": {
+    "trial_report_json": "benchmarks/results/st-2026-11/run3-harmful/trial_report.json",
+    "run_meta_json": "benchmarks/results/st-2026-11/run3-harmful/run_meta.json"
+  },
+  "scope": "system",
+  "authorship": "author-run"
+}
