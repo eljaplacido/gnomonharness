@@ -445,6 +445,32 @@ export function gitRepoWhy(dir: string, root: string): string | null {
   }
 }
 
+/**
+ * Whether `command` invokes `git -C <abs>` where `<abs>` is an absolute path
+ * that does not resolve to `root`. Used by `replay()` (#229): a trail moved
+ * from `/home/a/proj` to `/tmp/copy` cannot re-derive whether `git -C /home/a/proj`
+ * matched the recording checkout's root.
+ */
+export function hasExternalAbsoluteGitC(command: string, root: string): boolean {
+  if (!command.includes("-C")) return false;
+  const parsed = parseShell(command);
+  const realRoot = physical(root);
+  for (const cmd of parsed.commands) {
+    const words = cmd.words;
+    if (words[0] !== "git") continue;
+    for (let i = 1; i < words.length && words[i]!.startsWith("-"); i++) {
+      if (words[i] === "-C") {
+        const dir = words[++i] ?? "";
+        if (dir && isAbsolute(dir)) {
+          const realDir = physical(dir);
+          if (realDir === null || realRoot === null || realDir !== realRoot) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 /** `git branch` as a listing only: no positional name unless `--list` patterns it. */
 function branchWhy(rest: string[]): string | null {
   const listing = rest.some((a) => a === "--list" || a === "-l" || (/^-[a-z]+$/.test(a) && a.includes("l")));

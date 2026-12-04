@@ -820,6 +820,34 @@ describe("limits replay publishes rather than papering over", () => {
     expect(r.harness.status).toBe("unknown");
     expect(r.notes.some((n) => /names no harness build/.test(n))).toBe(true);
   });
+
+  it("marks absolute git -C outside the replaying root as uncheckable under readonly_bash (#229)", () => {
+    const config = surface({
+      "policy.toml": `[approval]\ngate = "on_write"\nreadonly_bash = "allow"\n`,
+    });
+    const hash = surfaceHash(config);
+    const path = trail([
+      ["session_start", { surface_hash: hash, harness: HARNESS, roles: ["implement", "review"], record: "metadata" }],
+      [
+        "tool_call",
+        {
+          role: "implement",
+          tool: "bash",
+          target: "git -C /home/original/checkout status",
+          gated: false,
+          code: 0,
+          bucket: "result",
+          summary: "bash — git status",
+        },
+      ],
+      ["session_end", { turns: 0, surface_hash: hash }],
+    ]);
+    const r = replay(path, config, { harness: HARNESS });
+    const gated = check(r, "tool_call", "gated")!;
+    expect(gated.status).toBe("uncheckable");
+    expect(gated.note).toMatch(/git -C with an absolute path outside the replaying root/);
+    expect(r.verdict).toBe("clean");
+  });
 });
 
 describe("session_resume", () => {
