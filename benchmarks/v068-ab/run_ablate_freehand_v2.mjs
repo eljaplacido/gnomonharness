@@ -632,16 +632,32 @@ function preregState() {
   return { ok: true, sha256: sha256(text), commit: git(["log", "-1", "--format=%H", "--", PREREG], REPO_ROOT) };
 }
 
-async function modelListed(endpoint, model) {
+// A single failed probe ended two live runs on 2026-12-06 ("fetch failed" at a
+// unit boundary while llama-server stayed up and answered curl). Network-level
+// failures are retried on a fresh connection with backoff (~1 min) before the
+// run stops; a reachable server that does not list the model still stops at once.
+async function modelListed(...args) {
+  const delays = [2, 4, 8, 15, 30];
+  let r = await modelListedOnce(...args);
+  for (const d of delays) {
+    if (r.ok || !r.network) return r;
+    console.log(`[probe] ${r.why}; retrying in ${d} s`);
+    await new Promise((res) => setTimeout(res, d * 1000));
+    r = await modelListedOnce(...args);
+  }
+  return r;
+}
+
+async function modelListedOnce(endpoint, model) {
   const base = endpoint.replace(/\/v1\/chat\/completions\/?$/, "").replace(/\/+$/, "");
   try {
-    const res = await fetch(`${base}/v1/models`, { signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(`${base}/v1/models`, { headers: { connection: "close" }, signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return { ok: false, why: `GET ${base}/v1/models -> HTTP ${res.status}` };
     const body = await res.json();
     const ids = [...(body.data ?? []).map((m) => m.id), ...(body.models ?? []).flatMap((m) => [m.name, m.model, ...(m.aliases ?? [])])].filter(Boolean);
     return ids.includes(model) ? { ok: true, ids } : { ok: false, why: `GET ${base}/v1/models does not list ${model} (lists: ${ids.join(", ") || "nothing"})` };
   } catch (e) {
-    return { ok: false, why: `GET ${base}/v1/models failed: ${e instanceof Error ? e.message : String(e)}` };
+    return { ok: false, network: true, why: `GET ${base}/v1/models failed: ${e instanceof Error ? e.message : String(e)}${e?.cause?.code ? ` (${e.cause.code})` : ""}` };
   }
 }
 
