@@ -220,3 +220,118 @@ node benchmarks/v068-ab/run_ablate_freehand_v2.mjs
 
 <!-- **Amendment N (YYYY-MM-DD HH:MMZ; written BEFORE | AFTER reading any outcome).** What changed, why, and
      which cells it affects. Never edit text above this line after the pre-registration commit. -->
+
+**Amendment 1 (2026-12-06 18:45Z; written BEFORE any real-model cell, so before reading any outcome: no
+E-FREEHAND v2 cell against qwen3.6-35b exists).** Independent review found six defects in the design above.
+All are fixed here and in the runner (commit `b9ec3bb6e6a15efcd302e1da4dc9e1dd19b5292b`). Where this amendment
+and the text above disagree, **this amendment governs**. It affects every cell, because no cell has run yet.
+
+**A1.1 Cell layout (supersedes the single scratch repo of §3, the hashes in §2/§3, and `expected_pins.json`).**
+Defect: all 8 stubs and visible tests sat in one scratch repo, and `[verify]` runs `python3 -m unittest discover
+-q` over the whole repo. With `steer_role = "user"`, every cell that wrote a file received a hand-back saying the
+suite failed because of 7 modules it was never asked to touch, even when the target task was solved. So the
+`verify` arm compared "an always-failing hand-back" against "none". Fix: **one scratch repo per task**, holding
+only that task's module and visible test file, plus a `.gnomon/` that is byte-identical across tasks. Only
+`trials/` differs, and `trials/` is withheld from the cell surface hash. The runner asserts that all 8 repos give
+identical arm hashes, and checks the layout deterministically (`cell_layout_verification.json`, written on every
+dry and live start; the live run refuses if it fails). In a copy of each task repo, the declared `[verify]`
+command exits 1 on the stub and 0 with the naive or the reference solution. `fixture_verification.json` now also
+records the `[verify]` exit per variant (stub 1, naive 0, reference 0, for all 8 tasks, identical over 2 reps).
+The `[verify]` hand-back therefore fires only when the target task's own visible tests fail. New pins (dry run at
+the commit above; the build hash is unchanged):
+
+| Arm | Cell surface hash |
+|---|---|
+| base | `5f9e676103dded1fdb61962c73f03d247db9ed63de14b5dbbf93b804bc393cf1` |
+| `system:workflow` | `83c32c57c4a347ca24747af5ecba1811e08f2b7860f81e24293a4c433a12a46d` |
+| `system:edge-case-checklist` | `b18bd7da1e963eaa8f46e666fdc4e63c21ff7a714188e400f180d2d2e52a58dd` |
+| `skill:python-defensive` | `d3e4e072bd297b3349515b570388e16d918938a9468f174f9764dbb0446a32a9` |
+| `verify` | `517d3be23257330aebdc7568e6b7839a4f816fe00619814c7cf656954a299585` |
+| `system:team-calendar` (placebo) | `7fc974f9cf1faba86a61b350d95f3bb418a0deabc857d596d6bc17390a54f44c` |
+
+The hashes changed for two reasons: the layout, and the `[audit] dir` line (A1.2). The task set (sha256
+`f3d2aca7…`) and the build (`117fcf81…`) are unchanged.
+
+**A1.2 Per-cell traces (supersedes the audit sentence of §3).** Defect: eval disposes each cell's clone, and the
+cell's audit trail inside it goes with the clone. The runner archived only the scratch repo's eval records, and
+only on a normal exit. Fix: `[audit] dir = "/tmp/gnomon-freehand-v2-audit"`, a fixed absolute path outside every
+clone. It is a constant because it is part of the surface hash. After every unit, in a `finally`, the runner moves
+that directory's contents into `raw/<unit>/audit/`, so a unit that crashes keeps its trails too. At live start it
+archives leftovers to `raw/_audit_orphan/`, and at exit, including a throw, it archives anything remaining to
+`raw/_audit/`. Only then does it delete the scratch. A runner lock (`/tmp/gnomon-freehand-v2-audit.runner.lock`)
+stops two runners from sharing the directory. An earlier unfinished attempt's `raw/<unit>/` is moved to
+`raw/_failed_attempts/`, never deleted. Per cell, the runner derives from the trails `verify_runs`,
+`verify_failed`, `verify_last_passed`, `tool_calls`, `files_written` and `wrote_outside_task`. Cells map to
+trails by run order, and the mapping is refused (`trail_map_ok = false`) if the counts differ. These fields are
+**descriptive**: they let the mechanism questions (did verify fire, was it heeded, what changed) be answered from
+the record.
+
+**A1.3 Kit verdict words (supersedes the command in §7).** Defect: the kit's default non-inferiority margin of
+0.10 prints "non-inferior" at a floor or ceiling, which is the overclaim docs/EVIDENCE.md retracted. Fix: the
+registered command adds `--margin -1` (no margin) and reads `cells_kit.csv`, which holds confirmatory rows only
+(A1.6):
+
+```
+python3 benchmarks/kit/analyze_paired.py benchmarks/results/v068-freehand-v2/cells_kit.csv \
+  --pairs "ablated@system.workflow:base@system.workflow,ablated@system.edge-case-checklist:base@system.edge-case-checklist,ablated@skill.python-defensive:base@skill.python-defensive,ablated@verify:base@verify,ablated@system.team-calendar:base@system.team-calendar" \
+  --aa "ablated@system.team-calendar:base@system.team-calendar" \
+  --margin -1 --alpha 0.05 --seed 20261112 --json benchmarks/results/v068-freehand-v2/analysis.json
+```
+
+The kit's per-contrast verdict field is unadjusted, so it is **superseded by the §7/A1.4 verdict words** and is
+never quoted as a result.
+
+**A1.4 Mechanism test (supersedes the mechanism bullet of §7).** Defect: the task-cluster sign-flip over 8 tasks
+has a smallest attainable p of 2/256 ≈ 0.0078. Holm's first step needs p < 0.0125, which only "all 8 tasks
+strictly the same sign" reaches. One tie gives p = 0.0156, so the endpoint was close to unreachable. Fix: the
+registered mechanism test is a **pair-level paired sign-flip over a component's valid pairs (24 at full n)**,
+exact over all 2^m sign vectors of the m non-zero hidden-share differences (`summary.json`
+`hidden_share_pair_signflip_p`), Holm-adjusted across the 4 real components (`hidden_share_pair_signflip_p_holm`).
+It assumes what McNemar already assumes: within a unit, base and ablated cells are exchangeable under the null.
+It supports a claim about **these 8 tasks**, which is §1's claim, not about a task population. For 24 pairs
+with no zeros, the smallest p is 2^-23. By normal approximation, it has 80% power for a standardised mean pair
+difference (mean / SD of the per-pair hidden-share differences) of about 0.57 at α = 0.05, or about 0.68 at α =
+0.0125. Verdict: **"removal lowered (raised) hidden share"** iff the delta is negative (positive) and its
+Holm-adjusted p < 0.05. Otherwise **"not shown"**. The kit's task-cluster sign-flip and bootstrap stay beside it
+as a **robustness check**. If the cluster interval includes 0, the write-up says the effect is "on these 8 tasks;
+not shown to hold across tasks". The primary pass endpoint is unchanged (exact McNemar, Holm across 4, plus the
+kit's cluster bootstrap below or above 0). Its Holm-adjusted p is `mcnemar_p_holm`.
+
+**A1.5 Noise floor (supersedes the noise-floor bullet of §7).** Defect: the rule compared a net delta with the
+base-vs-base flip rate, which is a gross discordance (~2p(1−p), 0.42–0.50 in the hoped-for band). That put a
+second bar above the MDE, so any real effect would have been relabelled as noise. Fix: a real component is
+"within the measured noise floor" on an endpoint iff its delta lies **inside the placebo delta's task-stratified
+bootstrap 95% interval** (`within_noise_floor_pass`, `within_noise_floor_hidden_share`; pairs resampled within
+each task, seeded). With 2–3 pairs per task, that interval is somewhat narrow, which is a known limit. The flip
+rate is reported only as an estimate of the pass delta's null SD, `sqrt(flip_rate / pairs)`
+(`null_sd_of_pass_delta`), and is never compared with a delta. The placebo gate (placebo p < 0.05 on either
+endpoint halts interpretation) is unchanged and uses the A1.4 test for hidden share.
+
+**A1.6 Stopping and partial waves (supersedes the wall-clock stop and adds to §6).** Defect: the slow-run stop
+was optional ("may stop"), while the console printed every unit's pass/fail, so the stop could be chosen after
+seeing outcomes. Nothing said how a partial wave is analysed. Fixes:
+- **Mechanical stop, enforced by the runner from wall clock alone.** Once wave 1 is complete, if its mean
+  `unit_wall_s / 2` exceeds **45 s/cell**, the run is cut to **2 waves** (16 pairs per component). The decision is
+  recomputed from the records on every start, so a resume reaches the same answer, and is written to
+  `run_meta.json` `stop_rule` and `summary.json` `plan.stop_rule`. At 16 pairs the McNemar MDE is about **0.59**
+  (0.77 at the Holm threshold) with a 0.15 background flip rate. It is reported as such.
+- **The console shows only each unit's validity count and wall clock, never pass/fail or hidden counts.**
+  Outcomes are in `cells.jsonl`/`summary.json`, which the operator does not read until the run ends.
+- **Only complete waves are confirmatory.** A wave is complete when all 40 of its units have both cells
+  recorded, valid or not. Units of an incomplete wave (crash stop, `--max-units`, or an abandoned run) are
+  reported descriptively only (`summary.json` `descriptive_partial_waves`, `cells_kit_all.csv`). After a crash
+  stop, the operator resumes until the planned (or rule-cut) waves complete, or declares the apparatus broken and
+  reports the complete waves. `--max-units` is recorded in `pins.flags.max_units`.
+
+**A1.7 Wall clock (supersedes the estimate above).** With the hand-back now heeded, base and non-verify cells
+whose visible tests fail get one more round (`max_rounds` 1). Estimate **20–50 s/cell**: 240 cells is about
+**80–200 min, central ~130 min**, and the A1.6 stop applies above 45 s/cell.
+
+**A1.8 Wire test (§8) predates this amendment.** `wire_test.json` was recorded on the single-repo layout. This
+amendment was written under a no-gnomon-run constraint, so the new layout, the absolute audit directory and the
+trail mapping are verified only deterministically (fixtures, cell layout, dry run, and a synthetic check of the
+summary and statistics code). **Before launch, re-run the fake-model wire test** (`stub_model_freehand_v2.mjs`
+on :18931, `--out` outside the repository, `--waves 1 --max-units 4`, twice to exercise resume). Confirm that
+`raw/<unit>/audit/` holds two `task-*.jsonl` trails per unit with `trail_map_ok = true`, and that a `[verify]`
+hand-back appears only for cells whose target module fails its own visible tests. If the audit directory outside
+the root breaks a unit, the runner's three-consecutive-failures stop ends the run without recording cells.
