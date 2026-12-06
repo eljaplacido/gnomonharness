@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# As run, B was the operator's bench-runs directory under $HOME (the only change from the script as run).
+# Changed from the script as run: B was a literal path to the operator's $HOME/gnomon-bench-runs; it is now
+# an overridable default (BENCH_RUNS_DIR), and this comment was added. Behaviour is the same when it is unset.
 B="${BENCH_RUNS_DIR:-$HOME/gnomon-bench-runs}"
 # Every 10 s: time, llama-server id_task, is_processing, and every client connection to :18080 with its pid/comm.
 while true; do
