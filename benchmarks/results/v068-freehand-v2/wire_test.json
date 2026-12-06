@@ -1,0 +1,27 @@
+{
+  "what": "Wire test of the E-FREEHAND v2 apparatus against a scripted fake model (benchmarks/v068-ab/stub_model_freehand_v2.mjs, mode alternate) on 127.0.0.1:18931. No real model was called; :18080 was not contacted. Two runner invocations (the second a RESUME), --waves 1 --max-units 4 each, --allow-dirty (pre-commit tree). After it, only the kit CSV's usd column (blank, not 0) and the analysis-arm naming (':' -> '.') changed; that version was re-smoked on 2 units. The request counts below cover all three invocations (10 units).",
+  "date": "2026-12-06",
+  "stub_log_sha256": "326db1316e20b822d6c9f56d0afd3e70b5c7a3c9d1e9ad7880cfa8be914f8193",
+  "requests": 53,
+  "requests_with_a_system_message_after_the_first": 0,
+  "requests_carrying_a_gnomon_user_message": 15,
+  "example_gnomon_user_message": "[gnomon] The declared verification for this repository failed after your changes. This is the repository's own check, not an opinion:\n\n$ python3 -m unittest discover -q\nexit: 1\nstderr:\n=======================================================",
+  "resume": "second invocation reported '4/40 units already done' and ran 4 new units; cells.jsonl 16 rows, attempts.jsonl 8 rows, no unit re-run",
+  "smoke_cells": 16,
+  "smoke_buckets": {
+    "result": 16,
+    "refusal": 0,
+    "apparatus_failure": 0
+  },
+  "smoke_validity": {
+    "valid_pass": 4,
+    "valid_fail": 12,
+    "invalid": 0
+  },
+  "smoke_base_surface_single": true,
+  "refusals_checked": [
+    "--model not-qwen: 'refusing to start: GET .../v1/models does not list not-qwen'",
+    "dead port: 'refusing to start: GET .../v1/models failed: fetch failed'"
+  ],
+  "conclusion": "steer_role = \"user\" is on the wire: the [verify] hand-back reached the model as a user message starting '[gnomon]', and no request carried a late system message. Hidden-check pass/fail and hidden_share were mapped to the right cells (reference 1.0, naive partial, stub 0). Smoke cells are apparatus evidence only and are never pooled with the live run."
+}
