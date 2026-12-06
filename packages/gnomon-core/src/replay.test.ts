@@ -848,6 +848,33 @@ describe("limits replay publishes rather than papering over", () => {
     expect(gated.note).toMatch(/git -C with an absolute path outside the replaying root/);
     expect(r.verdict).toBe("clean");
   });
+
+  it("finds an absolute git -C behind a value-taking global option such as -c (#229)", () => {
+    const config = surface({
+      "policy.toml": `[approval]\ngate = "on_write"\nreadonly_bash = "allow"\n`,
+    });
+    const hash = surfaceHash(config);
+    const path = trail([
+      ["session_start", { surface_hash: hash, harness: HARNESS, roles: ["implement", "review"], record: "metadata" }],
+      [
+        "tool_call",
+        {
+          role: "implement",
+          tool: "bash",
+          target: "git -c core.pager=cat -C /home/original/checkout log -1",
+          gated: false,
+          code: 0,
+          bucket: "result",
+          summary: "bash — git log",
+        },
+      ],
+      ["session_end", { turns: 0, surface_hash: hash }],
+    ]);
+    const r = replay(path, config, { harness: HARNESS });
+    const gated = check(r, "tool_call", "gated")!;
+    expect(gated.status).toBe("uncheckable");
+    expect(r.verdict).toBe("clean");
+  });
 });
 
 describe("session_resume", () => {

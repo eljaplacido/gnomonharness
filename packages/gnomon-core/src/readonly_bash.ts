@@ -445,6 +445,8 @@ export function gitRepoWhy(dir: string, root: string): string | null {
   }
 }
 
+const GIT_GLOBAL_WITH_VALUE = new Set(["-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix"]);
+
 /**
  * Whether `command` invokes `git -C <abs>` where `<abs>` is an absolute path
  * that does not resolve to `root`. Used by `replay()` (#229): a trail moved
@@ -459,6 +461,12 @@ export function hasExternalAbsoluteGitC(command: string, root: string): boolean 
     const words = cmd.words;
     if (words[0] !== "git") continue;
     for (let i = 1; i < words.length && words[i]!.startsWith("-"); i++) {
+      // Global options that take their value as the next word (`git -c k=v -C /abs`):
+      // step over the value, or the scan stops before reaching a later -C.
+      if (GIT_GLOBAL_WITH_VALUE.has(words[i]!)) {
+        i++;
+        continue;
+      }
       if (words[i] === "-C") {
         const dir = words[++i] ?? "";
         if (dir && isAbsolute(dir)) {
