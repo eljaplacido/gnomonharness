@@ -3,25 +3,48 @@
 Pre-registration: [`PRE-REGISTRATION.md`](PRE-REGISTRATION.md) (committed before
 any cell ran). Runner: [`../../v068-ab/run_parallel_billed.mjs`](../../v068-ab/run_parallel_billed.mjs).
 Build under test: `98440eaa505ed2ccfa655953ad8fbd2a80bc9c5f` in every cell
-(`cells.jsonl` `sha`). Run: 2026-12-06 18:35:06–19:48:27 UTC, `stop_reason =
-complete` (`runs.jsonl`). Derived files are produced by
+(`cells.jsonl` `sha`), reporting itself as `gnomon/0.6.8+98440eaa5-dirty` in
+all 81 task trails, every arm (see Limitations). Run: 2026-12-06
+18:35:06–19:48:27 UTC, `stop_reason = complete` (`runs.jsonl`). Derived files
+are produced by
 [`../../v068-ab/derive_parallel_billed.mjs`](../../v068-ab/derive_parallel_billed.mjs)
 from the committed artifacts alone (`node benchmarks/v068-ab/derive_parallel_billed.mjs`).
 
 **Scope.** 8 tasks × 2 waves, 16 pairs per contrast. The pre-registration says
 results at this n are directional. Every p below is about these 8 tasks, this
 local model (`qwen3.6-35b` on llama-server `:18080`, one slot), this cloud model
-(`deepseek-v4.1-flash` on OpenCode Go) and a 120 s deadline per attempt. It does
-not generalise beyond them.
+(`deepseek-v4.1-flash` on OpenCode Go) and these deadlines: 120 s for `L1`,
+`HYB` and `CLD`; `--deadline 360` for `L3`, which every `L3` attempt received
+in full (360 s budget, 30 s margin), bounded only by `[attempts]
+max_wall_seconds = 360` for the whole cell. It does not generalise beyond them.
+
+**Deviation from the pre-registration (L3 deadline).** The registration's
+Arms table gives `L3` the command `--deadline 360` but describes it as "120 s
+per attempt, as in Regime B". The runner implemented the command
+(`run_parallel_billed.mjs:531`, `opts.deadline * 3`), and `attempts_run.ts`
+forwards that `--deadline` to every attempt child; there is no 120 s
+per-attempt cap. Every `L3` attempt trail records a 360 s budget and 30 s
+margin, every `L1`/`HYB`/`CLD` trail 120 s and 12 s (`apparatus.json`
+`deadline_by_arm`), so `L3`'s 0.5/0.8 deadline notes are due at about
+180/288 s instead of 60/96 s. Three `L3` attempts ran past 120 s, all failed:
+`par-expr-eval` w1 attempt 1 (121.6 s), w2 attempts 1 and 2 (218.3 s,
+141.0 s). No attempt that passed the check took more than 99.7 s
+(`apparatus.json` `l3_attempts`).
 
 ## Headline
 
 | Arm | What it is | Valid | Full solves | Hidden-test share (task-avg) | Mean / median / p90 wall (s) | Cloud requests | List $ |
 |---|---|---:|---:|---:|---|---:|---:|
-| `L1` | local, one attempt (control) | 16/16 | **1/16** (0.0625) | 0.812 | 48.44 / 42.61 / 102.4 | 0 | 0 |
-| `L3` | local, `--attempts 3 --apply` | 16/16 | **9/16** (0.5625) | 0.674 | 104.18 / 106.98 / 218.7 | 0 | 0 |
-| `HYB` | local + `[roles.implement.escalate]` → deepseek | 16/16 | **3/16** (0.1875) | 0.869 | 39.68 / 27.19 / 108.14 | 15 | 0.00733 |
-| `CLD` | deepseek only | 16/16 | **13/16** (0.8125) | 0.975 | 82.11 / 81.89 / 102.01 | 272 | 0.107954 |
+| `L1` | local, one attempt (control) | 16/16 | **1/16** (0.0625) | 0.812 | 48.44 / 41.85 / 102.4 | 0 | 0 |
+| `L3` | local, `--attempts 3 --apply` | 16/16 | **9/16** (0.5625) | 0.674 | 104.18 / 86.72 / 218.7 | 0 | 0 |
+| `HYB` | local + `[roles.implement.escalate]` → deepseek | 16/16 | **3/16** (0.1875) | 0.869 | 39.68 / 26.61 / 108.14 | 15 | 0.00733 |
+| `CLD` | deepseek only | 16/16 | **13/16** (0.8125) | 0.975 | 82.11 / 81.34 / 102.01 | 272 | 0.107954 |
+
+Medians are the conventional median of 16 (mean of the 8th and 9th values,
+`apparatus.json` `median_wall_s_conventional`). `summary.json`
+`median_wall_s` uses the runner's index rule `walls[floor(0.5 n)]`, the upper
+middle value (42.61 / 106.98 / 27.19 / 81.89); p90 is the runner's index rule
+(`walls[14]`).
 
 64/64 cells valid, 0 apparatus failures, 0 arms capped. Total list cost
 $0.115284 (plus a $0.0000057 pre-flight call). OpenCode Go is a flat
@@ -53,12 +76,22 @@ $0 cloud spend, and < 2.5× `HYB`'s mean wall clock, on the common valid pairs.
 The verdict stands as registered. It is directional, not a significance claim.
 
 What the wall ratio is made of, descriptively: `L3` cells that applied a patch
-averaged 69.64 s; the 7 cells where no attempt passed ran every attempt and
-averaged 148.58 s (`l3_apply.json` `mean_wall_s`). `HYB` is fast largely because
-its local model stopped on its own early (14 cells `answered`, mean 29.89 s,
-`escalations.json`), mostly without solving. A low `HYB` wall therefore partly
-reflects `HYB` giving up, not doing the same work faster. This does not change
-the rule's reading; it is why the rule's wall criterion is a poor proxy here.
+averaged 69.64 s; the 7 cells where no attempt passed averaged 148.58 s
+(`l3_apply.json` `mean_wall_s`). 6 of those 7 ran all 3 attempts; in
+`par-expr-eval` w2 attempts 1 and 2 failed (218.3 s, 141.0 s) and the 360 s
+cell cap cancelled attempt 3 after 0.6 s (cell wall 360.34 s). That cell
+exists only because `L3` had a 360 s deadline per attempt (see the deviation
+above). `HYB`'s mean wall is low mostly because 14 of its cells stopped
+`answered` (the local model declared the task done; mean 29.89 s,
+`escalations.json`), 11 of them unsolved. The registered criterion compares
+wall clock regardless of outcome.
+
+**The wall criterion is close to its threshold.** Leaving out any one of 16
+pairs gives wall ratios from 2.481 to 2.823; 2 of the 16 leave-one-outs fall
+below 2.5 and would read "recommend": without `par-expr-eval` w2 (the 360.34 s
+`L3` cell) 2.481, without `js-event-bus` w2 2.485 (`perturbation.json`
+`registered_leave_one_pair_out`). The registered verdict stands as registered;
+it rests on a margin that one pair can remove.
 
 ## Paired contrasts (`analysis.txt`, seed 20261206, 10 000 resamples)
 
@@ -84,12 +117,19 @@ Hidden-test share (`analysis.txt`): `L3` − `HYB` −0.195, bootstrap [−0.332
 Of the 8 pairs `L3` won against `L1`, 5 were won by attempt 1 and 3 by a
 retry; of the 6 it won against `HYB`, 4 by attempt 1 and 2 by a retry
 (`l3_apply.json` `solved_at_attempt`, `l3_only_pairs_by_chosen_attempt`).
-An attempt-1 that passes the check is a single local run on the same surface
-as `L1`, yet it passed in 6/16 cells where `L1` solved 1/16. Mean tool calls
-per run were similar (`L1` 14.25, `L3` attempt 1 13.81, `l3_apply.json`
-`mean_tool_calls`). This run does not explain the gap. It is consistent with the noise
-floor below (`L1` solved 4/16 on 2026-12-03), which does not rule out other causes. Retries themselves added 3
-solves.
+An `L3` attempt 1 is a single local run with the same surface and model as
+`L1`, but not the same settings: it ran under `--deadline 360` (notes due at
+about 180/288 s) where `L1` had 120 s (notes at 60/96 s), with its own
+`GNOMON_ATTEMPT_SEED`, inside the attempts worktree. It passed the check in
+6/16 cells where `L1` solved 1/16. Mean tool calls per run were similar (`L1`
+14.25, `L3` attempt 1 13.81, `l3_apply.json` `mean_tool_calls`). The deadline
+difference is a known confound for this gap, not shown to explain it: deadline
+notes fired in 3 `L1` cells (`par-diff-apply` w2, `par-expr-eval` w1 and w2),
+none of them one of the 5 pairs `L3` won over `L1` at attempt 1; `L1` stopped
+`answered` in 15 of 16 cells; and the six attempt-1 passes took 13.6 to
+66.2 s (`apparatus.json`). This run does not explain the gap. It is consistent
+with the noise floor below (`L1` solved 4/16 on 2026-12-03), which does not
+rule out other causes. Retries themselves added 3 solves.
 
 ## `HYB` escalation, from the audit trails
 
@@ -116,10 +156,13 @@ solves in this run. The mechanism that kept rescue from firing is visible in
 the data: escalation triggers on distress (failures, no progress, time), and a
 local model that stops early with a wrong answer shows none. A
 `deadline_share` escalation at 60 s or later leaves the cloud model at most
-about 48 s before the 108 s stop (120 s minus the 12 s margin). Both points
-were declared handicaps of `HYB` at this deadline; neither is evidence about
-escalation with a longer deadline or with a check-failure trigger, which this
-run did not have.
+about 48 s before the 108 s stop (120 s minus the 12 s margin). The short
+deadline with `deadline_share` at 0.5 was a declared design choice that
+handicaps `HYB`; the early-`answered` pattern was observed in this run, not
+anticipated. Neither is evidence about escalation with a longer deadline or
+with a check-failure trigger, which this run did not have. Note also that
+`L3` ran with up to three times `HYB`'s per-run deadline (see the deviation
+above).
 
 `HYB`'s list $/solved (0.002443 in `summary.json`) divides the escalated cells'
 spend by 3 solves that the cloud did not produce; per escalation-produced solve
@@ -140,9 +183,11 @@ Checked in the data, not assumed ([`l3_apply.json`](l3_apply.json)):
   and 0.8082 for `L1` on the same 7 (task, wave) keys, where those arms left
   their partial edits in the tree. `L3` applied cells: 1.0.
 
-So the lower share is the cost of `--apply` refusing unverified partial work:
-`L3` is all-or-start-state, the other arms keep partial credit. Hidden share
-here rewards partial edits that the strong check rejected.
+So the mechanism is shown: in all 7 non-applied cells the tree stayed at the
+start state, and `L3` scored the start-state share there, while `L1` and `HYB`
+kept their partial edits on the same keys. The size of the cost is not shown:
+the hidden share of `L3`'s rejected attempts' own worktrees was not measured,
+so whether they held partial work comparable to `L1`/`HYB`'s is unknown.
 
 ## Cost
 
@@ -176,7 +221,10 @@ noise, not as a same-arm repeat:
 | `L3` | 8/16 | 9/16 | 4 vs 3 | 1.0 | 0.4375 |
 
 `L1` fell from 4/16 to 1/16 between runs; that change alone is 3 cells, and
-the `L3` − `L1` contrast (8 vs 0 here) was 5 vs 1 on 2026-12-03 (p = 0.2188).
+the `L3` − `L1` contrast (8 vs 0 here) was 5 vs 1 on 2026-12-03 (exact
+McNemar p = 0.2188; `L3_1203` vs `L1_1203` from `analysis_input.csv`,
+`apparatus.json` `mcnemar_L3_1203_vs_L1_1203`; the same figure as the
+2026-12-03 README).
 A flip rate of 0.31–0.44 per cell between runs is large next to the effects
 above. Not pre-registered, one more rough indicator: on the 14 cells where
 `HYB` never escalated it ran the `L1` configuration plus an unused escalate
@@ -198,47 +246,102 @@ game-gate workload (`hh-gates`, `--jobs 6`) ran for the whole run, and no
 `:18080` slot sampler ran, so other clients of the single model slot cannot be
 ruled out (an opencode client was seen connected at 19:48 UTC, at the end).
 
-A cell overlaps a window when `[started_at, started_at + wall_s)` intersects
-it ([`perturbation.json`](perturbation.json)). Overlapping cells: `L1` 9, `L3`
-9, `HYB` 10, `CLD` 10.
+**Per-request latency at the model slot (primary check, task-mix free).**
+The local relay metered all 864 completed local requests. A least-squares fit
+of request wall on uncached input, output and cached input tokens (451 ms
+constant, 0.81 ms per uncached input token, 9.85 ms per output token) gives
+actual/predicted wall of 1.00 for requests started in the builds window (110
+requests), 0.97 in the wire test (52), 0.93 in the vitest window (315) and
+1.04 outside the windows (387) (`perturbation.json` `local_relay_latency`).
+Inside a model request this shows no slowdown in the declared windows
+relative to the rest of the run. Slot sharing that lasted the whole run would
+be absorbed into the fit, so it is not excluded; intermittent sharing would
+show as large positive residuals. One request looks like queueing: at 19:44:47 in
+`par-expr-eval` w2 `L3`, 14.5 s for a 46-token reply against about 1.0 s
+predicted, about 4 minutes before the opencode client was seen; it lies in the
+360.34 s `L3` cell, and removing its ~13.5 s alone would leave the wall ratio
+at about 2.60. This check does not cover time between model requests (tool
+execution, test runs), where CPU load would show.
+
+**Cell exclusion.** A cell overlaps a window when `[started_at, started_at +
+wall_s)` intersects it ([`perturbation.json`](perturbation.json)). The windows
+are the operator's approximate (~) times, applied as exact intervals, so the
+subset membership below is indicative; the last two rows re-run both
+exclusions with every window widened or narrowed by 2 minutes. Overlapping
+cells (as declared): `L1` 9, `L3` 9, `HYB` 10, `CLD` 10.
 
 | Pairs used | Pairs | `L3` / `HYB` solve | Solve ratio | `L3` / `HYB` mean wall (s) | Wall ratio | Rule would read |
 |---|---:|---|---:|---|---:|---|
 | All (registered) | 16 | 0.5625 / 0.1875 | 3.0 | 104.18 / 39.68 | 2.626 | do not recommend |
 | Excluding pairs where `L3` or `HYB` overlaps | 6 | 0.5 / 0.1667 | 3.0 | 152.11 / 57.44 | 2.648 | do not recommend |
 | Excluding pairs where any arm overlaps | 5 | 0.4 / 0.2 | 2.0 | 171.13 / 64.34 | 2.66 | do not recommend |
+| Windows widened 2 min, either exclusion | 4 | 0.5 / 0.25 | 2.0 | 183.06 / 73.63 | 2.486 | recommend |
+| Windows narrowed 2 min, `L3` or `HYB` | 9 | 0.5556 / 0.2222 | 2.5 | 121.91 / 48.16 | 2.532 | do not recommend |
+| Windows narrowed 2 min, any arm | 8 | 0.5 / 0.125 | 4.0 | 129.94 / 49.77 | 2.611 | do not recommend |
 
-Both restricted sets are below the registered completeness floor of 12 pairs,
-so neither could carry a decision. Within them the wall ratio moves by less
-than 0.04 and the rule's reading does not change. Overlapping cells were not
-slower: in every arm their mean wall was lower than the non-overlapping cells'
+Every restricted set is below the registered completeness floor of 12 pairs,
+so none could carry a decision. With the windows as declared the rule's
+reading does not change; with the windows widened by 2 minutes the 4 remaining
+pairs read "recommend" (2.486). So the sensitivity is not stable under the
+uncertainty in the window times, which is consistent with the knife-edge
+wall criterion above. Overlapping cells were not slower: in every arm their
+mean wall was lower than the non-overlapping cells'
 (`L3` 71.91 s vs 145.66 s; `HYB` 29.02 vs 57.44; `L1` 40.67 vs 58.44; `CLD`
 73.53 vs 96.41). That comparison is confounded by task mix (the slowest task,
 `par-expr-eval`, ran outside the windows in both waves), so it shows no
 detectable slowdown from the declared windows, not the absence of one. The
-undeclared slot clients and the constant CPU workload are not addressed by
-this analysis.
+constant CPU workload is not addressed by this analysis beyond the relay
+check, and other slot clients are only checked for intermittent effects inside
+model requests.
 
 ## Limitations
 
 - **Oracle check.** `L3`'s check is the grader (see Headline). This is the
-  upper bound of what `--attempts` can do with a check; real project checks
-  are weaker.
-- **n = 16 pairs, 8 tasks**, one local and one cloud model, one 120 s deadline
-  per attempt. The registered MDE at 80 % power is above 50 points.
+  most favourable check, at k = 3 and this budget; real project checks are
+  weaker. Regime A (weak smoke check) was null and Regime B (check = grader)
+  favoured `L3` on these 8 tasks (2026-12-03 `5 vs 1`, p = 0.2188; here
+  `8 vs 0`), but those runs differ in more than the check
+  (date, build; this run also added `steer_role` and the relay), so check
+  strength is not isolated as the cause.
+- **n = 16 pairs, 8 tasks**, one local and one cloud model; 120 s deadline for
+  `L1`/`HYB`/`CLD`, 360 s per attempt (360 s per cell) for `L3`. The registered
+  MDE at 80 % power is above 50 points.
+- **`L3` deadline deviation.** The pre-registration describes `L3` as "120 s
+  per attempt"; it ran `--deadline 360` for every attempt (see Scope). Three
+  attempts exceeded 120 s, all failed; two of them (218.3 s + 141.0 s) make up
+  nearly all of the 360.34 s `par-expr-eval` w2 cell on which the wall
+  criterion turns. Whether Regime B
+  (2026-12-03) ran `L3` the same way was not checked here.
 - **`HYB` handicap, declared.** 120 s deadline with `deadline_share` at 60 s;
   only 2 cells escalated and both ran out of time. This run says nothing about
   escalation at longer deadlines.
 - **Escalation column bug.** `cells.jsonl` `escalated` is 0 throughout (PR
   #327); use `escalations.json`. `summary.json` `escalated_cells = 0` and
   `escalation_triggers = {}` for `HYB` are wrong for the same reason.
-- **Unexplained `L1` vs `L3` attempt-1 gap** (1/16 vs 6/16 under the same
-  surface and model). Not investigated beyond tool-call counts.
+- **Unexplained `L1` vs `L3` attempt-1 gap** (1/16 vs 6/16; same surface and
+  model, different deadline, 360 s vs 120 s, and per-attempt seed). Deadline
+  notes fired in 3 `L1` cells, none of them an `L3` attempt-1 win. Not
+  investigated beyond tool-call counts and deadline notes.
 - **Host not quiet** (see Perturbation); the slot was not sampled.
-- **Harness label.** `L1`/`HYB`/`CLD` records report
-  `gnomon/0.6.8+98440eaa5-dirty`; `L3` records carry no harness field and the
-  row falls back to the runner's pin `gnomon/0.6.8+98440eaa5`. The SHA is the
-  same in every cell; the source of the `-dirty` suffix was not investigated.
+- **Build label.** Every task trail of every arm, `L3` attempts included (81 of
+  81), reports `gnomon/0.6.8+98440eaa5-dirty` (`apparatus.json`
+  `harness_label_in_task_trails`). The `L3` rows in `cells.jsonl` show
+  `gnomon/0.6.8+98440eaa5` only because the attempts-schema `record.json` has
+  no harness field and the runner falls back to its pin. The `-dirty` suffix
+  is set whenever `git status --porcelain` is non-empty (untracked files
+  count); what made the tree dirty was not recorded.
+- **`max_tokens = 2560`, shared by all arms.** `deepseek` replies were cut off
+  (`finish = length`) in 18 of 271 completed `CLD` responses, in 13 of 16 `CLD`
+  cells, including all 3 `CLD` failures; 10 of those 13 cells were solved.
+  Local truncations: `L1` 1, `L3` 5, `HYB` 2, all in `par-expr-eval`
+  (`apparatus.json` `relay_finish_by_arm`). An effect on solves was not shown
+  either way.
+- **Arm order not counterbalanced for adjacency.** Arms rotate a fixed cycle
+  (reversed in wave 2); within a (task, wave) block `L3` follows `L1` (6) or
+  `HYB` (6) or runs first (4), never `CLD` (`apparatus.json`
+  `arm_predecessor_within_task_wave_block`). Each cell uses a fresh temp repo,
+  so carry-over can only come through the local server's prompt cache, a wall
+  effect whose size was not measured.
 - `runner check_passed` in `cells.jsonl` is the task's visible smoke check, not
   the `[attempts]` check; it passes on some start states and is not a solve
   signal.
@@ -249,7 +352,7 @@ Replacement for the "`gnomon task --attempts 3`" row (not applied to
 `docs/EVIDENCE.md`):
 
 ```
-| **`gnomon task --attempts 3` (local `L3` vs `L1`, vs local-first escalation `HYB`, vs cloud `CLD`)** | [Regime A (weak smoke check)](../benchmarks/results/v068-parallel-local-2026-11-29/) · [Regime B (strong external check)](../benchmarks/results/v068-parallel-strong-2026-12-03/) · [Billed arms](../benchmarks/results/v068-parallel-billed/) · `v0.6.8` (`98440eaa5`) | **bounded by `[attempts] check` strength. With a check as strong as the grader, more full solves than one local run on these 8 tasks; pre-registered rule: "do not recommend" (wall clock 2.626× `HYB`, limit 2.5×).** Regime A (smoke check): null (`2/16` vs `3/16`, `p = 1.0`). Billed run (64 cells, 0 apparatus failures, `$0.115` list): `L3` **9/16** vs `L1` **1/16** (McNemar `8 vs 0`, p = 0.0078) and vs `HYB` **3/16** (`6 vs 0`, p = 0.0312); `CLD` 13/16. The check was the hidden suite itself, so every applied patch solved (9/9); 5 of the 8 wins over `L1` came at attempt 1, and `L1` was 4/16 in the confounded 2026-12-03 run (`L3` 8/16, p = 0.2188). `--apply` left the start state in all 7 cells where no attempt passed (hence lower hidden share). `HYB` escalated in 2/16 cells (`deadline_share`), solved 0 after escalating. Directional at n = 16 pairs; 8 tasks, `qwen3.6-35b`, 120 s per attempt |
+| **`gnomon task --attempts 3` (local `L3` vs `L1`, vs local-first escalation `HYB`, vs cloud `CLD`)** | [Regime A (weak smoke check)](../benchmarks/results/v068-parallel-local-2026-11-29/) · [Regime B (strong external check)](../benchmarks/results/v068-parallel-strong-2026-12-03/) · [Billed arms](../benchmarks/results/v068-parallel-billed/) · `v0.6.8` (`98440eaa5-dirty`) | **With a check as strong as the grader, more full solves than one local run on these 8 tasks; pre-registered rule: "do not recommend" (wall clock 2.626× `HYB`, limit 2.5×; 2 of 16 leave-one-pair-outs fall below 2.5).** Regime A (weak smoke check) was null (`2/16` vs `3/16`, `p = 1.0`) and Regime B (check = grader) favoured `L3` on these 8 tasks; the runs differ in more than the check. Billed run (64 cells, 0 apparatus failures, `$0.115` list): `L3` **9/16** vs `L1` **1/16** (McNemar `8 vs 0`, p = 0.0078) and vs `HYB` **3/16** (`6 vs 0`, p = 0.0312; clustered sign-flip p = 0.0625); `CLD` 13/16. The check was the hidden suite itself, so every applied patch solved (9/9); 5 of the 8 wins over `L1` came at attempt 1, and `L1` was 4/16 in the confounded 2026-12-03 run (`L3_1203` vs `L1_1203` `5 vs 1`, p = 0.2188). `--apply` left the start state in all 7 cells where no attempt passed (hence lower hidden share). `HYB` escalated in 2/16 cells (`deadline_share`), solved 0 after escalating. Directional at n = 16 pairs; 8 tasks, `qwen3.6-35b`; 120 s deadline for `L1`/`HYB`/`CLD`, 360 s per attempt for `L3` (registered as 120 s per attempt) |
 ```
 
 ## Files
@@ -260,4 +363,7 @@ Replacement for the "`gnomon task --attempts 3`" row (not applied to
 - `relay/{cloud,local}/calls.jsonl`: wire metering per request.
 - `traces/<task>.<wave>.<arm>.a1/`: `record.json`, `stderr.txt`, gnomon audit trails.
 - Derived (this write-up): [`escalations.json`](escalations.json),
-  [`l3_apply.json`](l3_apply.json), [`perturbation.json`](perturbation.json).
+  [`l3_apply.json`](l3_apply.json), [`perturbation.json`](perturbation.json),
+  [`apparatus.json`](apparatus.json) (deadlines, build labels, `L3` attempt
+  durations, conventional medians, `finish` counts, arm order, the 2026-12-03
+  McNemar).
