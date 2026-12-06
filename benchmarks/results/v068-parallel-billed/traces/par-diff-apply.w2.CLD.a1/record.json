@@ -1,0 +1,668 @@
+{
+  "surface_hash": "1ed51d986bd2cd85f834ba04c2788bf951c3ca58e032f3a3ccdcb96672f8e20f",
+  "harness": "gnomon/0.6.8+98440eaa5-dirty",
+  "trust": {
+    "decision": "trusted",
+    "by": "flag:--trust",
+    "surface_hash": "1ed51d986bd2cd85f834ba04c2788bf951c3ca58e032f3a3ccdcb96672f8e20f",
+    "grants": [
+      "approval:never"
+    ]
+  },
+  "role": "implement",
+  "model": "deepseek-v4.1-flash",
+  "endpoint": "go",
+  "input": "Implement apply_unified_diff(original_text, diff_text) in patcher.py:\n- Parse multi-hunk unified diffs ('@@ -old_start,old_count +new_start,new_count @@', where ',count' defaults to 1 if omitted).\n- Verify every context (' ') and deletion ('-') line matches original_text; raise PatchError if any hunk fails to match.\n- Apply all hunks in order (correctly tracking line-number offset from earlier hunks) and preserve whether the result ends with a newline.\n- Atomic: if hunk 2 fails, raise PatchError rather than returning partial edits.\nRun `python3 -m unittest test_check.py` to verify.",
+  "output": "`python3 -m unittest test_check.py` passes (2 tests, OK). Implementation is in `patcher.py`:\n\n- `_parse_hunks` reads `@@ -old_start[,old_count] +new_start[,new_count] @@` headers (omitted counts default to 1 per the regex), skips `---`/`+++` file headers and `\\ No newline` markers, and collects ` ` / `-` / `+` body lines; any other line inside a hunk raises `PatchError`.\n- `apply_unified_diff` splits the original into lines while remembering whether it ended with a newline, then walks the hunks in order. Each hunk's context and deletion lines are compared against the actual original text at the computed position — a mismatch (including running past end-of-file) raises `PatchError` before anything is returned, so the operation is atomic: a failure in hunk 2 yields no partial result.\n- Offsets are tracked via a single `pos` cursor over the *original* line list, which is how later hunks are correctly placed relative to earlier ones (line numbers that run backwards raise `PatchError`).\n- Trailing-newline state is preserved: input without a final newline returns output without one, and an empty result stays empty.\n\nI also verified the edge cases the given test doesn't cover (no-trailing-newline input, `,count` omitted, atomicity when the second hunk's deletion mismatches, and a two-hunk success where the second hunk's context must shift) with a temporary `test_extra.py` — all 5 passed. I could not remove that file afterwards: this role only permits `python3 -m unittest`, `node --test`, and `ls` commands, and there is no delete tool, so `test_extra.py` is still in the repo root. Delete it if you don't want it; `patcher.py` itself is final and clean.",
+  "code": 0,
+  "bucket": "result",
+  "tool_steps": 23,
+  "tool_log": [
+    "read ./ — 4 entries",
+    "bash — exit 0",
+    "read patcher.py — 6 lines",
+    "read test_check.py — 12 lines",
+    "bash — denied by bash_deny (/[>|;&`]/)",
+    "bash — exit 0",
+    "bash — exit 0",
+    "write patcher.py (+11 −2)",
+    "edit patcher.py — no match",
+    "edit patcher.py (+58 −0)",
+    "bash — denied by bash_deny (/[>|;&`]/)",
+    "bash — exit 0",
+    "edit patcher.py (+0 −2)",
+    "bash — exit 0",
+    "bash — not permitted for this role",
+    "write test_extra.py (+32 −0)",
+    "bash — exit 0",
+    "bash — exit 0",
+    "read patcher.py — 71 lines",
+    "edit patcher.py (+0 −8)",
+    "bash — exit 0",
+    "bash — exit 0",
+    "bash — not permitted for this role"
+  ],
+  "skills": [],
+  "stop_reason": "answered",
+  "counters": {
+    "writes": 5,
+    "worktree_moves": 0,
+    "nudges": 0,
+    "final_step_was_write": false,
+    "per_tool": {
+      "read": {
+        "calls": 4,
+        "refusals": 0,
+        "apparatus": 0
+      },
+      "bash": {
+        "calls": 13,
+        "refusals": 4,
+        "apparatus": 0
+      },
+      "write": {
+        "calls": 2,
+        "refusals": 0,
+        "apparatus": 0
+      },
+      "edit": {
+        "calls": 4,
+        "refusals": 0,
+        "apparatus": 1
+      }
+    },
+    "stall_signals": {
+      "v": 1,
+      "observed": 23,
+      "limit_cycle": {
+        "count": 0
+      },
+      "no_progress": {
+        "count": 0
+      },
+      "novelty_cusum": {
+        "count": 0
+      }
+    },
+    "model_calls": {
+      "v": 1,
+      "count": 20,
+      "window": 32768,
+      "budget": 19660,
+      "estimate": "chars4",
+      "est_max": 4454,
+      "replayed_calls": 0,
+      "steered_calls": {
+        "nudge": 0,
+        "converge": 0,
+        "other": 12
+      },
+      "trims": {
+        "leg": 0,
+        "overflow": 0,
+        "dropped": 0
+      },
+      "calls": [
+        {
+          "i": 1,
+          "est": 262,
+          "est_body": 1033
+        },
+        {
+          "i": 2,
+          "est": 463,
+          "est_body": 1287,
+          "window": 1000000
+        },
+        {
+          "i": 3,
+          "est": 707,
+          "est_body": 1598,
+          "window": 1000000
+        },
+        {
+          "i": 4,
+          "est": 868,
+          "est_body": 1791,
+          "window": 1000000
+        },
+        {
+          "i": 5,
+          "est": 1140,
+          "est_body": 2116,
+          "window": 1000000
+        },
+        {
+          "i": 6,
+          "est": 1194,
+          "est_body": 2177,
+          "window": 1000000
+        },
+        {
+          "i": 7,
+          "est": 1282,
+          "est_body": 2272,
+          "window": 1000000
+        },
+        {
+          "i": 8,
+          "est": 1430,
+          "est_body": 2450,
+          "window": 1000000
+        },
+        {
+          "i": 9,
+          "est": 1784,
+          "est_body": 2841,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 10,
+          "est": 2353,
+          "est_body": 3441,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 11,
+          "est": 2524,
+          "est_body": 3643,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 12,
+          "est": 2595,
+          "est_body": 3746,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 13,
+          "est": 2692,
+          "est_body": 3874,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 14,
+          "est": 2982,
+          "est_body": 4218,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 15,
+          "est": 3363,
+          "est_body": 4629,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 16,
+          "est": 3505,
+          "est_body": 4824,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 17,
+          "est": 4136,
+          "est_body": 5537,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "leg": 2,
+          "window": 1000000
+        },
+        {
+          "i": 18,
+          "est": 4241,
+          "est_body": 5672,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "leg": 2,
+          "window": 1000000
+        },
+        {
+          "i": 19,
+          "est": 4383,
+          "est_body": 5867,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "leg": 2,
+          "window": 1000000
+        },
+        {
+          "i": 20,
+          "est": 4454,
+          "est_body": 5970,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "leg": 2,
+          "window": 1000000
+        }
+      ],
+      "steer_messages": [
+        {
+          "i": 9,
+          "kind": "other",
+          "via": "system",
+          "delivered": false
+        }
+      ]
+    },
+    "deadline_notes": 1,
+    "tree_delta": {
+      "files": 6,
+      "insertions": 132,
+      "deletions": 1,
+      "crlf_only": 0
+    },
+    "citations": {
+      "checked": 0,
+      "ok": 0,
+      "broken": 0,
+      "ambiguous": 0
+    }
+  },
+  "volatile": {
+    "duration_ms": 95411,
+    "tokens_in": 76380,
+    "tokens_out": 8981,
+    "requests": 20,
+    "model_calls": {
+      "metered": 20,
+      "reasoning_chars": 19767,
+      "over_window": 0,
+      "calls": [
+        {
+          "i": 1,
+          "code": 0,
+          "ms": 1394,
+          "prompt_tokens": 1234,
+          "cached_tokens": 0,
+          "completion_tokens": 74,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 2,
+          "code": 0,
+          "ms": 1424,
+          "prompt_tokens": 1556,
+          "cached_tokens": 1152,
+          "completion_tokens": 68,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 3,
+          "code": 0,
+          "ms": 1478,
+          "prompt_tokens": 1889,
+          "cached_tokens": 1536,
+          "completion_tokens": 81,
+          "reasoning_tokens": 24,
+          "reasoning_chars": 83,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 4,
+          "code": 0,
+          "ms": 1550,
+          "prompt_tokens": 2078,
+          "cached_tokens": 1792,
+          "completion_tokens": 90,
+          "reasoning_tokens": 12,
+          "reasoning_chars": 53,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 5,
+          "code": 0,
+          "ms": 23864,
+          "prompt_tokens": 2553,
+          "cached_tokens": 2048,
+          "completion_tokens": 2560,
+          "reasoning_tokens": 2560,
+          "reasoning_chars": 10359,
+          "finish": "length"
+        },
+        {
+          "i": 6,
+          "code": 0,
+          "ms": 22719,
+          "prompt_tokens": 2604,
+          "cached_tokens": 2432,
+          "completion_tokens": 2560,
+          "reasoning_tokens": 1500,
+          "reasoning_chars": 5820,
+          "finish": "length"
+        },
+        {
+          "i": 7,
+          "code": 0,
+          "ms": 2162,
+          "prompt_tokens": 2683,
+          "cached_tokens": 2560,
+          "completion_tokens": 154,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 8,
+          "code": 0,
+          "ms": 6849,
+          "prompt_tokens": 2858,
+          "cached_tokens": 2560,
+          "completion_tokens": 709,
+          "reasoning_tokens": 396,
+          "reasoning_chars": 1551,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 9,
+          "code": 0,
+          "ms": 5020,
+          "prompt_tokens": 3236,
+          "cached_tokens": 2816,
+          "completion_tokens": 614,
+          "reasoning_tokens": 68,
+          "reasoning_chars": 292,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 10,
+          "code": 0,
+          "ms": 2052,
+          "prompt_tokens": 3802,
+          "cached_tokens": 3200,
+          "completion_tokens": 92,
+          "reasoning_tokens": 31,
+          "reasoning_chars": 122,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 11,
+          "code": 0,
+          "ms": 1391,
+          "prompt_tokens": 3999,
+          "cached_tokens": 3712,
+          "completion_tokens": 45,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 12,
+          "code": 0,
+          "ms": 1930,
+          "prompt_tokens": 4085,
+          "cached_tokens": 3968,
+          "completion_tokens": 139,
+          "reasoning_tokens": 19,
+          "reasoning_chars": 66,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 13,
+          "code": 0,
+          "ms": 3153,
+          "prompt_tokens": 4225,
+          "cached_tokens": 3968,
+          "completion_tokens": 266,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 14,
+          "code": 0,
+          "ms": 4744,
+          "prompt_tokens": 4614,
+          "cached_tokens": 4224,
+          "completion_tokens": 522,
+          "reasoning_tokens": 97,
+          "reasoning_chars": 395,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 15,
+          "code": 0,
+          "ms": 1816,
+          "prompt_tokens": 5061,
+          "cached_tokens": 4608,
+          "completion_tokens": 79,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 16,
+          "code": 0,
+          "ms": 1862,
+          "prompt_tokens": 5220,
+          "cached_tokens": 4992,
+          "completion_tokens": 79,
+          "reasoning_tokens": 40,
+          "reasoning_chars": 169,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 17,
+          "code": 0,
+          "ms": 1898,
+          "prompt_tokens": 5964,
+          "cached_tokens": 5120,
+          "completion_tokens": 132,
+          "reasoning_tokens": 19,
+          "reasoning_chars": 77,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 18,
+          "code": 0,
+          "ms": 2074,
+          "prompt_tokens": 6097,
+          "cached_tokens": 5888,
+          "completion_tokens": 79,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 19,
+          "code": 0,
+          "ms": 1962,
+          "prompt_tokens": 6256,
+          "cached_tokens": 6016,
+          "completion_tokens": 126,
+          "reasoning_tokens": 84,
+          "reasoning_chars": 358,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 20,
+          "code": 0,
+          "ms": 5365,
+          "prompt_tokens": 6366,
+          "cached_tokens": 6144,
+          "completion_tokens": 512,
+          "reasoning_tokens": 99,
+          "reasoning_chars": 422,
+          "finish": "stop"
+        }
+      ],
+      "prompt_tokens": 76380,
+      "cached_tokens": 68736,
+      "completion_tokens": 8981,
+      "reasoning_tokens": 4949,
+      "prompt_max": 6366,
+      "ratio": 1.648
+    },
+    "tool_calls": [
+      {
+        "tool": "read",
+        "started_at": "2026-12-06T19:35:52.316Z",
+        "duration_ms": 2
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T19:35:52.320Z",
+        "duration_ms": 12
+      },
+      {
+        "tool": "read",
+        "started_at": "2026-12-06T19:35:53.760Z",
+        "duration_ms": 3
+      },
+      {
+        "tool": "read",
+        "started_at": "2026-12-06T19:35:53.760Z",
+        "duration_ms": 4
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T19:35:55.269Z",
+        "duration_ms": 4
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T19:35:56.855Z",
+        "duration_ms": 8
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T19:35:56.864Z",
+        "duration_ms": 20
+      },
+      {
+        "tool": "write",
+        "started_at": "2026-12-06T19:36:45.640Z",
+        "duration_ms": 5
+      },
+      {
+        "tool": "edit",
+        "started_at": "2026-12-06T19:36:52.503Z",
+        "duration_ms": 4
+      },
+      {
+        "tool": "edit",
+        "started_at": "2026-12-06T19:36:57.541Z",
+        "duration_ms": 4
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T19:36:59.604Z",
+        "duration_ms": 1
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T19:37:01.002Z",
+        "duration_ms": 54
+      },
+      {
+        "tool": "edit",
+        "started_at": "2026-12-06T19:37:02.991Z",
+        "duration_ms": 3
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T19:37:06.151Z",
+        "duration_ms": 45
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T19:37:06.197Z",
+        "duration_ms": 1
+      },
+      {
+        "tool": "write",
+        "started_at": "2026-12-06T19:37:10.962Z",
+        "duration_ms": 3
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T19:37:12.786Z",
+        "duration_ms": 69
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T19:37:12.858Z",
+        "duration_ms": 70
+      },
+      {
+        "tool": "read",
+        "started_at": "2026-12-06T19:37:14.804Z",
+        "duration_ms": 2
+      },
+      {
+        "tool": "edit",
+        "started_at": "2026-12-06T19:37:16.708Z",
+        "duration_ms": 1
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T19:37:18.786Z",
+        "duration_ms": 72
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T19:37:18.860Z",
+        "duration_ms": 71
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T19:37:20.909Z",
+        "duration_ms": 1
+      }
+    ],
+    "deadline": {
+      "at": "2026-12-06T19:37:50.844Z",
+      "budget_ms": 119981,
+      "margin_ms": 11998,
+      "source": "flag"
+    }
+  }
+}
