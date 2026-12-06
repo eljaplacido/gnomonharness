@@ -83,9 +83,34 @@ per arm with its reason, retried by `--resume` up to 3 attempts) when any of:
 A cloud failure is never a capability failure. Everything else, including a
 stall, a deadline, or an escalation that did not help, is a valid cell.
 
-Per arm the buckets `valid + apparatus_failure + not_run_cap_or_halt` are
-asserted to sum to n = 16. The ledger is append-only; analysis takes the last
-row per (task, wave, arm). Spend counts every row, including superseded ones.
+Rule 1 holds even when gnomon's own `[resilience]` retry absorbed the error:
+the retry's back-off is in the cell's wall clock, which the decision rule
+measures, so such a cell is not a clean measurement either. This makes `HYB`
+lose cells selectively (only an escalated cell can meet a cloud error, and
+escalation fires on the cells the local model is failing), which is why the
+decision rule below is computed on common pairs, and why the number of `HYB`
+apparatus failures that had escalated is reported
+(`apparatus_failures_escalated`).
+
+Per arm the buckets `valid + apparatus_failure + not_run_cap_or_halt +
+not_run_pending` are asserted to sum to n = 16. The not-run buckets are
+counted from the planned (task, wave) grid (a planned key with no row), not by
+subtraction; a ledger row outside the grid or for an unknown arm stops the
+analysis. A missing cell is `not_run_cap_or_halt` only when its arm hit the
+arm cap or the last run ended by the total cap or a halt (`runs.jsonl` records
+how each run ended); otherwise it is `not_run_pending`. The ledger is
+append-only; analysis takes the last row per (task, wave, arm). Spend counts
+every row, including superseded ones.
+
+**Stopping a cell.** gnomon runs in its own process group. The runner's
+timeout or spend watchdog sends the group SIGTERM (so `gnomon task --attempts`
+runs its own handler and stops its attempt children, which sit in process
+groups of their own), then SIGKILL after 15 s. After every cell, before the
+relays stop attributing traffic to it, any process whose working directory or
+command line lies under the cell's scratch directory is killed and counted
+(`stray_procs_killed`), and both relays must report no request in flight. If a
+process survives or a request stays in flight, the run halts (exit 75,
+`halt_strays`) rather than let the next cell share the `:18080` slot with it.
 
 ## Endpoints
 
@@ -133,6 +158,24 @@ quality-scaling mode in README and GUIDE. At n = 16 this is a directional
 recommendation, stated with its McNemar p and its interval, not a significance
 claim. If `HYB`'s solved rate is 0 the ratio is undefined and no recommendation
 is made.
+
+**Which cells.** Both ratios (solved rate and mean wall clock) are computed on
+the **common set**: the (task, wave) pairs where both the `L3` cell and the
+`HYB` cell are valid, the same set for both arms. Per-arm rates over each arm's
+own valid cells are reported as secondary (`secondary_unpaired`) and are not
+read for the decision. `$0 cloud spend` is `L3`'s list cost over all its rows.
+
+**Completeness.** The rule is read only when all of these hold; otherwise the
+decision is **"inconclusive (incomplete)"** with the reasons listed, and no
+recommendation is made:
+
+- at least **12 of the 16** `L3`–`HYB` pairs are valid in both arms;
+- the last run ended `complete` (every cell valid or out of its 3 attempts),
+  not by the total cap, a halt or an interrupt;
+- neither `L3` nor `HYB` was stopped by the $5 arm cap.
+
+A halted run is resumed with `--resume` until it completes; a partial run does
+not "count".
 
 ## Power
 
