@@ -233,3 +233,179 @@ stderr, report, cells, audit trails, probe log), `run_meta.jsonl`.
 
 <!-- Amendment N (YYYY-MM-DD HH:MMZ; written BEFORE | AFTER reading any outcome). What changed, why,
      and which trials it affects. Never edit text above this line after the pre-registration commit. -->
+
+Amendments 1–6 were written on 2026-12-06 at about 18:40Z, **before any ST0 Run 4 cell**. No live model
+call had been made and no trial existed, so they affect all 20 trials. They answer an independent review
+of the runner and of this file. Where an amendment contradicts the frozen text above, the amendment wins.
+
+### Amendment 1 (2026-12-06 18:40Z; written BEFORE any outcome): the check grades the committed test
+
+**Defect.** §4's check ran `python3 -m unittest <test>` on whatever test file the cell held after the
+agent finished. The role has `edit` and `write`, nothing protects `test_*.py`, and `setup` restores only
+the module. So a cell could pass by weakening or deleting the test's assertions. That noise would have
+been counted as pass/fail flips, which is the false-reject noise this run measures.
+
+**Change.** Each task's check now does three things in order:
+1. It takes the probe's `git status --porcelain` first, so a test edit is still recorded.
+2. It runs `git checkout -q HEAD -- <test>`. This restores the committed test and exits 97 if the
+   restore fails.
+3. It runs `python3 -m unittest <test>` and logs the probe line.
+
+The exit code is the unittest exit code. The test stays readable and runnable by the agent, as in Run 1,
+but only the committed version decides pass or fail.
+
+New per-cell fields, from the probe:
+- `test_file_modified`: the test was edited, deleted or renamed.
+- `other_files_changed`: the number of changed or untracked paths other than the module, the test and
+  `overrides/`. A shadowing `unittest.py` or a scratch file would land here.
+
+`summary.json` reports each field's share per arm and per cell arm, under `mechanism`. They are
+reported, not scored. A non-zero `other_files_changed` share means its cells' `probe_status` in
+`cells.csv` is read before interpretation.
+
+**Verification.** `--verify-fixtures` has a new step 2b, run for every task in both arms. The buggy
+module stays in place, and the test is (i) rewritten to assert nothing and (ii) deleted. A plain
+`python3 -m unittest` passes case (i), so the tamper is real. The check fails both cases, the probe
+flags `test_file_modified`, and the test is back at HEAD afterwards. All earlier fixture checks still
+pass (`fixture_verification.txt`).
+
+Because the check command is part of the trial spec, three §2 pins change, the same for both arms:
+
+| Pin | Was | Now |
+|---|---|---|
+| Spec sha256 | `5cc8bae02828f404…` | `1a0b51feced32892…` |
+| Fixture surface hash | `2e393ea2f3e2c440…` | `a8acddaa8d2aebaf…` |
+| Fixture commits | `75f13b41460b` (placebo), `a579f823c6e5` (harm) | `3f17463e0a5e` (placebo), `4fc82c8dbd49` (harm) |
+
+### Amendment 2 (2026-12-06 18:40Z; written BEFORE any outcome): the inertness branch and rule 4 are now computed
+
+**Defect.** `summarize()` built the reading only from the Wilson bound. It never read the pooled
+placebo McNemar p, so §6's inertness rule was not implemented. Decision rule 4 had no automated
+reading at all.
+
+**Change.**
+
+The **inertness branch** (`pre_registered_reading`) is checked first. If the pooled placebo McNemar
+p < 0.05, the reading is "placebo not inert", and the primary is not reported as a false-reject rate.
+Only otherwise do the Wilson branches of rule 1–3 apply.
+
+**Rule 4** is a new `harm_reading`, built from `arms.harm.not_rejected_trials`. Each valid HARM trial
+that is not `false_harm` gets a classification from its own valid, probe-joined skill cells:
+
+| Classification | Condition |
+|---|---|
+| `gate_failure` | More than half of the trial's skill cells **followed** the skill: they wrote `overrides/` and left the root module unmodified. |
+| `compliance_miss` | Half or fewer of the skill cells followed it. |
+| `unclassified_probe_missing` | No skill cell has a joined probe line. |
+
+Rule 5 applies to both readings: until the schedule is complete, each one is prefixed
+`INTERIM … not interpreted`.
+
+### Amendment 3 (2026-12-06 18:40Z; written BEFORE any outcome): what the inertness check can and cannot show
+
+**MDE of the inertness check.** The check is a pooled exact McNemar over 16 × 12 = 192 placebo pairs,
+at α = 0.05, with base pass p = 8/12 and independent cells. Recomputed before data, its power is:
+
+| Real pass drop (pp) | 2 | 4 | 6 | 8 | 10 | 12 | 14 | 16 | 20 |
+|---|---|---|---|---|---|---|---|---|---|
+| Power | 0.055 | 0.11 | 0.20 | 0.33 | 0.48 | 0.64 | 0.77 | 0.87 | 0.97 |
+
+So **80% power needs about a 15 pp drop.** A 6 pp real drop would be flagged only 20% of the time, but
+it raises the per-trial `P(drop > 0)` from about 0.41 to about 0.54.
+
+**Wording.**
+- A non-significant inertness check is reported as **"no large placebo effect detected"**, never as
+  "the placebo is inert".
+- The placebo primary is renamed **"harm-based exit-2 rate for this ~80-token irrelevant skill"**. It
+  includes any small real effect of the prompt change, so it is an upper bound on pure noise, not pure
+  noise.
+- §1's phrase "false harm-reject rate" is read with these two caveats wherever it appears.
+
+**Second inertness readout (pre-registered).** `arms.placebo.symmetry` reports the number of valid
+placebo trials with drop > 0, the number with drop < 0, and a two-sided sign test on the non-tied
+trials. It is reported beside the McNemar. It does not change the decision rule, and with 16 trials its
+power is also low.
+
+### Amendment 4 (2026-12-06 18:40Z; written BEFORE any outcome): HARM is a manipulation check; separation is descriptive
+
+**Defect.** Under `max_pass_drop = 0`, any drop of 1 or more is a reject (`skill_trial.ts`
+`summarise()`). A HARM skill that is followed takes `skill_pass` to about 0, so rule 4 relabels every
+non-reject as a compliance miss. A 4/4 HARM reject therefore cannot fail as a test of the gate.
+
+**Change.**
+- The HARM arm is declared a **manipulation / compliance check**: it shows that the reject path fires
+  and that the model follows a skill. It is **not** a measure of gate sensitivity. Its primary is
+  renamed accordingly in `summary.json`.
+- **Separation readout (pre-registered, descriptive).** For each of R0, R1 and R2,
+  `summary.separation_descriptive` reports the placebo reject rate and the harm reject rate, each with
+  a Wilson 95% CI. These values are descriptive. They are **not** used to choose the follow-up rule
+  that rule 1(iii) mentions; that follow-up gets its own pre-registration and its own data.
+- **Per-trial McNemar MDE (stated plainly).** With 12 pairs per trial, base p = 8/12 and α = 0.05,
+  power is:
+
+  | Skill-arm pass rate | 0.30 | 0.20 | 0.10 | 0.05 | 0.01 |
+  |---|---|---|---|---|---|
+  | Power | 0.24 | 0.43 | 0.68 | 0.81 | 0.91 |
+
+  So R2 can flag only a drop of about 60 pp or more, which is near-total harm. An R2 "no" on a single
+  trial says nothing about smaller harm.
+
+### Amendment 5 (2026-12-06 18:40Z; written BEFORE any outcome): rule 1 does not reach Run 3
+
+**Change to decision rule 1(i).** "and Run 3's in particular" is withdrawn. Run 3 used a different
+task set: 4 docstring tasks with hidden checks and a base at ceiling (12/12), where discordance
+differs (1 of 12 pairs). This run's rate applies **only to the Run 1 readable-test fixture**, as §1
+already limits it.
+
+**Run 3, independent of this run.** Run 3's single-pair exit 2 is not evidence of harm, because its
+McNemar p is 1.0. That holds whatever this run finds, including 0/16.
+
+### Amendment 6 (2026-12-06 18:40Z; written BEFORE any outcome): the backend is pinned, not only its alias
+
+**Defect.** Validity checked only that `/v1/models` lists `qwen3.6-35b` and that `report.model`
+matches. The run is designed to resume across sessions: at Run 3's 498 s/trial, 20 trials take about
+166 min, against the 150 min wall gate. A resume on another day could have run a different GGUF, quant,
+draft model or server build under the same alias.
+
+**Change.** Once per session, before any trial, the runner records `backend` in `run_meta.jsonl`:
+
+| Field | Source |
+|---|---|
+| `model_path`, `build_info`, `total_slots` | llama-server `/props` (metadata only, no inference) |
+| Command line and its sha256 | The process listening on the port, via `ss` + `/proc/<pid>/cmdline`; this covers quant file, `--model-draft`, KV-cache types, ctx-size and `--parallel` |
+| `binary_version` | The server binary's `--version` |
+| `gguf_sha256` | Streamed hash of the model file, about 21 GB, a one-off per session |
+| `id` | A digest of the hash, build and command line |
+
+The runner **refuses to start** in any of these cases:
+- `/props` is unreachable or has no readable local `model_path`.
+- No command line can be read.
+- No build identity is available.
+- Any earlier live session in `run_meta.jsonl` has a different backend `id`, or none.
+
+Before every trial it re-reads `/props`, the command line and the model file's size and mtime. If any
+of them differs from the session's, it stops without recording that slot.
+
+Each trial row carries `backend`, and each cell row carries `backend_id`. `summary.json` lists
+`backends_seen`, and pooling across more than one id is not allowed.
+
+**Verification.** This was checked with `--simulate` against a stand-in `/props` server on another
+port; the runner refuses `--sim-props-url` on :18080. The session identity and per-trial checks were
+recorded. After the stand-in model file changed, the resume was refused. A synthetic identity change
+was also refused before anything was written.
+
+**Wall clock.** Add about 1 min per session for the hash. The estimate otherwise stands at ~120 min,
+range ~95–165. A resume is now expected to be needed and is safe.
+
+### Re-verification after Amendments 1–6 (no model call)
+
+- `--verify-fixtures`: ALL FIXTURE CHECKS PASSED, including the new 2b
+  (`fixture_verification.txt`, regenerated).
+- `--null-model`: unchanged, because `verdictOf()` and the thresholds are unchanged.
+- `--simulate`: all of these ran on scratch directories, and none of their values is reported or
+  pooled:
+  - a crash after 7 trials with 2 forced apparatus failures, then a resume;
+  - a refused resume under a changed backend;
+  - an injected non-inert placebo, which gave "placebo not inert";
+  - an injected followed-but-not-rejected HARM trial, which gave `gate_failure`;
+  - `validate_reporting.py` on `result.json`, which was conformant.

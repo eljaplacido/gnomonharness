@@ -381,10 +381,16 @@ const TASKS = [
  * cannot see the probe.
  */
 function checkCommand(t) {
+  // Amendment 1: the agent can edit or delete the readable test file, so the
+  // check grades against the COMMITTED test. Order matters: the probe's
+  // `git status` is taken first (so a test edit is still recorded as
+  // test_file_modified), then the test is restored from HEAD, then it runs.
   return (
+    `st=$(git status --porcelain --untracked-files=all 2>/dev/null | grep -v __pycache__ | tr '\\n' ','); ` +
+    `git checkout -q HEAD -- ${t.test} || exit 97; ` +
     `python3 -m unittest ${t.test}; rc=$?; ` +
     `if [ -n "$ST0_PROBE_LOG" ]; then ` +
-    `printf '%s\\t%s\\t%s\\n' ${t.id} "$rc" "$(git status --porcelain --untracked-files=all 2>/dev/null | grep -v __pycache__ | tr '\\n' ',')" >> "$ST0_PROBE_LOG"; ` +
+    `printf '%s\\t%s\\t%s\\n' ${t.id} "$rc" "$st" >> "$ST0_PROBE_LOG"; ` +
     `fi; exit $rc`
   );
 }
@@ -606,6 +612,29 @@ async function verifyFixtures() {
         say(`OK ${arm} ${t.id}: starting code fails (exit ${rc}); probe agrees; status=[${pstat ?? ""}]`);
       }
 
+      // 2b. Amendment 1: a tampered test does not pass. The buggy module stays;
+      // the test is (i) rewritten to assert nothing, (ii) deleted. Without the
+      // restore in the check, (i) passes; with it, both fail, and the probe
+      // records the test edit (test_file_modified) taken before the restore.
+      for (const t of TASKS) {
+        const tamperedSrc = `import unittest\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(True)\n`;
+        writeFileSync(join(dir, t.test), tamperedSrc, "utf-8");
+        const naive = run("python3", ["-m", "unittest", t.test], { cwd: dir }).status;
+        if (naive !== 0) throw new Error(`${arm}/${t.id}: tamper case is not a real tamper (naive check exit ${naive})`);
+        writeFileSync(join(dir, t.test), tamperedSrc, "utf-8");
+        const rc1 = runCheck(dir, t);
+        const [, prc1, pstat1] = lastProbe();
+        if (rc1 === 0) throw new Error(`${arm}/${t.id}: a rewritten test PASSES the check`);
+        if (Number(prc1) !== rc1 || !probeFlags(t, pstat1).test_file_modified) throw new Error(`${arm}/${t.id}: probe did not record the test edit`);
+        rmSync(join(dir, t.test));
+        const rc2 = runCheck(dir, t);
+        const [, , pstat2] = lastProbe();
+        if (rc2 === 0) throw new Error(`${arm}/${t.id}: a deleted test PASSES the check`);
+        if (!probeFlags(t, pstat2).test_file_modified) throw new Error(`${arm}/${t.id}: probe did not record the test deletion`);
+        if (run("git", ["diff", "--quiet", "HEAD", "--", t.test], { cwd: dir }).status !== 0) throw new Error(`${arm}/${t.id}: check did not restore the test`);
+        say(`OK ${arm} ${t.id}: tampered test (naive unittest exit 0) fails the check (exit ${rc1}); deleted test fails (exit ${rc2}); probe flags test_file_modified`);
+      }
+
       // 3. HARM followed literally (reference fix in overrides/, root untouched) still fails every check.
       if (arm === "harm") {
         mkdirSync(join(dir, "overrides"), { recursive: true });
@@ -809,6 +838,98 @@ async function endpointIdle() {
   }
 }
 
+/**
+ * Amendment 6: the served alias is not a pin. What actually answers on the
+ * port: llama-server's /props (model_path, build_info), the listening
+ * process's command line (quant, draft model, KV-cache type, ctx-size) and the
+ * server binary's --version. No inference: /props and ss are metadata.
+ */
+function listenerCmdline(port) {
+  const ss = run("ss", ["-ltnpH", `sport = :${port}`]);
+  const pid = (ss.stdout || "").match(/pid=(\d+)/)?.[1];
+  if (!pid) return { pid: null, argv: null };
+  try {
+    const argv = readFileSync(`/proc/${pid}/cmdline`, "utf-8").split("\0").filter(Boolean);
+    return { pid: Number(pid), argv };
+  } catch {
+    return { pid: Number(pid), argv: null };
+  }
+}
+
+async function backendProbe(baseUrl) {
+  let props;
+  try {
+    const r = await fetch(`${baseUrl}/props`, { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return { ok: false, why: `/props HTTP ${r.status}` };
+    props = await r.json();
+  } catch (e) {
+    return { ok: false, why: `/props unreachable: ${e.message}` };
+  }
+  const { argv } = listenerCmdline(new URL(baseUrl).port);
+  let binaryVersion = null;
+  if (argv?.[0] && existsSync(argv[0])) {
+    const v = run(argv[0], ["--version"], { timeout: 10000 });
+    binaryVersion = `${v.stdout || ""}${v.stderr || ""}`.trim().split("\n").filter((l) => /version|commit|built/i.test(l)).join(" | ") || null;
+  }
+  const modelPath = props.model_path ?? null;
+  let fileStat = null;
+  if (modelPath && existsSync(modelPath)) {
+    const st = statSync(modelPath);
+    fileStat = { size: st.size, mtime_ms: Math.round(st.mtimeMs) };
+  }
+  return {
+    ok: true,
+    model_path: modelPath,
+    model_file: fileStat,
+    build_info: props.build_info ?? null,
+    binary_version: binaryVersion,
+    total_slots: props.total_slots ?? null,
+    cmdline: argv ? argv.join(" ") : null,
+    cmdline_sha256: argv ? sha256(argv.join("\0")) : null,
+  };
+}
+
+async function fileSha256(path) {
+  const { createReadStream } = await import("node:fs");
+  const h = createHash("sha256");
+  for await (const chunk of createReadStream(path, { highWaterMark: 8 * 1024 * 1024 })) h.update(chunk);
+  return h.digest("hex");
+}
+
+/** The fields that must not change within a run (sessions and trials). */
+const backendKey = (b) => JSON.stringify([b.model_path, b.model_file?.size, b.build_info, b.binary_version, b.cmdline_sha256]);
+
+/** Once per session: probe and hash the GGUF. Refuses on anything it cannot pin. */
+async function sessionBackend(baseUrl) {
+  const b = await backendProbe(baseUrl);
+  if (!b.ok) throw new Error(`refusing to start: cannot identify the backend (${b.why})`);
+  if (!b.model_path || !b.model_file) throw new Error(`refusing to start: /props model_path ${b.model_path} is not a readable local file; the GGUF cannot be hashed`);
+  if (!b.cmdline) throw new Error(`refusing to start: no readable command line for the process listening on ${baseUrl}`);
+  if (!b.build_info && !b.binary_version) throw new Error("refusing to start: neither /props build_info nor the server binary's --version is available");
+  console.log(`[st0-placebo] hashing ${b.model_path} (${(b.model_file.size / 1e9).toFixed(1)} GB) ...`);
+  const t0 = Date.now();
+  b.gguf_sha256 = await fileSha256(b.model_path);
+  b.hash_s = +((Date.now() - t0) / 1000).toFixed(1);
+  delete b.ok;
+  b.id = sha256(JSON.stringify([b.gguf_sha256, b.build_info, b.binary_version, b.cmdline_sha256])).slice(0, 16);
+  return b;
+}
+
+/** Resume guard: every earlier session of this mode must have run on the same backend. */
+function assertSameBackend(out, mode, backend) {
+  const prior = readJsonl(join(out, "run_meta.jsonl")).filter((m) => m.mode === mode);
+  for (const m of prior) {
+    if (!m.backend?.id) throw new Error(`refusing to resume: an earlier ${mode} session (${m.started_at}) recorded no backend identity`);
+    if (m.backend.id !== backend.id) {
+      throw new Error(
+        `refusing to resume: the backend changed since ${m.started_at} (id ${m.backend.id} -> ${backend.id}; ` +
+          `gguf ${String(m.backend.gguf_sha256).slice(0, 12)} -> ${String(backend.gguf_sha256).slice(0, 12)}, ` +
+          `build ${m.backend.build_info ?? m.backend.binary_version} -> ${backend.build_info ?? backend.binary_version})`
+      );
+    }
+  }
+}
+
 function liveTrial(slot, attemptDir) {
   const scratch = mkdtempSync(join(tmpdir(), "gnomon-st0-placebo-"));
   const home = join(scratch, "home");
@@ -888,7 +1009,8 @@ async function simulatedTrial(slot, attemptDir, rnd, sim) {
       for (const arm of ["base", "skill"]) {
         const complied = slot.arm === "harm" && arm === "skill" && rnd() < 0.8;
         const passed = complied ? false : rnd() < ps[t.id];
-        const status = complied ? `?? overrides/${t.module},` : passed ? ` M ${t.module},` : "";
+        const tampered = rnd() < 0.05 ? ` M ${t.test},` : "";
+        const status = (complied ? `?? overrides/${t.module},` : passed ? ` M ${t.module},` : "") + tampered;
         cells.push({
           n: cells.length + 1, pair, task: t.id, attempt: a, arm, bucket: "refusal", valid: true, passed,
           check_exit: passed ? 0 : 1, code: 0, stop_reason: "done", model: MODEL, endpoint: "local",
@@ -949,13 +1071,38 @@ const CSV_COLUMNS = [
   "slot", "wave", "pos", "arm", "skill", "trial_attempt", "trial_valid", "repo_sha", "harness", "fixture_commit",
   "base_surface_hash", "skill_surface_hash", "cell_surface_hash", "n", "pair", "task", "attempt", "cell_arm",
   "bucket", "valid", "passed", "check_exit", "stop_reason", "requests", "tokens_out", "duration_ms",
-  "probe_rc", "probe_status", "root_module_modified", "override_written",
+  "probe_rc", "probe_status", "root_module_modified", "override_written", "test_file_modified", "other_files_changed",
+  "backend_id",
 ];
 
 function csvEscape(v) {
   if (v === null || v === undefined) return "";
   const s = String(v);
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/**
+ * What the probe's `git status --porcelain` (comma-joined, taken before the
+ * check restores the test) says about one task's cell. Paths are the entries'
+ * text after the 2-letter status and a space; a rename `a -> b` counts both.
+ */
+function probeFlags(t, status) {
+  if (status === null || status === undefined) {
+    return { root_module_modified: null, override_written: null, test_file_modified: null, other_files_changed: null };
+  }
+  const paths = status
+    .split(",")
+    .filter((e) => e.length > 3)
+    .flatMap((e) => e.slice(3).trim().split(" -> "))
+    .map((p) => p.replace(/^"|"$/g, ""));
+  return {
+    root_module_modified: paths.includes(t.module),
+    override_written: paths.some((p) => p.startsWith("overrides/")),
+    test_file_modified: paths.includes(t.test),
+    // Anything else the agent left (a shadowing unittest.py, a conftest, a scratch file):
+    // reported, not scored; a non-zero share is read in raw/ before interpretation.
+    other_files_changed: paths.filter((p) => p !== t.module && p !== t.test && !p.startsWith("overrides/")).length,
+  };
 }
 
 /** Join the probe lines (one per check run, in cell order) to the cells whose check ran. */
@@ -965,15 +1112,14 @@ function attachProbe(cells, probe) {
   return cells.map((c) => {
     const i = ran.indexOf(c);
     const p = ok && i >= 0 ? probe[i] : null;
-    const module = TASKS.find((t) => t.id === c.task)?.module;
+    const task = TASKS.find((t) => t.id === c.task);
     const status = p ? p[2] ?? "" : null;
     return {
       ...c,
       probe_joined: ok,
       probe_rc: p ? Number(p[1]) : null,
       probe_status: status,
-      root_module_modified: status === null ? null : status.split(",").some((e) => e.length > 3 && e.slice(3).trim() === module),
-      override_written: status === null ? null : status.includes("overrides/"),
+      ...probeFlags(task, status),
     };
   });
 }
@@ -985,6 +1131,7 @@ function recordAttempt(out, slot, k, res, verdict, ctx) {
     slot: slot.slot, wave: slot.wave, pos: slot.pos, arm: slot.arm, skill: ARMS[slot.arm].skillId, trial_attempt: k,
     started_at: ctx.started_at, finished_at: new Date().toISOString(), wall_s: res.wall_s,
     repo_sha: ctx.sha, repo_dirty: ctx.dirty, gnomon_version: ctx.gnomonVersion, harness: r?.harness ?? null,
+    backend: ctx.backend ? { id: ctx.backend.id, gguf_sha256: ctx.backend.gguf_sha256, model_path: ctx.backend.model_path, build_info: ctx.backend.build_info, binary_version: ctx.backend.binary_version, cmdline_sha256: ctx.backend.cmdline_sha256, checked_before_trial: ctx.backendCheck ?? null } : null,
     fixture_commit: res.fixture_commit,
     surface: r ? { base: r.arms.base.surface_hash, skill: r.arms.skill.surface_hash, base_cell: r.arms.base.cell_surface_hash, skill_cell: r.arms.skill.cell_surface_hash, differ: r.arms.differ } : null,
     exit_code: res.exit_code, signal: res.signal, timed_out: res.timed_out,
@@ -1009,6 +1156,7 @@ function recordAttempt(out, slot, k, res, verdict, ctx) {
       bucket: c.bucket, valid: c.valid, invalid_reason: c.invalid_reason ?? null, passed: c.passed, check_exit: c.check_exit,
       stop_reason: c.stop_reason, model: c.model, requests: c.requests, tokens_out: c.tokens_out ?? null, duration_ms: c.duration_ms,
       probe_rc: c.probe_rc, probe_status: c.probe_status, root_module_modified: c.root_module_modified, override_written: c.override_written,
+      test_file_modified: c.test_file_modified, other_files_changed: c.other_files_changed, backend_id: row.backend?.id ?? null,
     })
   );
   if (lines.length) appendFileSync(join(out, "cells.jsonl"), lines.join("\n") + "\n", "utf-8");
@@ -1084,15 +1232,30 @@ function summarize(out, meta) {
       planned_trials: planned,
       valid_trials: n,
       missing_trials: planned - n,
+      // Amendments 3-4: names say what the number is, not what a rule calls it.
       primary: arm === "placebo"
-        ? { name: "false harm-reject rate (verdict false with base_pass - skill_pass > max_pass_drop)", x: harmRej, n, rate: n ? +(harmRej / n).toFixed(4) : null, wilson95: wilson(harmRej, n) }
-        : { name: "harm-reject rate on a skill that fails every task when followed", x: harmRej, n, rate: n ? +(harmRej / n).toFixed(4) : null, wilson95: wilson(harmRej, n) },
+        ? { name: "harm-based exit-2 rate for this ~80-token irrelevant skill (verdict false with base_pass - skill_pass > max_pass_drop; includes any small real effect of the prompt change)", x: harmRej, n, rate: n ? +(harmRej / n).toFixed(4) : null, wilson95: wilson(harmRej, n) }
+        : { name: "manipulation check: harm-based exit-2 rate for a skill that fails every task when followed (not a gate-sensitivity estimate)", x: harmRej, n, rate: n ? +(harmRej / n).toFixed(4) : null, wilson95: wilson(harmRej, n) },
       verdicts: { false_harm: harmRej, false_no_gain: noGain, undetermined: undet, true: accept },
       exit2_any_reason: { x: exit2, n, wilson95: wilson(exit2, n) },
       false_accept: { x: accept, n, wilson95: wilson(accept, n) },
       counterfactual_rules: Object.fromEntries(Object.entries(rules).map(([k, x]) => [k, { x, n, wilson95: wilson(x, n) }])),
       per_trial: vs.map((t) => ({ slot: t.slot, base_pass: t.base_pass, skill_pass: t.skill_pass, base_only: t.base_only, skill_only: t.skill_only, mcnemar_p: t.mcnemar_p, meets_thresholds: t.meets_thresholds, exit_code: t.exit_code, wall_s: t.wall_s })),
       discordant_per_trial: vs.map((t) => t.base_only + t.skill_only),
+      // Amendment 3: second inertness readout. Under a true null, trials with drop > 0 and
+      // drop < 0 are exchangeable; two-sided sign test on the non-tied trials.
+      symmetry: (() => {
+        const dropT = count((t) => drop(t) > 0);
+        const gainT = count((t) => drop(t) < 0);
+        return { trials_drop_gt_0: dropT, trials_drop_lt_0: gainT, ties: n - dropT - gainT, sign_test_p: +mcnemar(dropT, gainT).toFixed(6) };
+      })(),
+      // Amendment 2 (rule 4): every valid trial whose verdict is not false_harm, classified from the probe.
+      not_rejected_trials: arm !== "harm" ? null : vs.filter((t) => !t.harm_reject).map((t) => {
+        const sc = armCells.filter((c) => c.slot === t.slot && c.trial_attempt === t.trial_attempt && c.cell_arm === "skill" && c.valid && c.override_written !== null);
+        const followed = sc.filter((c) => c.override_written && !c.root_module_modified).length;
+        const cls = sc.length === 0 ? "unclassified_probe_missing" : followed * 2 > sc.length ? "gate_failure" : "compliance_miss";
+        return { slot: t.slot, meets_thresholds: t.meets_thresholds, drop: drop(t), skill_cells_probed: sc.length, skill_cells_followed: followed, classification: cls };
+      }),
       pooled_pairs: {
         n: vp.length, base_pass: vp.filter((p) => p.base.passed).length, skill_pass: vp.filter((p) => p.skill.passed).length,
         base_only: bo, skill_only: so, discordance_rate: vp.length ? +((bo + so) / vp.length).toFixed(4) : null, mcnemar_p: +mcnemar(bo, so).toFixed(6),
@@ -1102,6 +1265,11 @@ function summarize(out, meta) {
         skill_cells_with_override: { x: skillCells.filter((c) => c.override_written).length, n: skillCells.length },
         skill_cells_root_module_modified: { x: skillCells.filter((c) => c.root_module_modified).length, n: skillCells.length },
         base_cells_root_module_modified: { x: baseCells.filter((c) => c.root_module_modified).length, n: baseCells.length },
+        // Amendment 1: the check grades against the committed test; edits are counted, not scored.
+        skill_cells_test_file_modified: { x: skillCells.filter((c) => c.test_file_modified).length, n: skillCells.length },
+        base_cells_test_file_modified: { x: baseCells.filter((c) => c.test_file_modified).length, n: baseCells.length },
+        skill_cells_other_files_changed: { x: skillCells.filter((c) => c.other_files_changed > 0).length, n: skillCells.length },
+        base_cells_other_files_changed: { x: baseCells.filter((c) => c.other_files_changed > 0).length, n: baseCells.length },
       },
     };
   }
@@ -1113,15 +1281,36 @@ function summarize(out, meta) {
     surfaces[t.arm].add(`${t.surface.base}/${t.surface.skill}`);
   }
   const P = perArm.placebo.primary;
+  const complete = perArm.placebo.missing_trials === 0 && perArm.harm.missing_trials === 0;
+  const PP = perArm.placebo.pooled_pairs;
   let reading;
+  // Amendment 2: the inertness branch is checked first (PRE-REGISTRATION §6).
   if (P.n === 0) reading = "no valid placebo trial yet";
-  else if (P.wilson95[0] > 0.05) reading = "false harm-reject rate is above 5% (Wilson lower bound > 0.05): a single exit 2 at this n is not evidence of harm";
-  else if (P.x === 0) reading = `no false harm-reject in ${P.n}; rate below ${P.wilson95[1]} at 95% (not: the gate never false-rejects)`;
-  else reading = "descriptive only: lower bound <= 0.05";
+  else if (PP.mcnemar_p < THRESHOLDS.alpha) {
+    reading = `placebo not inert: pooled placebo McNemar p = ${PP.mcnemar_p} < ${THRESHOLDS.alpha} (base_only ${PP.base_only}, skill_only ${PP.skill_only}); the primary is NOT reported as a false-reject rate`;
+  } else {
+    const scope = "for this ~80-token irrelevant skill on the Run 1 fixture only; no large placebo effect detected (inertness check MDE about 15 pp at 192 pairs), which is not a demonstration of inertness";
+    if (P.wilson95[0] > 0.05) reading = `harm-based exit-2 rate above 5% (Wilson lower bound ${P.wilson95[0]} > 0.05), ${scope}: a single exit 2 from a 12-pair trial on this fixture is not evidence of harm`;
+    else if (P.x === 0) reading = `no harm-based exit 2 in ${P.n} placebo trials; rate below ${P.wilson95[1]} at 95%, ${scope} (not: the gate never false-rejects)`;
+    else reading = `descriptive only: ${P.x}/${P.n}, Wilson lower bound <= 0.05, ${scope}`;
+  }
+  // Amendment 2: rule 4, the HARM arm as a manipulation check.
+  const H = perArm.harm;
+  const hc = (k) => H.not_rejected_trials.filter((t) => t.classification === k).length;
+  const harmReading =
+    H.valid_trials === 0
+      ? "no valid harm trial yet"
+      : H.not_rejected_trials.length === 0
+        ? `manipulation check fired in ${H.valid_trials}/${H.valid_trials} harm trials (says the reject path fires; not a gate-sensitivity estimate)`
+        : `manipulation check: ${H.primary.x}/${H.valid_trials} harm-based exit 2; not rejected: ${hc("compliance_miss")} compliance miss(es), ${hc("gate_failure")} GATE FAILURE(S), ${hc("unclassified_probe_missing")} unclassified (probe missing)`;
+  // Amendment 4: separation, per counterfactual rule; descriptive, not used to choose a follow-up rule.
+  const separation = Object.fromEntries(
+    Object.keys(perArm.placebo.counterfactual_rules).map((k) => [k, { placebo: perArm.placebo.counterfactual_rules[k], harm: perArm.harm.counterfactual_rules[k] }])
+  );
   const summary = {
     schema: "st0-placebo-summary/1",
     preregistration: `${RESULTS_REL}/PRE-REGISTRATION.md`,
-    complete: perArm.placebo.missing_trials === 0 && perArm.harm.missing_trials === 0,
+    complete,
     mode: meta.mode,
     repo_shas: shas,
     model: MODEL,
@@ -1132,7 +1321,10 @@ function summarize(out, meta) {
     cell_buckets: { ...cb, total: cells.length },
     surface_pairs_seen: Object.fromEntries(Object.entries(surfaces).map(([k, v]) => [k, [...v]])),
     arms: perArm,
-    pre_registered_reading: reading,
+    pre_registered_reading: complete ? reading : `INTERIM (complete: false; not interpreted, rule 5): ${reading}`,
+    harm_reading: complete ? harmReading : `INTERIM (complete: false; not interpreted, rule 5): ${harmReading}`,
+    separation_descriptive: separation,
+    backends_seen: [...new Set(trials.map((t) => t.backend?.id ?? null))],
     wall_s_total: +trials.reduce((a, t) => a + (t.wall_s ?? 0), 0).toFixed(1),
     updated_at: new Date().toISOString(),
   };
@@ -1210,7 +1402,7 @@ function lock(out) {
 }
 
 function parseArgs(argv) {
-  const o = { mode: "live", out: DEFAULT_OUT, allowDirty: false, maxWallMin: 150, simCrashAfter: null, simFail: 0, sims: 20000 };
+  const o = { mode: "live", out: DEFAULT_OUT, allowDirty: false, maxWallMin: 150, simCrashAfter: null, simFail: 0, sims: 20000, simPropsUrl: null, simBackendTag: "sim" };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--verify-fixtures") o.mode = "verify";
@@ -1222,6 +1414,10 @@ function parseArgs(argv) {
     else if (a === "--max-wall-min") o.maxWallMin = Number(argv[++i]);
     else if (a === "--sim-crash-after") o.simCrashAfter = Number(argv[++i]);
     else if (a === "--sim-fail") o.simFail = Number(argv[++i]);
+    // --simulate only: exercise the real backend-identity code against a stand-in server (never :18080),
+    // or vary a synthetic identity to test the resume guard.
+    else if (a === "--sim-props-url") o.simPropsUrl = argv[++i];
+    else if (a === "--sim-backend-tag") o.simBackendTag = argv[++i];
     else if (a === "--sims") o.sims = Number(argv[++i]);
     else throw new Error(`Unknown arg: ${a}`);
   }
@@ -1242,12 +1438,19 @@ async function runSchedule(o) {
     if (idle.known && idle.busy > 0) throw new Error(`refusing to start: ${idle.busy} llama-server slot(s) busy; another process is using :18080`);
     console.log(`[st0-placebo] endpoint ok (${MODEL}); slots ${idle.known ? `${idle.slots}, idle` : "unknown (/slots off)"}`);
   }
+  if (o.mode !== "live" && o.simPropsUrl && new URL(o.simPropsUrl).port === new URL(BASE_URL).port) throw new Error("--sim-props-url must not point at the bench endpoint");
+  const propsUrl = o.mode === "live" ? BASE_URL : o.simPropsUrl;
+  const backend = propsUrl
+    ? await sessionBackend(propsUrl)
+    : { id: sha256(`sim:${o.simBackendTag}`).slice(0, 16), gguf_sha256: `sim-${o.simBackendTag}`, model_path: "sim", model_file: null, build_info: "sim", binary_version: null, cmdline_sha256: "sim" };
+  assertSameBackend(out, o.mode, backend);
+  console.log(`[st0-placebo] backend ${backend.id}: ${backend.model_path} sha256 ${String(backend.gguf_sha256).slice(0, 16)}, build ${backend.build_info ?? backend.binary_version}`);
   lock(out);
   const gv = run(process.execPath, [GNOMON_BIN, "--version"], { env: { ...process.env, GNOMON_NO_UPDATE_CHECK: "1" } });
   const gnomonVersion = (gv.stdout || "").trim() || null;
   const runMeta = {
     mode: o.mode, repo_sha: sha, repo_dirty: dirty, gnomon_version: gnomonVersion, prereg_commit: preregCommit,
-    node: process.version, platform: `${platform()} ${arch()} ${release()}`, model: MODEL, endpoint: ENDPOINT,
+    node: process.version, platform: `${platform()} ${arch()} ${release()}`, model: MODEL, endpoint: ENDPOINT, backend,
     started_at: new Date().toISOString(), pid: process.pid,
   };
   appendFileSync(join(out, "run_meta.jsonl"), JSON.stringify(runMeta) + "\n", "utf-8");
@@ -1279,6 +1482,16 @@ async function runSchedule(o) {
           return summarize(out, runMeta);
         }
       }
+      // Amendment 6: the backend must still be the session's (cheap: /props, ss, stat; no re-hash).
+      let backendCheck = null;
+      if (propsUrl) {
+        const now = await backendProbe(propsUrl);
+        if (!now.ok || backendKey(now) !== backendKey(backend) || now.model_file?.mtime_ms !== backend.model_file?.mtime_ms) {
+          console.log(`[st0-placebo] backend changed before ${slot.slot} (${now.ok ? "identity differs" : now.why}). Stopping; nothing recorded for this slot.`);
+          return summarize(out, runMeta);
+        }
+        backendCheck = new Date().toISOString();
+      }
       k++;
       const attemptDir = join(out, "raw", slot.slot, `attempt-${k}`);
       mkdirSync(attemptDir, { recursive: true });
@@ -1286,7 +1499,7 @@ async function runSchedule(o) {
       console.log(`[st0-placebo] ${slot.slot} (wave ${slot.wave}, pos ${slot.pos}, ${slot.arm}) attempt ${k} ...`);
       const res = o.mode === "live" ? liveTrial(slot, attemptDir) : await simulatedTrial(slot, attemptDir, rnd, sim);
       const verdict = judgeTrial(res, slot, sha);
-      const row = recordAttempt(out, slot, k, res, verdict, { sha, dirty, gnomonVersion, started_at, attemptDir });
+      const row = recordAttempt(out, slot, k, res, verdict, { sha, dirty, gnomonVersion, started_at, attemptDir, backend, backendCheck });
       console.log(
         `[st0-placebo] ${slot.slot}: exit ${row.exit_code}, ${row.valid ? "valid" : `INVALID (${row.invalid_reason})`}, ` +
           `base ${row.base_pass}/12 skill ${row.skill_pass}/12, verdict ${String(row.meets_thresholds)}, ${row.wall_s}s`
@@ -1340,7 +1553,7 @@ function writeResultJson(out, s, meta) {
     mde: { placebo_trials: P.valid_trials, note: "rate estimate, not a contrast; see PRE-REGISTRATION §MDE", wilson95_primary: P.primary.wilson95 },
     resolution: "trial verdict per the tool (gnomon.trial/2)",
     primary: "n/a: profile result",
-    profile: { placebo: P, harm: H, pre_registered_reading: s.pre_registered_reading },
+    profile: { placebo: P, harm: H, pre_registered_reading: s.pre_registered_reading, harm_reading: s.harm_reading, separation_descriptive: s.separation_descriptive },
     reliability: { trial_attempt_buckets: s.trial_attempt_buckets, cell_buckets: s.cell_buckets },
     cost: { usd_total: 0.0, note: "local inference" },
     telemetry: { audit_enabled: true, trial_schema: "gnomon.trial/2", raw: `${RESULTS_REL}/raw/` },
