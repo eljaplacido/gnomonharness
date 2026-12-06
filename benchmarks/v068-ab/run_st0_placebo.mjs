@@ -1178,7 +1178,9 @@ function preflightRepo(out, allowDirty) {
 function preflightPrereg(out) {
   const f = join(out, "PRE-REGISTRATION.md");
   if (!existsSync(f)) throw new Error(`refusing to start: ${f} is missing`);
-  if (readFileSync(f, "utf-8").includes("{{")) throw new Error("refusing to start: PRE-REGISTRATION.md still has {{placeholders}}");
+  // A template placeholder is `{{...}}` on one line; prose that mentions a bare `{{` is not one.
+  const placeholder = readFileSync(f, "utf-8").match(/\{\{[^{}\n]*\}\}/);
+  if (placeholder) throw new Error(`refusing to start: PRE-REGISTRATION.md still has the placeholder ${placeholder[0]}`);
   const tracked = run("git", ["ls-files", "--error-unmatch", f], { cwd: REPO_ROOT });
   if (tracked.status !== 0) throw new Error("refusing to start: PRE-REGISTRATION.md is not committed");
   const diff = run("git", ["diff", "--quiet", "HEAD", "--", f], { cwd: REPO_ROOT });
