@@ -15,9 +15,9 @@ Governance (`policy deny rules`, `sandbox`, `guard`, `audit`) was held invariant
 
 ## Takeaways
 
-1. **Ablation separates real scaffolding from overhead on a live model:** Rather than a blanket "strip everything" or "keep everything" rule, `gnomon eval --ablate --run` classified two components as **`load_bearing`** (`system:edge-case-checklist` and `skill:python-defensive` — removing either raised refusals by `+3`, and removing the skill also increased steps by `+12.5%`), one as **`inconclusive`** (`system:workflow`), and one as **`neutral` & cheaper** (`verify` on tasks where `qwen3.6-35b` already passed `8/8` unaided).
+1. **No component's removal moved the pass rate measurably.** All four pass deltas have McNemar `p = 1.0` at 8 pairs (`MDE = 0.75`). The two `load_bearing` labels come from `verdictFor` (`packages/gnomon-core/src/ablate.ts`), which keeps a component whenever its removal raises `refusal`-bucket cells by *any* amount, with no significance test. Here that was `+3` over a base already at `5/8` refusals, cells that still passed the hidden check. Read `load_bearing` as "the conservative rule kept it", not "it helps". `verify` came out `neutral` and cheaper (`−29.5%` steps).
 2. **Real-world telemetry check:** On the `verify` arm, `gnomon`'s stderr emitted `handback_unheeded` (`qwen3.6-35b gave the same answer, word for word, after the verify hand-back, which went out as a late system message`) — independently corroborating our `E-CONTEXT` finding that local Qwen3 templates on `llama-server` drop mid-conversation `role: "system"` notices unless `steer_role = "user"` is declared.
-3. **Scope limit:** 4 Python utility tasks × `k = 2` (`8` paired cells per component, `MDE = 0.75` on pass rate). Larger `k` is needed to resolve small pass-rate deltas (`system:workflow`); refusal and step/token deltas resolved cleanly at `k = 2`.
+3. **Scope limit:** 4 Python utility tasks × `k = 2` (`8` paired cells per component, `MDE = 0.75` on pass rate). Larger `k` is needed to resolve small pass-rate deltas (`system:workflow`); refusal and step/token deltas at `k = 2` are untested for significance. This run also left `steer_role` at its default, so the `[verify]` hand-back was dropped (point 2), which confounds the `verify` arm; rerun with `steer_role = "user"`.
 
 ## Artifacts
 

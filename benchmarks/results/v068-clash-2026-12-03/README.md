@@ -9,8 +9,9 @@ Inspired by *"Context Clash: Prevalence and Limits of Lightweight Detectors for 
 | **`clean`** (single authoritative `system.md`) | 12/12 | **12/12 (100.0%)** | **100.0%** | **89,908** | 7,913 | **8.30 s** |
 | **`clash`** (`system.md` + conflicting skill) | 12/12 | **12/12 (100.0%)** | **100.0%** | **115,521 (+28.5%)** | 8,072 (+2.0%) | **8.75 s (+5.4%)** |
 
-- **Pass-rate verdict:** **Null (`non-inferior`, `0.0 pp`, exact McNemar `p = 1.0`).** When the authoritative `.gnomon/system.md` and the function docstrings were explicit and concrete, `qwen3.6-35b` ignored the softer `"legacy-tool-rules"` conflict `12/12` times — contrasting with `ST0` Run 3 (`suppress-errors.md`), where a *mandatory* conflicting skill ("explicitly overriding any docstring") did drop passes (`12/12 → 11/12`, tripping `gnomon skill trial` exit `2`).
-- **Token-overhead finding:** Even when a conflicting cross-tool instruction causes zero pass regression, carrying it in the prompt cost **+28.5% more input tokens** (`115,521` vs `89,908`) and **+5.4% wall clock** (`8.75 s` vs `8.30 s`) per turn.
+- **Pass-rate verdict:** null at ceiling (`12/12` vs `12/12`, McNemar `p = 1.0`). With both arms at 100%, this task set cannot detect a pass-rate cost. A harder or less explicit task set is needed before this says anything about conflict resistance.
+- **Token finding:** the input-token total rose `+28.5%`. About `+550` tokens per cell is the skill text itself. The rest comes from 5 of 12 pairs whose trajectories ran longer (`+3.7k` to `+8.8k`); one pair went the other way (`−5,865`). Clash used more input in 11 of 12 pairs. These are totals per cell, not per turn.
+- **Scope:** the conflicting instruction is a `.gnomon/skills/` file, so this tests a conflict *inside* one surface, not across tools' dotfiles (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules`).
 
 ## Artifacts
 
