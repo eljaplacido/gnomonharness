@@ -812,16 +812,32 @@ async function nullModel(sims = 20000, seed = 20261206) {
 // Trial execution (live) and synthetic trials (--simulate)
 // ---------------------------------------------------------------------------
 
-async function endpointReady() {
+// A single failed probe ended two live runs on 2026-12-06 ("fetch failed" at a
+// unit boundary while llama-server stayed up and answered curl). Network-level
+// failures are retried on a fresh connection with backoff (~1 min) before the
+// run stops; a reachable server that does not list the model still stops at once.
+async function endpointReady(...args) {
+  const delays = [2, 4, 8, 15, 30];
+  let r = await endpointReadyOnce(...args);
+  for (const d of delays) {
+    if (r.ok || !r.network) return r;
+    console.log(`[probe] ${r.why}; retrying in ${d} s`);
+    await new Promise((res) => setTimeout(res, d * 1000));
+    r = await endpointReadyOnce(...args);
+  }
+  return r;
+}
+
+async function endpointReadyOnce() {
   try {
-    const r = await fetch(`${BASE_URL}/v1/models`, { signal: AbortSignal.timeout(5000) });
+    const r = await fetch(`${BASE_URL}/v1/models`, { headers: { connection: "close" }, signal: AbortSignal.timeout(5000) });
     if (!r.ok) return { ok: false, why: `/v1/models HTTP ${r.status}` };
     const j = await r.json();
     const ids = [...(j.data ?? []).map((m) => m.id), ...(j.models ?? []).flatMap((m) => [m.name, m.model])].filter(Boolean);
     if (!ids.includes(MODEL)) return { ok: false, why: `/v1/models lists [${ids.join(", ")}], not ${MODEL}` };
     return { ok: true, ids };
   } catch (e) {
-    return { ok: false, why: `/v1/models unreachable: ${e.message}` };
+    return { ok: false, network: true, why: `/v1/models unreachable: ${e.message}${e.cause?.code ? ` (${e.cause.code})` : ""}` };
   }
 }
 
