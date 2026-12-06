@@ -1,0 +1,200 @@
+{
+  "spec": "E-PARALLEL local-only lane L3 vs L1 (benchmarks/results/v068-nextgen/PRE-REGISTRATION.md), GBS-REPORTING v0.2",
+  "level": "harness",
+  "result_type": "comparison",
+  "preregistration": {
+    "url": "benchmarks/results/v068-nextgen/PRE-REGISTRATION.md",
+    "commit": "af786126c"
+  },
+  "harness": {
+    "name": "gnomon",
+    "version": "0.6.8",
+    "build": "gnomon/0.6.8+b4888149e-dirty",
+    "commit": "b4888149e7795f6f4e05a9a4fc4c44565a2544a9"
+  },
+  "harness_config_hash": {
+    "L1": [
+      "d29ce253094e085eb833d4fbd2c079c6cfa3a8c1cbd44aae71d302d01de66d1c",
+      "d03507f34d7aeea87c825340b0716f094f80b248551c614cccaf832a9b9c49ab",
+      "c5c14eec9e9a26e6d05b6c298401c205f0f24749cf7ef37121839083463cf7ff",
+      "c300807a60b62c448d7a29ff094b3d147eb62c0eda8d0456c4f7d405532cc474",
+      "1412e8030aac912da1ed1ffaeefd4979007764105800dec49601b3dfc8d76333",
+      "5cc605b66a23413d77b566d9a3430a8d400d750950f18026a8030fd82ff07ab1",
+      "ac0d58b1c01d456b617b1ead5d94e08c9e7af609cae716db520c08d88e776174",
+      "00f643997036cb3f9077d50199e2aa9a3f6952387c9e04e6edc8288cd412c7e4"
+    ],
+    "L3": [
+      "d29ce253094e085eb833d4fbd2c079c6cfa3a8c1cbd44aae71d302d01de66d1c",
+      "d03507f34d7aeea87c825340b0716f094f80b248551c614cccaf832a9b9c49ab",
+      "c5c14eec9e9a26e6d05b6c298401c205f0f24749cf7ef37121839083463cf7ff",
+      "c300807a60b62c448d7a29ff094b3d147eb62c0eda8d0456c4f7d405532cc474",
+      "1412e8030aac912da1ed1ffaeefd4979007764105800dec49601b3dfc8d76333",
+      "5cc605b66a23413d77b566d9a3430a8d400d750950f18026a8030fd82ff07ab1",
+      "ac0d58b1c01d456b617b1ead5d94e08c9e7af609cae716db520c08d88e776174",
+      "00f643997036cb3f9077d50199e2aa9a3f6952387c9e04e6edc8288cd412c7e4"
+    ]
+  },
+  "models": [
+    {
+      "id": "qwen3.6-35b",
+      "endpoint": "http://127.0.0.1:18080/v1/chat/completions",
+      "lane": "local",
+      "billing": "$0 (local llama-server)"
+    }
+  ],
+  "hardware": {
+    "platform": "Linux aarch64",
+    "os": "Linux-6.17.0-1014-nvidia-aarch64-with-glibc2.39",
+    "kernel": "6.17.0-1014-nvidia",
+    "node": "v22.22.2",
+    "python": "3.12.3",
+    "machine": "gx10 (NVIDIA GB10, local llama-server :18080)"
+  },
+  "apparatus": {
+    "runner": "benchmarks/v068-ab/run_parallel.mjs",
+    "suite": "parallel-local-strong",
+    "tasks": [
+      "dup-handlers",
+      "whitespace-table",
+      "state-machine-transitions",
+      "js-event-bus",
+      "par-cron-matcher",
+      "par-glob-matcher",
+      "par-diff-apply",
+      "par-expr-eval"
+    ],
+    "waves": 2,
+    "max_parallel": 1,
+    "order": "interleaved, alternating arm order by wave"
+  },
+  "n": {
+    "tasks": 8,
+    "waves": 2,
+    "arms": 2,
+    "trials_planned": 32,
+    "trials_run": 32
+  },
+  "validity": {
+    "pass": 12,
+    "fail": 20,
+    "timeout": 0,
+    "apparatus_failure": 0,
+    "excluded": 0,
+    "sum_equals_planned": true
+  },
+  "mde": "8 hard brownfield tasks x 2 paired waves (16 paired cells/arm); local-only arms L3 (--attempts 3) vs L1 (k=1)",
+  "resolution": "n/a: comparison result",
+  "primary": {
+    "contrast": "L3 - L1",
+    "solved": {
+      "a_mean": 0.5,
+      "b_mean": 0.25,
+      "boot95": [
+        -0.0625,
+        0.625
+      ],
+      "est": 0.25,
+      "mcnemar": {
+        "a_only": 5,
+        "b_only": 1,
+        "both": 3,
+        "neither": 7,
+        "p": 0.21875,
+        "pairs": 16
+      },
+      "n_tasks": 8,
+      "signflip95": [
+        -0.1666666667388889,
+        0.750000000225
+      ],
+      "signflip_exact": true,
+      "signflip_p": 0.375,
+      "tasks_neg": 1,
+      "tasks_pos": 3,
+      "tasks_zero": 4,
+      "verdict": "not shown"
+    },
+    "hidden_share": {
+      "a_mean": 0.6294625,
+      "b_mean": 0.8712,
+      "boot95": [
+        -0.5042375,
+        0.02232500000000001
+      ],
+      "est": -0.2417375,
+      "n_tasks": 8,
+      "signflip95": [
+        -0.6238000001320716,
+        0.14583333340167615
+      ],
+      "signflip_exact": true,
+      "signflip_p": 0.140625,
+      "tasks_neg": 4,
+      "tasks_pos": 3,
+      "tasks_zero": 1,
+      "verdict": "not shown"
+    },
+    "mechanism": {
+      "L1": {
+        "check_pass_rate": 0.875,
+        "mean_attempts_run": 1,
+        "early_stop_cells": 0,
+        "chosen_attempt_gt1": 0
+      },
+      "L3": {
+        "check_pass_rate": 0.625,
+        "mean_attempts_run": 2.13,
+        "early_stop_cells": 8,
+        "chosen_attempt_gt1": 9
+      }
+    }
+  },
+  "profile": "n/a: comparison result",
+  "reliability": {
+    "per_arm_solve_rate": {
+      "L1": 0.25,
+      "L3": 0.5
+    },
+    "per_arm_hidden_share": {
+      "L1": 0.8712,
+      "L3": 0.6295
+    }
+  },
+  "cost": {
+    "usd_total": 0.0,
+    "note": "Local llama-server inference ($0 cloud spend); HYB and CLD arms remain pending",
+    "tokens": {
+      "L1": {
+        "tokens_total": 971000,
+        "mean_tokens_total": 60688
+      },
+      "L3": {
+        "tokens_total": 3139319,
+        "mean_tokens_total": 196207
+      }
+    }
+  },
+  "telemetry": {
+    "audit_enabled": true
+  },
+  "latency": {
+    "mean_wall_s": {
+      "L1": 46.52,
+      "L3": 119.78
+    },
+    "started_at": "2026-12-04T10:32:25.718Z",
+    "finished_at": "2026-12-04T10:44:37.047Z"
+  },
+  "incidents": [],
+  "deviations": [
+    "Local-only subset of E-PARALLEL (L3 vs L1 at $0 cloud spend on 8 non-saturating brownfield tasks x 2 waves = 32 cells; HYB cloud-rescue and CLD cloud-only Terminal-Bench arms remain pending)."
+  ],
+  "traces": {
+    "cells_csv": "benchmarks/results/v068-parallel-strong-2026-12-03/cells.csv",
+    "cells_jsonl": "benchmarks/results/v068-parallel-strong-2026-12-03/cells.jsonl",
+    "analysis_json": "benchmarks/results/v068-parallel-strong-2026-12-03/analysis.json",
+    "analysis_txt": "benchmarks/results/v068-parallel-strong-2026-12-03/analysis.txt"
+  },
+  "scope": "system",
+  "authorship": "author-run"
+}

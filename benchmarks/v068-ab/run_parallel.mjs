@@ -8,7 +8,7 @@
  * immediately short-circuits attempts 2 & 3 (measuring both quality lift AND
  * early-stop compute efficiency).
  */
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, rmSync, appendFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, rmSync, appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -27,6 +27,8 @@ function parseArgs(argv) {
     out: resolve(REPO_ROOT, "benchmarks", "results", "v068-parallel-local-2026-11-29"),
     endpoint: "http://127.0.0.1:18080/v1/chat/completions",
     model: "qwen3.6-35b",
+    strongCheck: false,
+    resume: false,
     verifyTasks: false,
   };
   for (let i = 2; i < argv.length; i++) {
@@ -36,10 +38,20 @@ function parseArgs(argv) {
     else if (a === "--out") opts.out = resolve(argv[++i]);
     else if (a === "--endpoint") opts.endpoint = argv[++i];
     else if (a === "--model") opts.model = argv[++i];
+    else if (a === "--strong-check") opts.strongCheck = true;
+    else if (a === "--resume") opts.resume = true;
     else if (a === "--verify-tasks") opts.verifyTasks = true;
     else throw new Error(`Unknown arg: ${a}`);
   }
   return opts;
+}
+
+function strongCheckCmdFor(task) {
+  const b64 = Buffer.from(task.hiddenTest.content, "utf-8").toString("base64");
+  if (task.lang === "node") {
+    return `node -e "import('node:fs').then(async fs=>{const p='.__ci_chk__.mjs';fs.writeFileSync(p,Buffer.from('${b64}','base64'));try{await import('./'+p);}finally{fs.rmSync(p,{force:true});}})"`;
+  }
+  return `python3 -c "import base64; exec(base64.b64decode('${b64}').decode())"`;
 }
 
 function initTaskRepo(dir, task, opts) {
@@ -101,6 +113,7 @@ description = "Implement code fixes"
     "utf-8"
   );
 
+  const effectiveCheck = opts.strongCheck ? strongCheckCmdFor(task) : task.checkCmd;
   writeFileSync(
     join(gnomonDir, "policy.toml"),
     `[approval]
@@ -114,7 +127,7 @@ network = false
 max = 3
 max_parallel = 1
 max_wall_seconds = ${opts.deadline * 3}
-check = "${task.checkCmd}"
+check = ${JSON.stringify(effectiveCheck)}
 `,
     "utf-8"
   );
@@ -270,14 +283,26 @@ function main() {
   const csvPath = join(opts.out, "cells.csv");
   const jsonlPath = join(opts.out, "cells.jsonl");
   const summaryPath = join(opts.out, "summary.json");
-  writeFileSync(csvPath, CSV_COLS.join(",") + "\n", "utf-8");
-  writeFileSync(jsonlPath, "", "utf-8");
+
+  const rows = [];
+  const seen = new Set();
+  if (opts.resume && existsSync(jsonlPath)) {
+    for (const line of readFileSync(jsonlPath, "utf-8").split("\n")) {
+      if (!line.trim()) continue;
+      const r = JSON.parse(line);
+      rows.push(r);
+      seen.add(`${r.task}|${r.wave}|${r.arm}`);
+    }
+    console.log(`[E-PARALLEL-LOCAL] resuming with ${rows.length} existing cell(s)`);
+  } else {
+    writeFileSync(csvPath, CSV_COLS.join(",") + "\n", "utf-8");
+    writeFileSync(jsonlPath, "", "utf-8");
+  }
 
   const arms = ["L1", "L3"];
   const startedAt = new Date().toISOString();
-  const rows = [];
   const total = PARALLEL_TASKS.length * opts.waves * arms.length;
-  let done = 0;
+  let done = rows.length;
 
   console.log(`[E-PARALLEL-LOCAL] tasks=${PARALLEL_TASKS.length} waves=${opts.waves} total=${total} model=${opts.model}`);
   for (let w = 1; w <= opts.waves; w++) {
@@ -285,6 +310,7 @@ function main() {
     const ordered = w % 2 === 1 ? [arms[0], arms[1]] : [arms[1], arms[0]];
     for (const task of PARALLEL_TASKS) {
       for (const arm of ordered) {
+        if (seen.has(`${task.id}|${waveId}|${arm}`)) continue;
         const row = runCell(task, waveId, arm, opts);
         rows.push(row);
         done += 1;
@@ -322,7 +348,8 @@ function main() {
     };
   }
   const summary = {
-    suite: "parallel-local",
+    suite: opts.strongCheck ? "parallel-local-strong" : "parallel-local",
+    strong_check: opts.strongCheck,
     started_at: startedAt,
     finished_at: new Date().toISOString(),
     model: opts.model,
