@@ -1,0 +1,359 @@
+{
+  "surface_hash": "c18e72bce6173b06864eb76018261484e0db6b5c4b94467fe2f4c1c1c73c06be",
+  "harness": "gnomon/0.6.8+98440eaa5-dirty",
+  "trust": {
+    "decision": "trusted",
+    "by": "flag:--trust",
+    "surface_hash": "c18e72bce6173b06864eb76018261484e0db6b5c4b94467fe2f4c1c1c73c06be",
+    "grants": [
+      "approval:never"
+    ]
+  },
+  "role": "implement",
+  "model": "qwen3.6-35b",
+  "endpoint": "local",
+  "input": "Fix the four bugs in bus.mjs:\n1. once(event, fn) must unregister itself BEFORE invoking fn so re-entrant emit() inside fn does not trigger fn a second time, and off(event, fn) must also cancel a pending once() listener.\n2. emit(event, payload) must snapshot the listener list before iterating so listeners that call off() during emit() do not skip the next listener.\n3. Wildcard namespace subscriptions like 'order.*' must match 'order.created' and 'order.paid' (single segment after prefix), NOT 'order' or 'order.a.b'.\n4. If a listener throws, emit() must still invoke remaining listeners and return `{ delivered, errors }` where `errors` is the array of thrown Error objects.\nRun `node --test smoke.test.mjs` to check.",
+  "output": "All tests pass. Here's a summary of the four bug fixes applied to `bus.mjs`:\n\n1. **`once()` re-entrant safety**: Moved `this.off(event, wrapper)` to *before* `fn(payload)` so that if `fn` calls `emit()` recursively, it won't trigger the same `once` listener a second time.\n\n2. **`off()` cancels pending `once()` listener**: Added a `_onceTarget` tag on the wrapper function. When `off(event, fn)` is called, it now also removes any `once()` wrapper whose `_onceTarget` matches the removed `fn`.\n\n3. **Wildcard namespace matching**: Added `_matchesWildcard()` and integrated wildcard pattern matching into `emit()`. A pattern like `order.*` matches `order.created` and `order.paid` (single segment after the prefix), but does NOT match `order` (no segment) or `order.a.b` (multiple segments).\n\n4. **Error handling in `emit()`**: Wrapped each listener invocation in a `try/catch`. If a listener throws, the error is pushed to `errors` and remaining listeners are still invoked. The return value includes both `delivered` count and the `errors` array.",
+  "code": 2,
+  "bucket": "refusal",
+  "tool_steps": 12,
+  "tool_log": [
+    "read ./ — 4 entries",
+    "read bus.mjs — 40 lines",
+    "read smoke.test.mjs — 13 lines",
+    "bash — denied by bash_deny (/[>|;&`]/)",
+    "bash — exit 0",
+    "write bus.mjs (+55 −4)",
+    "write bus.mjs (+21 −32)",
+    "bash — exit 0",
+    "write smoke2.test.mjs (+65 −0)",
+    "bash — exit 0",
+    "bash — not permitted for this role",
+    "bash — exit 0"
+  ],
+  "skills": [],
+  "stop_reason": "answered",
+  "counters": {
+    "writes": 3,
+    "worktree_moves": 0,
+    "nudges": 0,
+    "final_step_was_write": false,
+    "per_tool": {
+      "read": {
+        "calls": 3,
+        "refusals": 0,
+        "apparatus": 0
+      },
+      "bash": {
+        "calls": 6,
+        "refusals": 2,
+        "apparatus": 0
+      },
+      "write": {
+        "calls": 3,
+        "refusals": 0,
+        "apparatus": 0
+      }
+    },
+    "stall_signals": {
+      "v": 1,
+      "observed": 12,
+      "limit_cycle": {
+        "count": 0
+      },
+      "no_progress": {
+        "count": 0
+      },
+      "novelty_cusum": {
+        "count": 0
+      }
+    },
+    "model_calls": {
+      "v": 1,
+      "count": 12,
+      "window": 32768,
+      "budget": 19660,
+      "estimate": "chars4",
+      "est_max": 3881,
+      "replayed_calls": 0,
+      "steered_calls": {
+        "nudge": 0,
+        "converge": 0,
+        "other": 0
+      },
+      "trims": {
+        "leg": 0,
+        "overflow": 0,
+        "dropped": 0
+      },
+      "calls": [
+        {
+          "i": 1,
+          "est": 296,
+          "est_body": 1064
+        },
+        {
+          "i": 2,
+          "est": 338,
+          "est_body": 1138
+        },
+        {
+          "i": 3,
+          "est": 769,
+          "est_body": 1648
+        },
+        {
+          "i": 4,
+          "est": 944,
+          "est_body": 1855
+        },
+        {
+          "i": 5,
+          "est": 1039,
+          "est_body": 1986
+        },
+        {
+          "i": 6,
+          "est": 1825,
+          "est_body": 2803
+        },
+        {
+          "i": 7,
+          "est": 2586,
+          "est_body": 3596
+        },
+        {
+          "i": 8,
+          "est": 2681,
+          "est_body": 3727
+        },
+        {
+          "i": 9,
+          "est": 3331,
+          "est_body": 4409
+        },
+        {
+          "i": 10,
+          "est": 3688,
+          "est_body": 4810
+        },
+        {
+          "i": 11,
+          "est": 3786,
+          "est_body": 4941
+        },
+        {
+          "i": 12,
+          "est": 3881,
+          "est_body": 5072
+        }
+      ]
+    },
+    "tree_delta": {
+      "files": 3,
+      "insertions": 133,
+      "deletions": 5,
+      "crlf_only": 0
+    },
+    "citations": {
+      "checked": 0,
+      "ok": 0,
+      "broken": 0,
+      "ambiguous": 0
+    }
+  },
+  "volatile": {
+    "duration_ms": 35066,
+    "tokens_in": 41929,
+    "tokens_out": 2882,
+    "requests": 12,
+    "model_calls": {
+      "metered": 12,
+      "reasoning_chars": 0,
+      "over_window": 0,
+      "calls": [
+        {
+          "i": 1,
+          "code": 0,
+          "ms": 1056,
+          "prompt_tokens": 1289,
+          "cached_tokens": 1012,
+          "completion_tokens": 24,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 2,
+          "code": 0,
+          "ms": 1012,
+          "prompt_tokens": 1351,
+          "cached_tokens": 1312,
+          "completion_tokens": 54,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 3,
+          "code": 0,
+          "ms": 1240,
+          "prompt_tokens": 1985,
+          "cached_tokens": 1406,
+          "completion_tokens": 56,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 4,
+          "code": 0,
+          "ms": 725,
+          "prompt_tokens": 2170,
+          "cached_tokens": 2040,
+          "completion_tokens": 32,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 5,
+          "code": 0,
+          "ms": 8340,
+          "prompt_tokens": 2331,
+          "cached_tokens": 2201,
+          "completion_tokens": 813,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 6,
+          "code": 0,
+          "ms": 8002,
+          "prompt_tokens": 3172,
+          "cached_tokens": 3143,
+          "completion_tokens": 782,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 7,
+          "code": 0,
+          "ms": 670,
+          "prompt_tokens": 3983,
+          "cached_tokens": 3953,
+          "completion_tokens": 32,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 8,
+          "code": 0,
+          "ms": 7400,
+          "prompt_tokens": 4144,
+          "cached_tokens": 4014,
+          "completion_tokens": 708,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 9,
+          "code": 0,
+          "ms": 666,
+          "prompt_tokens": 4882,
+          "cached_tokens": 4851,
+          "completion_tokens": 33,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 10,
+          "code": 0,
+          "ms": 1358,
+          "prompt_tokens": 5405,
+          "cached_tokens": 4914,
+          "completion_tokens": 56,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 11,
+          "code": 0,
+          "ms": 754,
+          "prompt_tokens": 5528,
+          "cached_tokens": 5460,
+          "completion_tokens": 32,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 12,
+          "code": 0,
+          "ms": 3405,
+          "prompt_tokens": 5689,
+          "cached_tokens": 5559,
+          "completion_tokens": 260,
+          "finish": "stop"
+        }
+      ],
+      "prompt_tokens": 41929,
+      "cached_tokens": 39865,
+      "completion_tokens": 2882,
+      "prompt_max": 5689,
+      "ratio": 1.666
+    },
+    "tool_calls": [
+      {
+        "tool": "read",
+        "started_at": "2026-12-06T18:46:49.448Z",
+        "duration_ms": 1
+      },
+      {
+        "tool": "read",
+        "started_at": "2026-12-06T18:46:50.463Z",
+        "duration_ms": 0
+      },
+      {
+        "tool": "read",
+        "started_at": "2026-12-06T18:46:50.463Z",
+        "duration_ms": 1
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:46:51.713Z",
+        "duration_ms": 1
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:46:52.443Z",
+        "duration_ms": 87
+      },
+      {
+        "tool": "write",
+        "started_at": "2026-12-06T18:47:00.876Z",
+        "duration_ms": 5
+      },
+      {
+        "tool": "write",
+        "started_at": "2026-12-06T18:47:08.899Z",
+        "duration_ms": 3
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:47:09.576Z",
+        "duration_ms": 66
+      },
+      {
+        "tool": "write",
+        "started_at": "2026-12-06T18:47:17.047Z",
+        "duration_ms": 1
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:47:17.718Z",
+        "duration_ms": 91
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:47:19.175Z",
+        "duration_ms": 1
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:47:19.932Z",
+        "duration_ms": 89
+      }
+    ],
+    "deadline": {
+      "at": "2026-12-06T18:48:48.330Z",
+      "budget_ms": 119985,
+      "margin_ms": 11998,
+      "source": "flag"
+    }
+  }
+}

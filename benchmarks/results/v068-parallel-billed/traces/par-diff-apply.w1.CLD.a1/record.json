@@ -1,0 +1,734 @@
+{
+  "surface_hash": "1ed51d986bd2cd85f834ba04c2788bf951c3ca58e032f3a3ccdcb96672f8e20f",
+  "harness": "gnomon/0.6.8+98440eaa5-dirty",
+  "trust": {
+    "decision": "trusted",
+    "by": "flag:--trust",
+    "surface_hash": "1ed51d986bd2cd85f834ba04c2788bf951c3ca58e032f3a3ccdcb96672f8e20f",
+    "grants": [
+      "approval:never"
+    ]
+  },
+  "role": "implement",
+  "model": "deepseek-v4.1-flash",
+  "endpoint": "go",
+  "input": "Implement apply_unified_diff(original_text, diff_text) in patcher.py:\n- Parse multi-hunk unified diffs ('@@ -old_start,old_count +new_start,new_count @@', where ',count' defaults to 1 if omitted).\n- Verify every context (' ') and deletion ('-') line matches original_text; raise PatchError if any hunk fails to match.\n- Apply all hunks in order (correctly tracking line-number offset from earlier hunks) and preserve whether the result ends with a newline.\n- Atomic: if hunk 2 fails, raise PatchError rather than returning partial edits.\nRun `python3 -m unittest test_check.py` to verify.",
+  "output": "_[gnomon: Stopped at the deadline: 120s budget, 12s margin, after 24 tool call(s). The work so far is in the tree.]_",
+  "code": 2,
+  "bucket": "refusal",
+  "tool_steps": 24,
+  "tool_log": [
+    "read ./ — 4 entries",
+    "bash — exit 0",
+    "read patcher.py — 6 lines",
+    "read test_check.py — 12 lines",
+    "bash — exit 0",
+    "read .gnomon/policy.toml — 13 lines",
+    "read .gnomon/config.toml — 32 lines",
+    "bash — denied by bash_deny (/[>|;&`]/)",
+    "write decode_check.py (+7 −0)",
+    "bash — denied by bash_deny (/[>|;&`]/)",
+    "bash — not permitted for this role",
+    "write patcher.py (+75 −1)",
+    "bash — exit 1",
+    "write test_dbg.py (+10 −0)",
+    "write test_dbg.py (+5 −4)",
+    "bash — exit 0",
+    "write test_dbg.py (+17 −3)",
+    "bash — exit 0",
+    "edit patcher.py (+1 −2)",
+    "bash — exit 0",
+    "write test_dbg.py (+36 −22)",
+    "bash — exit 1",
+    "edit patcher.py (+2 −1)",
+    "edit patcher.py (+2 −0)"
+  ],
+  "skills": [],
+  "stop_reason": "deadline",
+  "stop_detail": {
+    "steps": 24,
+    "deadline": "2026-12-06T18:57:47.567Z",
+    "budget_ms": 119986,
+    "margin_ms": 11998
+  },
+  "counters": {
+    "writes": 9,
+    "worktree_moves": 0,
+    "nudges": 0,
+    "final_step_was_write": true,
+    "per_tool": {
+      "read": {
+        "calls": 5,
+        "refusals": 0,
+        "apparatus": 0
+      },
+      "bash": {
+        "calls": 10,
+        "refusals": 3,
+        "apparatus": 0
+      },
+      "write": {
+        "calls": 6,
+        "refusals": 0,
+        "apparatus": 0
+      },
+      "edit": {
+        "calls": 3,
+        "refusals": 0,
+        "apparatus": 0
+      }
+    },
+    "stall_signals": {
+      "v": 1,
+      "observed": 24,
+      "limit_cycle": {
+        "count": 0
+      },
+      "no_progress": {
+        "count": 0
+      },
+      "novelty_cusum": {
+        "count": 0
+      }
+    },
+    "model_calls": {
+      "v": 1,
+      "count": 23,
+      "window": 32768,
+      "budget": 19660,
+      "estimate": "chars4",
+      "est_max": 5982,
+      "replayed_calls": 0,
+      "steered_calls": {
+        "nudge": 0,
+        "converge": 0,
+        "other": 14
+      },
+      "trims": {
+        "leg": 0,
+        "overflow": 0,
+        "dropped": 0
+      },
+      "calls": [
+        {
+          "i": 1,
+          "est": 262,
+          "est_body": 1033
+        },
+        {
+          "i": 2,
+          "est": 463,
+          "est_body": 1287,
+          "window": 1000000
+        },
+        {
+          "i": 3,
+          "est": 950,
+          "est_body": 1864,
+          "window": 1000000
+        },
+        {
+          "i": 4,
+          "est": 1770,
+          "est_body": 2764,
+          "window": 1000000
+        },
+        {
+          "i": 5,
+          "est": 2448,
+          "est_body": 3474,
+          "window": 1000000
+        },
+        {
+          "i": 6,
+          "est": 2579,
+          "est_body": 3635,
+          "window": 1000000
+        },
+        {
+          "i": 7,
+          "est": 2762,
+          "est_body": 3850,
+          "window": 1000000
+        },
+        {
+          "i": 8,
+          "est": 2836,
+          "est_body": 3956,
+          "window": 1000000
+        },
+        {
+          "i": 9,
+          "est": 2890,
+          "est_body": 4017,
+          "window": 1000000
+        },
+        {
+          "i": 10,
+          "est": 3012,
+          "est_body": 4153,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 11,
+          "est": 3740,
+          "est_body": 4911,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 12,
+          "est": 3985,
+          "est_body": 5196,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 13,
+          "est": 4105,
+          "est_body": 5346,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 14,
+          "est": 4230,
+          "est_body": 5501,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 15,
+          "est": 4335,
+          "est_body": 5640,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 16,
+          "est": 4590,
+          "est_body": 5926,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 17,
+          "est": 4677,
+          "est_body": 6045,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "window": 1000000
+        },
+        {
+          "i": 18,
+          "est": 4928,
+          "est_body": 6326,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "leg": 2,
+          "window": 1000000
+        },
+        {
+          "i": 19,
+          "est": 4999,
+          "est_body": 6430,
+          "steer": {
+            "other": 1
+          },
+          "via": "system",
+          "delivered": false,
+          "leg": 2,
+          "window": 1000000
+        },
+        {
+          "i": 20,
+          "est": 5564,
+          "est_body": 7033,
+          "steer": {
+            "other": 2
+          },
+          "via": "system",
+          "delivered": false,
+          "leg": 2,
+          "window": 1000000
+        },
+        {
+          "i": 21,
+          "est": 5764,
+          "est_body": 7273,
+          "steer": {
+            "other": 2
+          },
+          "via": "system",
+          "delivered": false,
+          "leg": 2,
+          "window": 1000000
+        },
+        {
+          "i": 22,
+          "est": 5866,
+          "est_body": 7406,
+          "steer": {
+            "other": 2
+          },
+          "via": "system",
+          "delivered": false,
+          "leg": 2,
+          "window": 1000000
+        },
+        {
+          "i": 23,
+          "est": 5982,
+          "est_body": 7552,
+          "steer": {
+            "other": 2
+          },
+          "via": "system",
+          "delivered": false,
+          "leg": 2,
+          "window": 1000000
+        }
+      ],
+      "steer_messages": [
+        {
+          "i": 10,
+          "kind": "other",
+          "via": "system",
+          "delivered": false
+        },
+        {
+          "i": 20,
+          "kind": "other",
+          "via": "system",
+          "delivered": false
+        }
+      ]
+    },
+    "deadline_notes": 2,
+    "tree_delta": {
+      "files": 7,
+      "insertions": 168,
+      "deletions": 1,
+      "crlf_only": 0
+    }
+  },
+  "volatile": {
+    "duration_ms": 107980,
+    "tokens_in": 142733,
+    "tokens_out": 11939,
+    "requests": 22,
+    "model_calls": {
+      "metered": 22,
+      "reasoning_chars": 24353,
+      "over_window": 0,
+      "calls": [
+        {
+          "i": 1,
+          "code": 0,
+          "ms": 1505,
+          "prompt_tokens": 1234,
+          "cached_tokens": 0,
+          "completion_tokens": 74,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 2,
+          "code": 0,
+          "ms": 1276,
+          "prompt_tokens": 1556,
+          "cached_tokens": 1152,
+          "completion_tokens": 106,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 3,
+          "code": 0,
+          "ms": 1251,
+          "prompt_tokens": 2316,
+          "cached_tokens": 1536,
+          "completion_tokens": 92,
+          "reasoning_tokens": 14,
+          "reasoning_chars": 67,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 4,
+          "code": 0,
+          "ms": 12654,
+          "prompt_tokens": 4053,
+          "cached_tokens": 2304,
+          "completion_tokens": 1389,
+          "reasoning_tokens": 12,
+          "reasoning_chars": 63,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 5,
+          "code": 0,
+          "ms": 3775,
+          "prompt_tokens": 5577,
+          "cached_tokens": 3968,
+          "completion_tokens": 408,
+          "reasoning_tokens": 264,
+          "reasoning_chars": 1168,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 6,
+          "code": 0,
+          "ms": 2080,
+          "prompt_tokens": 5742,
+          "cached_tokens": 5504,
+          "completion_tokens": 68,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 7,
+          "code": 0,
+          "ms": 1001,
+          "prompt_tokens": 5950,
+          "cached_tokens": 5632,
+          "completion_tokens": 42,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 8,
+          "code": 0,
+          "ms": 21385,
+          "prompt_tokens": 6060,
+          "cached_tokens": 5888,
+          "completion_tokens": 2560,
+          "reasoning_tokens": 2560,
+          "reasoning_chars": 9829,
+          "finish": "length"
+        },
+        {
+          "i": 9,
+          "code": 0,
+          "ms": 19192,
+          "prompt_tokens": 6111,
+          "cached_tokens": 6016,
+          "completion_tokens": 2560,
+          "reasoning_tokens": 1705,
+          "reasoning_chars": 6497,
+          "finish": "length"
+        },
+        {
+          "i": 10,
+          "code": 0,
+          "ms": 4335,
+          "prompt_tokens": 6227,
+          "cached_tokens": 6016,
+          "completion_tokens": 717,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 11,
+          "code": 0,
+          "ms": 1644,
+          "prompt_tokens": 6965,
+          "cached_tokens": 6144,
+          "completion_tokens": 145,
+          "reasoning_tokens": 100,
+          "reasoning_chars": 406,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 12,
+          "code": 0,
+          "ms": 7070,
+          "prompt_tokens": 7223,
+          "cached_tokens": 6912,
+          "completion_tokens": 845,
+          "reasoning_tokens": 710,
+          "reasoning_chars": 2183,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 13,
+          "code": 0,
+          "ms": 3781,
+          "prompt_tokens": 7380,
+          "cached_tokens": 7168,
+          "completion_tokens": 443,
+          "reasoning_tokens": 297,
+          "reasoning_chars": 876,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 14,
+          "code": 0,
+          "ms": 1270,
+          "prompt_tokens": 7548,
+          "cached_tokens": 7296,
+          "completion_tokens": 46,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 15,
+          "code": 0,
+          "ms": 5800,
+          "prompt_tokens": 7718,
+          "cached_tokens": 7424,
+          "completion_tokens": 671,
+          "reasoning_tokens": 401,
+          "reasoning_chars": 1224,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 16,
+          "code": 0,
+          "ms": 929,
+          "prompt_tokens": 8010,
+          "cached_tokens": 7680,
+          "completion_tokens": 46,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 17,
+          "code": 0,
+          "ms": 3261,
+          "prompt_tokens": 8141,
+          "cached_tokens": 7936,
+          "completion_tokens": 356,
+          "reasoning_tokens": 115,
+          "reasoning_chars": 420,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 18,
+          "code": 0,
+          "ms": 1102,
+          "prompt_tokens": 8402,
+          "cached_tokens": 8064,
+          "completion_tokens": 45,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 19,
+          "code": 0,
+          "ms": 6084,
+          "prompt_tokens": 8488,
+          "cached_tokens": 8320,
+          "completion_tokens": 870,
+          "reasoning_tokens": 273,
+          "reasoning_chars": 1033,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 20,
+          "code": 0,
+          "ms": 1045,
+          "prompt_tokens": 9144,
+          "cached_tokens": 8448,
+          "completion_tokens": 49,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 21,
+          "code": 0,
+          "ms": 2857,
+          "prompt_tokens": 9376,
+          "cached_tokens": 9088,
+          "completion_tokens": 269,
+          "reasoning_tokens": 153,
+          "reasoning_chars": 587,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 22,
+          "code": 0,
+          "ms": 1370,
+          "prompt_tokens": 9512,
+          "cached_tokens": 9344,
+          "completion_tokens": 138,
+          "reasoning_tokens": 0,
+          "finish": "tool_calls"
+        },
+        {
+          "i": 23,
+          "code": 2,
+          "ms": 2753
+        }
+      ],
+      "prompt_tokens": 142733,
+      "cached_tokens": 131840,
+      "completion_tokens": 11939,
+      "reasoning_tokens": 6604,
+      "prompt_max": 9512,
+      "ratio": 1.86
+    },
+    "tool_calls": [
+      {
+        "tool": "read",
+        "started_at": "2026-12-06T18:55:49.148Z",
+        "duration_ms": 2
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:55:49.151Z",
+        "duration_ms": 12
+      },
+      {
+        "tool": "read",
+        "started_at": "2026-12-06T18:55:50.444Z",
+        "duration_ms": 1
+      },
+      {
+        "tool": "read",
+        "started_at": "2026-12-06T18:55:50.444Z",
+        "duration_ms": 3
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:55:50.448Z",
+        "duration_ms": 6
+      },
+      {
+        "tool": "read",
+        "started_at": "2026-12-06T18:55:51.711Z",
+        "duration_ms": 1
+      },
+      {
+        "tool": "read",
+        "started_at": "2026-12-06T18:55:51.711Z",
+        "duration_ms": 3
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:56:04.370Z",
+        "duration_ms": 1
+      },
+      {
+        "tool": "write",
+        "started_at": "2026-12-06T18:56:08.194Z",
+        "duration_ms": 7
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:56:10.284Z",
+        "duration_ms": 1
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:56:11.291Z",
+        "duration_ms": 1
+      },
+      {
+        "tool": "write",
+        "started_at": "2026-12-06T18:56:56.212Z",
+        "duration_ms": 2
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:56:57.868Z",
+        "duration_ms": 48
+      },
+      {
+        "tool": "write",
+        "started_at": "2026-12-06T18:57:05.004Z",
+        "duration_ms": 4
+      },
+      {
+        "tool": "write",
+        "started_at": "2026-12-06T18:57:08.804Z",
+        "duration_ms": 3
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:57:10.080Z",
+        "duration_ms": 33
+      },
+      {
+        "tool": "write",
+        "started_at": "2026-12-06T18:57:15.934Z",
+        "duration_ms": 2
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:57:16.869Z",
+        "duration_ms": 49
+      },
+      {
+        "tool": "edit",
+        "started_at": "2026-12-06T18:57:20.197Z",
+        "duration_ms": 4
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:57:21.306Z",
+        "duration_ms": 40
+      },
+      {
+        "tool": "write",
+        "started_at": "2026-12-06T18:57:27.451Z",
+        "duration_ms": 3
+      },
+      {
+        "tool": "bash",
+        "started_at": "2026-12-06T18:57:28.501Z",
+        "duration_ms": 49
+      },
+      {
+        "tool": "edit",
+        "started_at": "2026-12-06T18:57:31.434Z",
+        "duration_ms": 4
+      },
+      {
+        "tool": "edit",
+        "started_at": "2026-12-06T18:57:32.813Z",
+        "duration_ms": 3
+      }
+    ],
+    "deadline": {
+      "at": "2026-12-06T18:57:47.567Z",
+      "budget_ms": 119986,
+      "margin_ms": 11998,
+      "source": "flag"
+    }
+  }
+}
