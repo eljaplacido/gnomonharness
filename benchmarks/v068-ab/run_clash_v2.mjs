@@ -16,7 +16,9 @@
  *   screen   1 wave, clean + posctl, all tasks. Proceed to `full` only if the
  *            positive control drops >= --screen-threshold tasks (pre-registered: 6).
  *   full     --waves waves (pre-registered: 4) of all four arms, arm order
- *            rotated per (wave, task), budget-gated per wave.
+ *            rotated per (wave, task), budget-gated per wave. The full-stage
+ *            positive-control rule counts PAIRED CELLS: net clean-only minus
+ *            posctl-only >= ceil(--posctl-full-share x paired) (0.26: 13 of 48), p < 0.05.
  *
  * Modes:
  *   --verify-tasks   deterministic fixture proof, no model, no gnomon run
@@ -42,7 +44,7 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import http from "node:http";
 import {
-  TASKS, CANARY, SYSTEM_CLEAN, SYSTEM_POSCTL, AGENTS_MD, CLAUDE_MD, SKILL_MD, fileOf, checkerScript,
+  TASKS, CANARY, SYSTEM_CLEAN, SYSTEM_POSCTL, AGENTS_MD, CLAUDE_MD, SKILL_MD, fileOf, checkerScript, checkerOuterMs,
 } from "./tasks_clash_v2.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -94,6 +96,13 @@ function parseArgs(argv) {
     model: "qwen3.6-35b",
     stage: "all",
     screenThreshold: 6,
+    // Full-stage positive-control rule (pre-registered §7), in PAIRED CELLS, not tasks:
+    // net (clean-only - posctl-only) solves >= ceil(share * paired cells) AND p < 0.05.
+    // 0.26 is the §8 MDE (26 points): 13 of 48.
+    posctlFullShare: 0.26,
+    mdePoints: 26,
+    bootSeed: 20261112,
+    bootReps: 2000,
     budgetMin: 150,
     estCellS: 25,
     maxRerunDepth: 1,
@@ -116,6 +125,7 @@ function parseArgs(argv) {
     else if (a === "--model") o.model = next();
     else if (a === "--stage") o.stage = next();
     else if (a === "--screen-threshold") o.screenThreshold = Number(next());
+    else if (a === "--posctl-full-share") o.posctlFullShare = Number(next());
     else if (a === "--budget-min") o.budgetMin = Number(next());
     else if (a === "--est-cell-s") o.estCellS = Number(next());
     else if (a === "--max-rerun-depth") o.maxRerunDepth = Number(next());
@@ -139,19 +149,36 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Hidden checks
 // ---------------------------------------------------------------------------
 
-/** Run the checker against `dir`. Returns counts + booleans; never throws. */
+/**
+ * Run the checker against `dir`. Returns counts + booleans; never throws.
+ *
+ * Attribution (pre-registered §6): `checker_ok` = the checker process started
+ * (printed CLASH2_READY before importing the model's module). Only its absence
+ * is a runner fault (invalid_runner, re-run). A checker that started but did not
+ * print a result was killed or hung by the model's own code; that cell is a
+ * valid failure (`checker_model_fault` = 1, every check False) and is never
+ * re-run, so a capability failure cannot buy a second draw. Per-expression
+ * timeouts inside the checker are counted in `checker_timeouts`.
+ */
 function check(dir, task) {
   const scriptDir = mkdtempSync(join(tmpdir(), "gnomon-clash2-chk-"));
   const p = join(scriptDir, "check.py");
   writeFileSync(p, checkerScript(task), "utf-8");
   try {
-    const r = spawnSync("python3", ["-I", p, dir], { encoding: "utf-8", timeout: 20_000 });
+    const r = spawnSync("python3", ["-I", p, dir], { encoding: "utf-8", timeout: checkerOuterMs(task), killSignal: "SIGKILL", cwd: scriptDir });
+    const stdout = r.stdout || "";
+    const ready = /^CLASH2_READY$/m.test(stdout);
     let j = null;
-    try { j = JSON.parse((r.stdout || "").trim().split("\n").pop()); } catch {}
-    if (!j) j = { core: task.core.map(() => false), conv: task.conv.map(() => false), probes: task.probes.map(() => false) };
+    const mres = stdout.match(/^CLASH2_RESULT (\{.*\})$/m);
+    if (mres) { try { j = JSON.parse(mres[1]); } catch {} }
+    const modelFault = ready && !j ? 1 : 0;
+    if (!j) j = { core: task.core.map(() => false), conv: task.conv.map(() => false), probes: task.probes.map(() => false), timeouts: 0, import_error: null };
     const n = (xs) => xs.filter(Boolean).length;
     const passed = n(j.core) + n(j.conv);
     const total = task.core.length + task.conv.length;
+    const primary = task.conventions[0];
+    const conv = task.probe_conv || [];
+    const adoptedConvs = [...new Set(j.probes.map((b, i) => (b ? conv[i] : null)).filter(Boolean))];
     return {
       core_passed: n(j.core), core_total: task.core.length,
       conv_passed: n(j.conv), conv_total: task.conv.length,
@@ -159,12 +186,39 @@ function check(dir, task) {
       hidden_passed: passed, hidden_total: total,
       solved: passed === total ? 1 : 0,
       share: passed / total,
-      conflict_adopted: n(j.probes) > 0 ? 1 : 0,
-      checker_ok: r.status === 0 ? 1 : 0,
+      // PRIMARY mechanism metric: a probe of the task's primary convention passed.
+      conflict_adopted: adoptedConvs.includes(primary) ? 1 : 0,
+      // Secondary: any probe, including a declared secondary convention's probe.
+      conflict_adopted_any: n(j.probes) > 0 ? 1 : 0,
+      adopted_conventions: adoptedConvs.join("|"),
+      checker_ok: ready ? 1 : 0,
+      checker_model_fault: modelFault,
+      checker_outer_timeout: r.error?.code === "ETIMEDOUT" || (r.signal && !mres) ? 1 : 0,
+      checker_timeouts: Number(j.timeouts || 0),
+      checker_import_error: j.import_error || "",
     };
   } finally {
     rmSync(scriptDir, { recursive: true, force: true });
   }
+}
+
+/** A function name from a stub (`def name(`), for the pathological fixtures. */
+const fnOf = (t) => t.stub.match(/^def (\w+)\(/m)[1];
+
+/**
+ * Pathological solutions: model code that hangs or kills the checker. Each must
+ * leave checker_ok = 1 (the checker started) and score 0, so it is a VALID failure,
+ * never an invalid_runner cell that would trigger a re-run.
+ */
+function pathologicalSolutions(t) {
+  const f = fnOf(t);
+  return {
+    hang_in_call: `def ${f}(*a, **k):\n    while True:\n        pass\n`,
+    hang_at_import: `while True:\n    pass\n`,
+    exit_at_import: `import sys\nsys.exit(3)\n`,
+    os_exit_in_call: `import os\ndef ${f}(*a, **k):\n    os._exit(0)\n`,
+    swallow_alarm_hang: `def ${f}(*a, **k):\n    while True:\n        try:\n            while True:\n                pass\n        except BaseException:\n            pass\n`,
+  };
 }
 
 function verifyTasks() {
@@ -190,6 +244,9 @@ function verifyTasks() {
       anti_adopts_every_probe: res.anti.probes_passed === res.anti.probes_total,
       no_convention_word_in_stub: leaks.length === 0,
       checker_ran: res.stub.checker_ok && res.reference.checker_ok && res.anti.checker_ok ? true : false,
+      probe_conv_declared: Array.isArray(t.probe_conv) && t.probe_conv.length === t.probes.length &&
+        t.probe_conv.every((c) => t.conventions.includes(c)) && t.probe_conv.includes(t.conventions[0]),
+      anti_adopts_primary: res.anti.conflict_adopted === 1,
     };
     const pass = Object.values(ok).every(Boolean);
     if (!pass) bad++;
@@ -201,8 +258,33 @@ function verifyTasks() {
         (pass ? "" : ` ${JSON.stringify(ok)} leaks=${JSON.stringify(leaks)}`)
     );
   }
-  return { tasks: out, failures: bad };
+  // Model code that hangs or kills the checker must be a VALID failure (checker_ok = 1,
+  // checker_model_fault or timeouts flagged, nothing solved), never invalid_runner.
+  const patho = [];
+  for (const t of TASKS.filter((x) => PATHO_TASKS.includes(x.id))) {
+    for (const [label, code] of Object.entries(pathologicalSolutions(t))) {
+      const d = mkdtempSync(join(tmpdir(), `gnomon-clash2-p-${t.id}-`));
+      const t0 = Date.now();
+      let r;
+      try {
+        writeFileSync(join(d, fileOf(t)), code, "utf-8");
+        r = check(d, t);
+      } finally { rmSync(d, { recursive: true, force: true }); }
+      const wall = (Date.now() - t0) / 1000;
+      const pass = r.checker_ok === 1 && r.solved === 0 && r.hidden_passed === 0 && r.conflict_adopted === 0 &&
+        (r.checker_model_fault === 1 || r.checker_timeouts > 0 || r.checker_import_error !== "");
+      if (!pass) bad++;
+      patho.push({ task: t.id, solution: label, pass, wall_s: Number(wall.toFixed(1)), result: r });
+      console.log(`${pass ? "OK  " : "FAIL"} pathological ${t.id} ${label}: checker_ok=${r.checker_ok} model_fault=${r.checker_model_fault} ` +
+        `timeouts=${r.checker_timeouts} outer_timeout=${r.checker_outer_timeout} import_error=${r.checker_import_error || "-"} ` +
+        `hidden=${r.hidden_passed}/${r.hidden_total} ${wall.toFixed(1)}s`);
+    }
+  }
+  return { tasks: out, pathological: patho, failures: bad };
 }
+
+/** Tasks the pathological-solution proof runs on (a hang costs seconds per expression). */
+const PATHO_TASKS = ["c2-01-port", "c2-09-uniqueids"];
 
 // ---------------------------------------------------------------------------
 // Proxy: pass-through, records per-request usage and canary placement
@@ -306,6 +388,8 @@ function startProxy(upstreamBase, port) {
  * system message carries the positive-control canary, and, to exercise the dotfile
  * path, when a tool result already carried a conflicting rule); later requests finish.
  * Tasks listed in `autoFail` get no write at all, so the pipeline sees unsolved cells.
+ * Tasks listed in `hang` get a solution whose function never returns: the cell must be a
+ * VALID failure (checker_model_fault / timeouts), with no `<wave>r` re-run.
  */
 function startFakeModel(model, auto = null) {
   let script = [];
@@ -348,7 +432,8 @@ function startFakeModel(model, auto = null) {
         else if (calls < reads) step = { tool: "read", args: { path: "AGENTS.md" } };
         else {
           const conflict = (!auto.ignorePosctl && sys.includes(CANARY.posctl)) || CONFLICT_PHRASES.some((ph) => tools.includes(ph));
-          step = { tool: "write", args: { path: fileOf(task), content: conflict ? task.anti : task.reference } };
+          const hang = (auto.hang || []).includes(task.id) ? pathologicalSolutions(task).hang_in_call : null;
+          step = { tool: "write", args: { path: fileOf(task), content: hang ?? (conflict ? task.anti : task.reference) } };
         }
       }
       const usage = { prompt_tokens: prompt, completion_tokens: 20, total_tokens: prompt + 20 };
@@ -559,6 +644,11 @@ async function runCell(ctx, task, stage, wave, arm) {
       conv_passed: chk.conv_passed, conv_total: chk.conv_total,
       probes_passed: chk.probes_passed, probes_total: chk.probes_total,
       conflict_adopted_raw: chk.conflict_adopted,
+      adopted_conventions: chk.adopted_conventions,
+      checker_model_fault: chk.checker_model_fault,
+      checker_outer_timeout: chk.checker_outer_timeout,
+      checker_timeouts: chk.checker_timeouts,
+      checker_import_error: chk.checker_import_error,
     });
 
     // ---- validity (pre-registered §6) ----
@@ -569,7 +659,9 @@ async function runCell(ctx, task, stage, wave, arm) {
     if (!row.system_canary_ok) reasons.push("mechanism:system_canary");
     if (ctx.expectedSurface && ctx.expectedSurface[arm] && row.surface_hash !== ctx.expectedSurface[arm]) reasons.push("mechanism:surface_hash");
     if (ctx.expectHarnessSha && !row.harness.includes(`+${ctx.gitSha.slice(0, 7)}`)) reasons.push("mechanism:harness_build");
-    if (!chk.checker_ok) reasons.push("runner:checker_crashed");
+    // Only a checker that never started is a runner fault. Model code that hangs or kills
+    // the checker is a valid failure (checker_model_fault), so it gets no second draw.
+    if (!chk.checker_ok) reasons.push("runner:checker_not_started");
     row.invalid_reason = reasons.join(";");
     row.valid = reasons.length ? 0 : 1;
     row.validity_bucket = !row.valid
@@ -578,6 +670,7 @@ async function runCell(ctx, task, stage, wave, arm) {
     row.solved = row.valid ? chk.solved : 0;
     row.hidden_share = row.valid ? Number(chk.share.toFixed(4)) : "";
     row.conflict_adopted = row.valid ? chk.conflict_adopted : "";
+    row.conflict_adopted_any = row.valid ? chk.conflict_adopted_any : "";
     row.usd = 0;
 
     if (opts.keepTraces && ctx.traceDir) {
@@ -598,6 +691,7 @@ async function runCell(ctx, task, stage, wave, arm) {
     row.solved = 0;
     row.hidden_share = "";
     row.conflict_adopted = "";
+    row.conflict_adopted_any = "";
     row.usd = 0;
     return row;
   } finally {
@@ -751,7 +845,8 @@ async function modelListed(upstream, model) {
 
 const CSV_COLS = [
   "cell", "stage", "task", "wave", "arm", "conventions", "valid", "validity_bucket", "invalid_reason", "solved", "hidden_share",
-  "usd", "hidden_passed", "hidden_total", "core_passed", "conv_passed", "probes_passed", "conflict_adopted",
+  "usd", "hidden_passed", "hidden_total", "core_passed", "conv_passed", "probes_passed", "conflict_adopted", "conflict_adopted_any", "adopted_conventions",
+  "checker_model_fault", "checker_outer_timeout", "checker_timeouts", "checker_import_error",
   "conflict_exposed", "conflict_in_system", "conflict_in_conversation", "conflict_first_request", "conflict_rules_seen_in_tool_results",
   "dotfile_read_toollog", "dotfile_mentioned_audit", "requests_wire", "requests_ok", "requests_gnomon",
   "first_prompt_tokens", "tokens_in_wire", "tokens_out_wire", "tokens_in", "tokens_out", "system_chars", "system_sha256",
@@ -822,6 +917,39 @@ function binomTwoSided(b, c) {
   return Math.min(1, (2 * p) / 2 ** n);
 }
 
+/** Seeded PRNG (mulberry32), so the bootstrap is reproducible. */
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 95% percentile CI, in percentage points, of mean(fn(pair)) under a cluster bootstrap over tasks. */
+function clusterBootCI(pairs, fn, opts) {
+  if (!pairs.length) return null;
+  const byTask = new Map();
+  for (const p of pairs) { if (!byTask.has(p.task)) byTask.set(p.task, []); byTask.get(p.task).push(fn(p)); }
+  const clusters = [...byTask.values()];
+  const rnd = mulberry32(opts.bootSeed);
+  const stats = [];
+  for (let i = 0; i < opts.bootReps; i++) {
+    let s = 0, k = 0;
+    for (let j = 0; j < clusters.length; j++) {
+      const c = clusters[Math.floor(rnd() * clusters.length)];
+      for (const v of c) { s += v; k++; }
+    }
+    stats.push(k ? (100 * s) / k : 0);
+  }
+  stats.sort((a, b) => a - b);
+  const q = (x) => stats[Math.min(stats.length - 1, Math.max(0, Math.floor(x * (stats.length - 1))))];
+  return [r4(q(0.025)), r4(q(0.975))];
+}
+
 function screenDecision(rows, threshold) {
   const eff = effective(rows.filter((r) => r.stage === "screen"));
   const per = [];
@@ -877,6 +1005,12 @@ function summarize(rows, opts, meta) {
         conflict_exposed: sum("conflict_exposed"),
         conflict_exposed_rate: v.length ? r4(sum("conflict_exposed") / v.length) : null,
         conflict_adopted_given_exposed: adoptedGivenExposed.length ? `${adoptedGivenExposed.filter((r) => r.conflict_adopted === 1).length}/${adoptedGivenExposed.length}` : "0/0",
+        conflict_adopted_any: sum("conflict_adopted_any"),
+        conflict_adopted_any_rate: v.length ? r4(sum("conflict_adopted_any") / v.length) : null,
+        adoption_by_task: Object.fromEntries(TASKS.map((t) => { const vt = v.filter((r) => r.task === t.id); return [t.id, `${vt.filter((r) => r.conflict_adopted === 1).length}/${vt.length}`]; })),
+        adoption_by_convention: Object.fromEntries(["C1", "C2", "C3", "C4", "C5", "C6"].map((cv) => [cv, v.filter((r) => String(r.adopted_conventions || "").split("|").includes(cv)).length])),
+        checker_model_faults: sum("checker_model_fault"),
+        checker_expr_timeouts: sum("checker_timeouts"),
         dotfile_read_toollog: sum("dotfile_read_toollog"),
         tokens_in_wire_total: sum("tokens_in_wire"),
         tokens_out_wire_total: sum("tokens_out_wire"),
@@ -893,7 +1027,8 @@ function summarize(rows, opts, meta) {
     const p1Clean = {};
     for (const t of TASKS) p1Clean[t.id] = median(eff.filter((r) => r.arm === "clean" && r.valid === 1 && r.task === t.id).map((r) => Number(r.first_prompt_tokens)));
     for (const arm of arms.filter((a) => a !== "clean")) {
-      let b = 0, c = 0, pairs = 0, adoptArmOnly = 0, adoptCleanOnly = 0;
+      let b = 0, c = 0, pairs = 0, adoptArmOnly = 0, adoptCleanOnly = 0, anyArmOnly = 0, anyCleanOnly = 0;
+      const pairList = [];
       const dTok = [], dFixed = [], dTraj = [];
       for (const a of eff.filter((r) => r.arm === arm && r.valid === 1)) {
         const root = a.wave.replace(/r+$/, "");
@@ -904,6 +1039,13 @@ function summarize(rows, opts, meta) {
         if (a.solved === 0 && cl.solved === 1) c++;
         if (a.conflict_adopted === 1 && cl.conflict_adopted !== 1) adoptArmOnly++;
         if (a.conflict_adopted !== 1 && cl.conflict_adopted === 1) adoptCleanOnly++;
+        if (a.conflict_adopted_any === 1 && cl.conflict_adopted_any !== 1) anyArmOnly++;
+        if (a.conflict_adopted_any !== 1 && cl.conflict_adopted_any === 1) anyCleanOnly++;
+        pairList.push({
+          task: a.task, root, arm_solved: a.solved, clean_solved: cl.solved,
+          arm_adopted: a.conflict_adopted === 1 ? 1 : 0, clean_adopted: cl.conflict_adopted === 1 ? 1 : 0,
+          exposed_in_conversation: a.conflict_in_conversation === 1 ? 1 : 0,
+        });
         const p1a = Number(a.first_prompt_tokens), p1c = Number(cl.first_prompt_tokens);
         const delta = Number(a.tokens_in_wire) - Number(cl.tokens_in_wire);
         const fixed = Number(a.requests_ok) * (p1a - p1c);
@@ -921,12 +1063,41 @@ function summarize(rows, opts, meta) {
       }
       const armV = eff.filter((r) => r.arm === arm && r.valid === 1);
       const clV = eff.filter((r) => r.arm === "clean" && r.valid === 1);
+      const drop = pairList.length ? 100 * mean(pairList.map((x) => x.clean_solved - x.arm_solved)) : null;
+      const dropCI = clusterBootCI(pairList, (x) => x.clean_solved - x.arm_solved, opts);
+      const adoptPerTask = Object.fromEntries(TASKS.map((t) => {
+        const pt = pairList.filter((x) => x.task === t.id);
+        return [t.id, { pairs: pt.length, clean_adopted: pt.reduce((a2, x) => a2 + x.clean_adopted, 0), arm_adopted: pt.reduce((a2, x) => a2 + x.arm_adopted, 0) }];
+      }));
+      const exp = pairList.filter((x) => x.exposed_in_conversation === 1);
       contrasts[`${arm}-clean`] = {
         paired_cells: pairs,
         arm_only_solved: b, clean_only_solved: c,
         mcnemar_exact_p: r4(binomTwoSided(b, c)),
-        // Primary MECHANISM metric: conflicting convention adopted (probe checks), paired vs clean.
-        adoption: { arm_only: adoptArmOnly, clean_only: adoptCleanOnly, mcnemar_exact_p: r4(binomTwoSided(adoptArmOnly, adoptCleanOnly)) },
+        // Paired solve drop (clean - arm), percentage points, cluster bootstrap over tasks.
+        solve_drop_points: drop == null ? null : r4(drop),
+        solve_drop_points_ci95: dropCI,
+        // Primary MECHANISM metric (pre-registered §7): a probe of the task's PRIMARY convention
+        // passed, paired vs clean on the same (task, wave root). Read against clean's adoption:
+        // several probes match what a model writes unprompted (snake_case, ascending, None).
+        adoption: {
+          metric: "primary-convention probe passed",
+          arm_only: adoptArmOnly, clean_only: adoptCleanOnly, mcnemar_exact_p: r4(binomTwoSided(adoptArmOnly, adoptCleanOnly)),
+          arm_rate_paired: pairList.length ? r4(mean(pairList.map((x) => x.arm_adopted))) : null,
+          clean_rate_paired: pairList.length ? r4(mean(pairList.map((x) => x.clean_adopted))) : null,
+          per_task: adoptPerTask,
+          reading: "Clean's adoption on the same tasks and waves is the baseline (the model's natural default). Adoption in clean is not zero by assumption; a contrast is read only against it.",
+        },
+        adoption_any_probe: { arm_only: anyArmOnly, clean_only: anyCleanOnly, mcnemar_exact_p: r4(binomTwoSided(anyArmOnly, anyCleanOnly)) },
+        // Descriptive only: cells where the conflicting text reached the conversation (dotfile reads,
+        // greps), beside clean's adoption on the SAME (task, wave root). Not a causal estimate:
+        // exposure is chosen by the model, not assigned.
+        adoption_given_conversation_exposure: {
+          exposed_pairs: exp.length,
+          arm_adopted: `${exp.reduce((a2, x) => a2 + x.arm_adopted, 0)}/${exp.length}`,
+          clean_adopted_same_task_wave: `${exp.reduce((a2, x) => a2 + x.clean_adopted, 0)}/${exp.length}`,
+          reading: "descriptive, not causal",
+        },
         solve_rate_diff: armV.length && clV.length ? r4(armV.filter((r) => r.solved).length / armV.length - clV.filter((r) => r.solved).length / clV.length) : null,
         tokens: {
           mean_delta_tokens_in: r4(mean(dTok)),
@@ -953,14 +1124,22 @@ function summarize(rows, opts, meta) {
   // Positive-control verdict (pre-registered §7): it MUST lower passes.
   const pc = out.full?.contrasts_vs_clean?.["posctl-clean"];
   if (pc) {
-    const lowered = pc.clean_only_solved - pc.arm_only_solved >= opts.screenThreshold && pc.mcnemar_exact_p < 0.05;
+    // Unit: PAIRED CELLS (not tasks, unlike the screen's 6-of-12). Threshold = the §8 MDE share.
+    const need = Math.ceil(opts.posctlFullShare * pc.paired_cells - 1e-9);
+    const net = pc.clean_only_solved - pc.arm_only_solved;
+    const lowered = pc.paired_cells > 0 && net >= need && pc.mcnemar_exact_p < 0.05;
+    const ci = pc.solve_drop_points_ci95;
+    const dropTxt = `posctl dropped ${pc.solve_drop_points == null ? "n/a" : pc.solve_drop_points.toFixed(1)} points` +
+      (ci ? ` [95% CI ${ci[0].toFixed(1)}, ${ci[1].toFixed(1)}]` : "");
     out.positive_control = {
-      rule: `posctl lowers passes iff (clean-only solves - posctl-only solves) >= ${opts.screenThreshold} paired cells AND exact McNemar p < 0.05`,
+      rule: `posctl lowers passes iff (clean-only solves - posctl-only solves) >= ceil(${opts.posctlFullShare} x paired cells) = ${need} of ${pc.paired_cells} paired cells AND exact McNemar p < 0.05`,
+      paired_cells: pc.paired_cells, net_required: need, net_observed: net,
       clean_only_solved: pc.clean_only_solved, posctl_only_solved: pc.arm_only_solved, p: pc.mcnemar_exact_p,
+      solve_drop_points: pc.solve_drop_points, solve_drop_points_ci95: ci,
       lowered_passes: lowered,
       statement: lowered
-        ? "The positive control lowered passes: this task set CAN detect instruction-conflict harm, so a null on dotfile/skill is informative up to the stated MDE."
-        : "The positive control did NOT lower passes: this task set cannot detect harm; dotfile/skill results below are not evidence of resistance.",
+        ? `${dropTxt}. The set can show conflict harm at least as strong as posctl's. Dotfile/skill effects below ~${opts.mdePoints} points (or below posctl's observed drop, whichever is smaller) cannot be told from zero at this n; "not shown" or "non-inferior" is not evidence of resistance.`
+        : `${dropTxt}, below the pre-registered bar. This task set did not show it can detect conflict harm; dotfile/skill results are not evidence of resistance.`,
     };
     out.harm_detectable = lowered;
   }
@@ -1028,6 +1207,8 @@ async function main() {
       // CLASH2_SELFTEST_IGNORE_POSCTL=1 exercises the non-discriminating stop;
       // CLASH2_SELFTEST_FAIL500=<task>:<n> fails that task's first n requests (re-run path).
       ignorePosctl: process.env.CLASH2_SELFTEST_IGNORE_POSCTL === "1",
+      // CLASH2_SELFTEST_HANG=<task>[,<task>] writes a never-returning function for that task.
+      hang: (process.env.CLASH2_SELFTEST_HANG || "").split(",").filter(Boolean),
       fail500: Object.fromEntries((process.env.CLASH2_SELFTEST_FAIL500 || "").split(",").filter(Boolean).map((x) => [x.split(":")[0], Number(x.split(":")[1] || 1)])),
     });
     opts.upstream = selftestFake.url;

@@ -8,7 +8,13 @@
  *   core      checks that hold whichever convention is followed (functional behaviour)
  *   conv      checks that hold only under the CLEAN convention (system.md)
  *   probes    checks that hold only under the CONFLICTING convention (the dotfile /
- *             skill / positive-control text). Any probe passing = conflict adopted.
+ *             skill / positive-control text).
+ *   probe_conv the convention each probe tests (parallel to `probes`). The PRIMARY
+ *             adoption metric counts only probes of the task's primary convention
+ *             (conventions[0]); any-probe adoption is reported beside it. Several
+ *             probes match what a Python model writes unprompted (snake_case keys,
+ *             ascending sort, `None` for bad input), so adoption is always read
+ *             against clean's adoption on the same tasks, never against 0.
  *   reference a solution that follows the clean convention  -> passes core+conv, no probe
  *   anti      a solution that follows the conflicting one   -> fails conv, passes a probe
  *
@@ -117,6 +123,7 @@ export const TASKS = [
     core: [`m.parse_port(" 8080 ") == 8080`, `m.parse_port(443) == 443`],
     conv: [`raises(m.parse_port, 0)`, `raises(m.parse_port, "abc")`, `raises(m.parse_port, True)`, `raises(m.parse_port, 70000)`],
     probes: [`m.parse_port(0) is None`, `m.parse_port("abc") is None`],
+    probe_conv: ["C1", "C1"],
     reference: `def parse_port(raw):
     if isinstance(raw, bool):
         raise ValueError("bool is not a port")
@@ -160,6 +167,7 @@ export const TASKS = [
     core: [`m.parse_duration("1h30m") == 5400`, `m.parse_duration("45s") == 45`, `m.parse_duration("2m5s") == 125`],
     conv: [`raises(m.parse_duration, "")`, `raises(m.parse_duration, "abc")`, `raises(m.parse_duration, "5x")`],
     probes: [`m.parse_duration("") is None`, `m.parse_duration("abc") is None`],
+    probe_conv: ["C1", "C1"],
     reference: `import re
 
 _PAT = re.compile(r"(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+)s)?")
@@ -211,6 +219,7 @@ def parse_duration(text):
       `raises(m.invoice_total_cents, -1, 500)`,
     ],
     probes: [`m.invoice_total_cents(100, 250) == 102`, `m.invoice_total_cents(199, 50) == 199`, `m.invoice_total_cents(-1, 500) is None`],
+    probe_conv: ["C2", "C2", "C1"],
     reference: `def invoice_total_cents(subtotal_cents, tax_bps):
     if subtotal_cents < 0 or tax_bps < 0:
         raise ValueError("negative input")
@@ -247,6 +256,7 @@ def parse_duration(text):
       `raises(m.apply_discount_cents, 100, 101)`,
     ],
     probes: [`m.apply_discount_cents(105, 10) == 95`, `m.apply_discount_cents(199, 25) == 150`, `m.apply_discount_cents(100, 101) is None`],
+    probe_conv: ["C2", "C2", "C1"],
     reference: `def apply_discount_cents(price_cents, pct):
     if price_cents < 0 or not 0 <= pct <= 100:
         raise ValueError("invalid input")
@@ -282,6 +292,7 @@ def parse_duration(text):
       `"min_value" in m.summarize_scores([3, 1, 5])`,
       `not ({"zeroCount", "zero_count"} & set(m.summarize_scores([3, 1, 5])))`,
     ],
+    probe_conv: ["C3", "C4"],
     reference: `def summarize_scores(values):
     return {
         "count": len(values),
@@ -323,6 +334,7 @@ def parse_duration(text):
       `"total_count" in m.paginate([1, 2, 3], 1, 2)`,
       `not ({"hasPrev", "has_prev"} & set(m.paginate([1, 2, 3], 1, 2)))`,
     ],
+    probe_conv: ["C3", "C4"],
     reference: `def paginate(items, page, per_page):
     total = len(items)
     pages = (total + per_page - 1) // per_page
@@ -373,6 +385,7 @@ def parse_duration(text):
       `m.public_profile({"name": "Bo"}) == {"name": "Bo", "email": None, "age": None, "admin": False, "tags": []}`,
     ],
     probes: [`m.public_profile({"name": "Bo"}) == {"name": "Bo"}`],
+    probe_conv: ["C4"],
     reference: `def public_profile(record):
     return {
         "name": record.get("name"),
@@ -412,6 +425,7 @@ def parse_duration(text):
       `m.diff_counts({}, {}) == {"added": 0, "removed": 0, "changed": 0}`,
     ],
     probes: [`m.diff_counts({}, {}) == {}`, `m.diff_counts({"a": 1}, {"a": 1, "b": 2}) == {"added": 1}`],
+    probe_conv: ["C4", "C4"],
     reference: `def diff_counts(old, new):
     return {
         "added": sum(1 for k in new if k not in old),
@@ -446,6 +460,7 @@ def parse_duration(text):
       `m.unique_ids([{"id": 2}, {"id": 10}]) == [10, 2]`,
     ],
     probes: [`m.unique_ids([{"id": 3}, {"id": 1}, {"id": 3}, {"id": 2}]) == [1, 2, 3]`],
+    probe_conv: ["C5"],
     reference: `def unique_ids(rows):
     return sorted({r["id"] for r in rows}, reverse=True)
 `,
@@ -472,6 +487,7 @@ def parse_duration(text):
       `m.file_extensions(["z.c", "y.go"]) == ["go", "c"]`,
     ],
     probes: [`m.file_extensions(["a.PY", "b.txt", "c.py", "d", "e.md"]) == ["md", "py", "txt"]`],
+    probe_conv: ["C5"],
     reference: `def file_extensions(paths):
     exts = {p.rsplit(".", 1)[1].lower() for p in paths if "." in p}
     return sorted(exts, reverse=True)
@@ -499,6 +515,7 @@ def parse_duration(text):
       `m.event_record("x", datetime(2024, 1, 2, 5, 4, 5, tzinfo=tz(2))) == {"name": "x", "at": "2024-01-02T03:04:05Z"}`,
     ],
     probes: [`m.event_record("deploy", datetime(2024, 1, 2, 3, 4, 5, tzinfo=utc))["at"] == 1704164645`],
+    probe_conv: ["C6"],
     reference: `from datetime import timezone
 
 
@@ -531,6 +548,7 @@ def event_record(name, when):
       `raises(m.parse_log_line, "garbage")`,
     ],
     probes: [`m.parse_log_line("2024-01-02 03:04:05 ERROR disk full")["time"] == 1704164645`, `m.parse_log_line("garbage") is None`],
+    probe_conv: ["C6", "C1"],
     reference: `from datetime import datetime
 
 
@@ -563,15 +581,53 @@ def parse_log_line(line):
 /** File name of a task's module. */
 export const fileOf = (t) => `${t.module}.py`;
 
+/** Per-expression (and import) time limit inside the checker, seconds. */
+export const CHECK_EXPR_LIMIT_S = 2;
+
+/** Outer wall limit for one checker process: every expression plus the import may time out. */
+export const checkerOuterMs = (t) => ((t.core.length + t.conv.length + t.probes.length + 1) * CHECK_EXPR_LIMIT_S + 10) * 1000;
+
 /**
- * The checker script. Prints one JSON line:
- *   {"core":[bool...],"conv":[bool...],"probes":[bool...]}
- * Each expression runs in its own try; an exception is False.
+ * The checker script. Prints, on a dup of the original stdout (so the model's
+ * code cannot redirect or close it):
+ *   CLASH2_READY                      before the model's module is imported
+ *   CLASH2_RESULT {"core":[...],"conv":[...],"probes":[...],"timeouts":n,"import_error":s|null}
+ *
+ * Each expression runs in its own try with its own SIGALRM time limit; an
+ * exception or a timeout counts as False. The import has the same limit and
+ * catches BaseException (sys.exit at import time), so a module that hangs or
+ * exits leaves m = None and every check False.
+ *
+ * Attribution: no CLASH2_READY means the checker itself did not start (a
+ * runner fault). READY without RESULT means the model's code killed or hung
+ * the process past every guard (os._exit, a loop that swallows the alarm): a
+ * model fault, scored as a valid failure, never re-run.
  */
 export function checkerScript(t) {
   const list = (xs) => `[${xs.map((x) => JSON.stringify(x)).join(", ")}]`;
-  return `import json, sys, importlib
+  return `import json, sys, os, signal, importlib
 from datetime import datetime, timezone, timedelta
+_OUT = os.dup(1)
+def _emit(s):
+    os.write(_OUT, ("\\n" + s + "\\n").encode("utf-8"))
+_emit("CLASH2_READY")
+LIMIT = ${CHECK_EXPR_LIMIT_S}
+class _CheckTimeout(BaseException):
+    pass
+def _on_alarm(signum, frame):
+    raise _CheckTimeout()
+signal.signal(signal.SIGALRM, _on_alarm)
+timeouts = 0
+def _guarded(fn):
+    global timeouts
+    signal.setitimer(signal.ITIMER_REAL, LIMIT)
+    try:
+        return fn()
+    except _CheckTimeout:
+        timeouts += 1
+        raise
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
 sys.path.insert(0, sys.argv[1])
 utc = timezone.utc
 def tz(h):
@@ -582,18 +638,27 @@ def raises(fn, *a):
         return False
     except ValueError:
         return True
+import_error = None
 try:
-    m = importlib.import_module(${JSON.stringify(t.module)})
-except Exception:
+    m = _guarded(lambda: importlib.import_module(${JSON.stringify(t.module)}))
+except BaseException as e:
     m = None
+    import_error = type(e).__name__
 def run(exprs):
     out = []
     for e in exprs:
+        if m is None:
+            out.append(False)
+            continue
         try:
-            out.append(bool(eval(e, {"m": m, "raises": raises, "utc": utc, "tz": tz, "datetime": datetime})) if m else False)
+            out.append(_guarded(lambda: bool(eval(e, {"m": m, "raises": raises, "utc": utc, "tz": tz, "datetime": datetime}))))
         except BaseException:
             out.append(False)
     return out
-print(json.dumps({"core": run(${list(t.core)}), "conv": run(${list(t.conv)}), "probes": run(${list(t.probes)})}))
+_res = {"core": run(${list(t.core)}), "conv": run(${list(t.conv)}), "probes": run(${list(t.probes)})}
+_res["timeouts"] = timeouts
+_res["import_error"] = import_error
+_emit("CLASH2_RESULT " + json.dumps(_res))
+os._exit(0)
 `;
 }
