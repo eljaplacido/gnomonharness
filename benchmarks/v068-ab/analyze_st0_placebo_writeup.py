@@ -30,6 +30,8 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RES = os.path.join(REPO, "benchmarks", "results", "st-2026-12-placebo")
 OUT = os.path.join(RES, "writeup")
 HASHLINE = os.path.join(REPO, "benchmarks", "results", "v068-hashline-2026-11-28", "cells.jsonl")
+ST0_EARLIER = os.path.join(REPO, "benchmarks", "results", "st-2026-11")
+OFFREPO = "/home/eljaplacido/gnomon-bench-runs"
 
 # The implement role's bash lists, verbatim from run_st0_placebo.mjs ROLES_TOML.
 BASH_ALLOW = [r"^python3\s+-m\s+unittest\b", r"^ls(\s|$)"]
@@ -155,6 +157,28 @@ def bash_policy_demo(dist):
     return json.loads(r.stdout)
 
 
+def offrepo_excerpts():
+    """Copy the run.log lines and the operator-log entries the write-up cites into writeup/ (once the
+    sources are gone, later runs keep the committed copy). Sources live off-repo under OFFREPO."""
+    dst = os.path.join(OUT, "offrepo_log_excerpts.txt")
+    runlog = os.path.join(OFFREPO, "st0-placebo", "run.log")
+    oplog = os.path.join(OFFREPO, "OPERATOR_PERTURBATIONS.log")
+    if os.path.exists(runlog) and os.path.exists(oplog):
+        with open(dst, "w") as f:
+            f.write(f"# Verbatim excerpts. Sources (off-repo): {runlog}, {oplog}\n")
+            f.write("# run.log: every runner status line (the interim JSON summaries are omitted).\n")
+            for line in open(runlog, errors="replace"):
+                if line.startswith("[st0-placebo]"):
+                    f.write("run.log | " + line.replace("\x00", ""))
+            f.write("# OPERATOR_PERTURBATIONS.log: the timestamped entries for 2026-12-06/07 that touch this run,\n")
+            f.write("# plus the note about a peer session prompting :18080 when the slot is idle.\n")
+            for line in open(oplog, errors="replace"):
+                if (line.startswith("2026-12-0") and ("st0" in line or "HOST DOWN" in line or "START operator load" in line)) or \
+                        "sends a prompt to :18080" in line or "Those prompts can land MID-CELL" in line:
+                    f.write("operator | " + line)
+    return os.path.relpath(dst, REPO) if os.path.exists(dst) else None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--slot-samples", default="/home/eljaplacido/gnomon-bench-runs/slot_samples.log")
@@ -216,7 +240,8 @@ def main():
     bpg = [r["gain_on_pairs_both_passed"] for r in q2["per_trial"]]
     q2["trial_gain_both_passed_pairs"] = {"mean": round(st.mean(bpg), 4), "sd": round(st.stdev(bpg), 4), "min": min(bpg), "max": max(bpg)}
     q2["pair_relative_diff"] = {"n": len(pair_rel), "mean": round(st.mean(pair_rel), 4), "sd": round(st.stdev(pair_rel), 4),
-                                "p10": round(sorted(pair_rel)[len(pair_rel) // 10], 4), "p90": round(sorted(pair_rel)[9 * len(pair_rel) // 10], 4)}
+                                "p10": round(sorted(pair_rel)[len(pair_rel) // 10], 4), "p90": round(sorted(pair_rel)[9 * len(pair_rel) // 10], 4),
+                                "percentile_method": "no interpolation: sorted[n // 10] and sorted[9n // 10] (0-based), i.e. the 20th and 173rd of 192 values"}
     q2["trials_token_condition_met"] = sum(r["token_condition_met"] for r in q2["per_trial"])
     q2["trials_gain_ge_0.10"] = sum(r["gain"] >= 0.10 for r in q2["per_trial"])
     q2["trials_gain_le_-0.10"] = sum(r["gain"] <= -0.10 for r in q2["per_trial"])
@@ -224,6 +249,26 @@ def main():
     q2["no_gain_trials"] = [{k: r[k] for k in ("slot", "base_pass", "skill_pass", "gain", "sign_skill_lower", "sign_skill_higher")} for r in ng]
     q2["no_gain_trials_with_gain_below_-0.10"] = sum(r["gain"] < -0.10 for r in ng)
     q2["tied_pass_trials"] = sum(r["base_pass"] == r["skill_pass"] for r in q2["per_trial"])
+    # Verdict paths (skill_trial.ts:941-978). A gain of >= min_pass_gain makes passOk; `true` then needs
+    # the per-trial McNemar < alpha. The token route needs tokOk (gain >= 0.10 AND skill_lower > skill_higher).
+    q2["verdict_breakdown"] = dict(Counter(
+        "true" if t["meets_thresholds"] is True else
+        ("false_harm" if t["base_pass"] - t["skill_pass"] > 0 else "false_no_gain") if t["meets_thresholds"] is False else
+        str(t["meets_thresholds"]) for t in pl_trials))
+    pg = [t for t in pl_trials if t["skill_pass"] - t["base_pass"] >= 1]
+    q2["pass_gain_trials"] = {
+        "n": len(pg), "verdicts": dict(Counter(str(t["meets_thresholds"]) for t in pg)),
+        "mcnemar_p_range": [min(t["mcnemar_p"] for t in pg), max(t["mcnemar_p"] for t in pg)] if pg else None,
+        "closest_to_true": max(({"slot": t["slot"], "base_pass": t["base_pass"], "skill_pass": t["skill_pass"], "base_only": t["base_only"],
+                                 "skill_only": t["skill_only"], "mcnemar_p": t["mcnemar_p"]} for t in pg),
+                               key=lambda r: (r["skill_only"] - r["base_only"], -r["mcnemar_p"])) if pg else None,
+        "one_way_pairs_needed_for_p_lt_0.05": next(k for k in range(1, 13) if binom_two_sided(0, k) < 0.05),
+    }
+    q2["trials_gain_ge_0.10_detail"] = [{k: r[k] for k in ("slot", "gain", "sign_skill_lower", "sign_skill_higher", "token_condition_met")}
+                                        for r in q2["per_trial"] if r["gain"] >= 0.10]
+    diffs = [t["skill_pass"] - t["base_pass"] for t in pl_trials]
+    q2["skill_minus_base_pass_per_trial"] = {"mean": round(st.mean(diffs), 4), "values": diffs,
+                                             "trials_ge_2": sum(d >= 2 for d in diffs)}
     out["q2_tokens"] = q2
 
     # ---- Q3: inertness and why the skill arm passed more ---------------------------------
@@ -241,6 +286,9 @@ def main():
             r[key(c)] += 1
         return {"|".join(map(str, k)): v for k, v in sorted(r.items(), key=str)}
 
+    # Exact (Clopper-Pearson) upper bound for 0 of n, alongside the runner's Wilson bound.
+    q3["primary_0_of_16_bounds"] = {"wilson95_upper": summary["arms"]["placebo"]["primary"]["wilson95"][1],
+                                    "clopper_pearson95_upper": round(1 - 0.025 ** (1 / 16), 4)}
     q3["placebo_cells_by_arm_stop_passed"] = tab(pl, lambda c: (c["cell_arm"], c["stop_reason"], c["passed"]))
     q3["placebo_failed_cells_by_stop"] = tab([c for c in pl if not c["passed"]], lambda c: (c["cell_arm"], c["stop_reason"]))
     q3["placebo_stall_cells_root_module_modified"] = tab([c for c in pl if c["stop_reason"] == "stall"], lambda c: (c["cell_arm"], c["root_module_modified"]))
@@ -281,6 +329,7 @@ def main():
     q4["refusal_total"] = sum(c["bucket"] == "refusal" for c in cells)
     q4["refusal_answered_code2"] = sum(c["bucket"] == "refusal" and c["stop_reason"] == "answered" and c["code"] == 2 for c in cells)
     q4["refusal_stall"] = sum(c["bucket"] == "refusal" and c["stop_reason"] == "stall" for c in cells)
+    q4["stall_cells_by_code"] = dict(Counter(str(c["code"]) for c in cells if c["stop_reason"] == "stall"))
     q4["refusal_and_passed"] = sum(c["bucket"] == "refusal" and c["passed"] for c in cells)
     q4["refusal_per_cell_arm"] = {arm: {ca: [sum(c["bucket"] == "refusal" for c in cells if c["arm"] == arm and c["cell_arm"] == ca),
                                              sum(1 for c in cells if c["arm"] == arm and c["cell_arm"] == ca)] for ca in ("base", "skill")} for arm in ("placebo", "harm")}
@@ -292,18 +341,40 @@ def main():
     if os.path.exists(HASHLINE):
         hc = jl(HASHLINE)
         k = Counter()
+        k2 = Counter()
         rules = Counter()
+        edit_fail = Counter()
         for c in hc:
-            den = [x for x in c.get("tool_log", []) if "denied" in x or "not permitted" in x or "refused" in x]
-            k[(c["bucket"], c["exit_code"], any("bash_deny" in x or "not permitted" in x for x in den))] += 1
+            tl = c.get("tool_log", [])
+            # Policy denials (TOOL_DENIED, code 2). An edit summary ending "refused" or "stale anchor" is NOT a
+            # denial: it is a failed hashline edit, TOOL_FAILED (code 11, tools.ts:8190), apparatus tier.
+            den = [x for x in tl if "denied" in x or "not permitted" in x]
+            ef = [x for x in tl if x.startswith("edit") and (x.endswith("refused") or x.endswith("stale anchor"))]
+            has_bash = any("bash_deny" in x or "bash_allow" in x or "not permitted" in x for x in den)
+            k[(c["bucket"], c["exit_code"], has_bash)] += 1
+            k2[(c["bucket"], has_bash, bool(ef))] += 1
             for x in den:
                 rules[x] += 1
+            for x in ef:
+                edit_fail[x.split("\u2014")[-1].strip()] += 1
         q4["corroboration_v068_hashline"] = {
             "source": "benchmarks/results/v068-hashline-2026-11-28/cells.jsonl (different run; tool_log archived)",
             "cells": len(hc),
             "by_bucket_exit_has_bash_policy_denial": {"|".join(map(str, kk)): v for kk, v in sorted(k.items(), key=str)},
             "denial_lines": dict(rules.most_common()),
+            "by_bucket_has_bash_policy_denial_has_failed_edit_code11": {"|".join(map(str, kk)): v for kk, v in sorted(k2.items(), key=str)},
+            "failed_edit_lines_code11": dict(edit_fail.most_common()),
         }
+    # Earlier ST0 runs (st-2026-11): cell buckets and harness strings.
+    early = {}
+    for name, sub in (("run1", ""), ("run2", "run2-opaque"), ("run3", "run3-harmful")):
+        pth = os.path.join(ST0_EARLIER, sub, "trial_report.json")
+        if os.path.exists(pth):
+            r = json.load(open(pth))
+            ep = r["endpoints"]["pass"]
+            early[name] = {"harness": r["harness"], "cells": r["cells"], "base_pass": ep["base"]["passes"], "skill_pass": ep["skill"]["passes"],
+                           "base_only": ep["base_only"], "skill_only": ep["skill_only"], "mcnemar_p": ep["mcnemar_p"], "verdict": r["meets_thresholds"]}
+    q4["st_2026_11_runs"] = early
     demo = bash_policy_demo(a.gnomon_core_dist)
     if demo is not None:
         json.dump({"allow": BASH_ALLOW, "deny": BASH_DENY, "dist": os.path.relpath(a.gnomon_core_dist, REPO) if a.gnomon_core_dist.startswith(REPO) else a.gnomon_core_dist,
@@ -354,7 +425,9 @@ def main():
     a1 = os.path.join(raw08, "attempt-1")
     q6["w2_placebo_08_attempt1_files"] = sorted(os.listdir(a1))
     probe1 = os.path.join(a1, "probe.tsv")
-    q6["w2_placebo_08_attempt1_probe_lines"] = sum(1 for l in open(probe1) if l.strip()) if os.path.exists(probe1) else 0
+    # The host crash left a NUL-filled tail; NULs are not whitespace to str.strip(), so drop them first.
+    q6["w2_placebo_08_attempt1_probe_lines"] = sum(1 for l in open(probe1, errors="replace") if l.replace("\x00", "").strip()) if os.path.exists(probe1) else 0
+    q6["w2_placebo_08_attempt1_nul_bytes"] = open(probe1, "rb").read().count(b"\x00") if os.path.exists(probe1) else 0
     q6["w2_placebo_08_rows_in_trials_jsonl"] = sum(t["slot"] == "w2-placebo-08" for t in trials)
     foreign_rows = []
     for t in trials:
@@ -380,6 +453,7 @@ def main():
         f.write("slot\tsample_utc\tclient\tcell_n\ttask\tcell_arm\tpassed\tstop_reason\n")
         for r in foreign_rows:
             f.write("\t".join(map(str, r)) + "\n")
+    q6["offrepo_log_excerpts"] = offrepo_excerpts()
     q6["apparatus_failure_cells"] = sum(c["bucket"] == "apparatus_failure" for c in cells)
     q6["wall_s"] = {"min": min(t["wall_s"] for t in trials), "max": max(t["wall_s"] for t in trials), "total": summary["wall_s_total"]}
     out["q6_apparatus"] = q6
