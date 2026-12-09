@@ -322,6 +322,8 @@ describe("byte-identity with master (ae17a1ae)", () => {
 describe("reasoning effort", () => {
   it("resolves the role's over the endpoint's, sends none for provider or an unknown value, never to Ollama", () => {
     expect(resolveReasoningEffort(undefined, { reasoning_effort: "high" }, "openai")).toBe("high");
+    expect(resolveReasoningEffort(undefined, { reasoning_effort: "none" }, "openai")).toBe("none");
+    expect(resolveReasoningEffort({ reasoning_effort: "xhigh" }, { reasoning_effort: "none" }, "openai")).toBe("xhigh");
     expect(resolveReasoningEffort({ reasoning_effort: "low" }, { reasoning_effort: "high" }, "openai")).toBe("low");
     expect(resolveReasoningEffort({ reasoning_effort: "provider" }, { reasoning_effort: "high" }, "openai")).toBeUndefined();
     expect(resolveReasoningEffort({ reasoning_effort: "ultra" }, { reasoning_effort: "high" }, "openai")).toBeUndefined();
@@ -356,7 +358,7 @@ describe("reasoning effort", () => {
     const r = await scripted("openai", { endpoint: `reasoning_effort = "ultra"\n` });
     expect(r.hashes).toEqual(MASTER_AE17A1AE.openai);
     expect(r.wire).not.toHaveProperty("reasoning_effort");
-    expect(JSON.stringify(r.rec.surface_problems)).toContain(`reasoning_effort = \\"ultra\\" is not one of low, medium, high, max`);
+    expect(JSON.stringify(r.rec.surface_problems)).toContain(`reasoning_effort = \\"ultra\\" is not one of none, low, medium, high, xhigh, max`);
   });
 
   it("Ollama's /api/chat is never sent one, and the surface audit says so", async () => {
@@ -868,7 +870,7 @@ describe("the surface audit of the knobs", () => {
         turn: { todo_gate: 1 },
       },
       policy: {},
-      roles: { r: { model: "m", endpoint: "e", reasoning_effort: "xhigh", top_p: "auto" } },
+      roles: { r: { model: "m", endpoint: "e", reasoning_effort: "ultra", top_p: "auto" } },
       tools: { tools: [{ name: "edit", variant: "fuzzy" }, { name: "read", variant: "compat" }] },
       gnomonDir: join(tmpdir(), "none", ".gnomon"),
     } as unknown as GnomonConfig);
@@ -876,7 +878,7 @@ describe("the surface audit of the knobs", () => {
     expect(text).toContain(`sampling = "vendor" is not one of harness, provider`);
     expect(text).toContain(`env_snapshot = "yes" is not true or false`);
     expect(text).toContain("todo_gate = 1 is not true or false");
-    expect(text).toContain(`reasoning_effort = "xhigh" is not one of low, medium, high, max`);
+    expect(text).toContain(`reasoning_effort = "ultra" is not one of none, low, medium, high, xhigh, max`);
     expect(text).toContain(`top_p = "auto" is neither a number nor "provider"`);
     expect(text).toContain(`variant = "fuzzy" is not one of default, compat`);
     expect(text).toContain("variant is read on the edit declaration only");

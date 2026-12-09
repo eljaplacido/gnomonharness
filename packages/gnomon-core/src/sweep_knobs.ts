@@ -51,11 +51,12 @@ export const PROVIDER_DEFAULT = "provider";
  * `low`, `high`, `max` and maps `medium` to `high` (api-docs.deepseek.com,
  * thinking mode, read 2026-11-03); OpenCode Go's listing names
  * `capabilities.reasoning.effort` = low/high/max for DeepSeek V4.1 Flash; GLM
- * and Kimi K3 take low/medium/high/max and low/high/max. Validated because GLM
- * accepts any string without an error, so a typo would run at its default and
- * the record would claim otherwise.
+ * and Kimi K3 take low/medium/high/max and low/high/max; Qwen4 / Basalt /
+ * SGLang take `none`, `low`, `high`, `xhigh` (`none` disables thinking cleanly).
+ * Validated because some hosts accept any string without an error, so a typo
+ * would run at its default and the record would claim otherwise.
  */
-export const REASONING_EFFORTS = ["low", "medium", "high", "max"] as const;
+export const REASONING_EFFORTS = ["none", "low", "medium", "high", "xhigh", "max"] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
 /** The request field an OpenAI-shaped endpoint is sent the effort in. */

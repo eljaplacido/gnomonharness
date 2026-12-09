@@ -2710,7 +2710,7 @@ arm as a surface change ([CONTRACTS.md §32](CONTRACTS.md)). Undeclared, or
 declared at their defaults, a turn sends the same request bytes as before.
 
 - `reasoning_effort` on an endpoint, or a role to override it: sent as
-  `reasoning_effort` (`low`, `medium`, `high`, `max`; `"provider"` sends
+  `reasoning_effort` (`none`, `low`, `medium`, `high`, `xhigh`, `max`; `"provider"` sends
   none). Other values are not sent and the surface audit says so; Ollama's
   `/api/chat` is never sent one.
 - `sampling = "provider"` on an endpoint, or `temperature`/`top_p =
