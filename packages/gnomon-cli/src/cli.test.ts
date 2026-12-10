@@ -313,6 +313,17 @@ describe("first-contact output", () => {
     }
   });
 
+  it("tui off a terminal prints a one-line guidance message and exits 1 (#239)", () => {
+    const r = spawnSync(process.execPath, ["--import", "tsx", CLI, "tui"], {
+      encoding: "utf-8",
+      timeout: 30_000,
+      input: "",
+      env: { ...process.env, GNOMON_NO_UPDATE_CHECK: "1" },
+    });
+    expect(r.status).toBe(1);
+    expect((r.stderr ?? "") + (r.stdout ?? "")).toContain("gnomon tui needs a terminal; for scripts use");
+  });
+
   it.each([["--version"], ["-v"], ["version"]])("%s prints one line, not the help", (flag) => {
     const { code, out } = run([flag]);
     expect(code).toBe(0);
