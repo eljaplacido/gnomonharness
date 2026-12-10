@@ -7401,7 +7401,7 @@ async function agenticTurn(
         `Stopped at the deadline: ${Math.round((d.total_ms) / 1000)}s budget, ` +
         `${Math.round(d.marginMs / 1000)}s margin, after ${steps} tool call(s).`;
       warn(paint(deps.ui, "yellow", `  [deadline] ${note}`));
-      return {
+      return withEscalation({
         content: `_[gnomon: ${note} The work so far is in the tree.]_`,
         code: settle(code, 4),
         model: usedModel,
@@ -7423,7 +7423,7 @@ async function agenticTurn(
         counters,
         modelCalls: measured(),
         surface_changed: surfaceChanges.length > 0 ? surfaceChanges : undefined,
-      };
+      });
     }
     // No answer was produced, so there is nothing to cite-check. Left unset
     // rather than zeroed: "no citations checked" and "checked, none found"
@@ -7477,7 +7477,7 @@ async function agenticTurn(
     const by = call ? `the ${call.name} call (${describeCall(call)})` : "something between tool calls";
     warn(paint(deps.ui, "red", `  [records] ${by} changed gnomon's own records: ${list}. Turn stopped.`));
     counters.tree_delta = measureTreeDelta(root, treeBaseline);
-    return {
+    return withEscalation({
       content:
         `Stopped: ${by} changed gnomon's own records (${list}). Those directories are the ` +
         `record of what was done here, and nothing but gnomon may write them. The change is ` +
@@ -7496,7 +7496,7 @@ async function agenticTurn(
       counters,
       modelCalls: measured(),
       surface_changed: surfaceChanges.length > 0 ? surfaceChanges : undefined,
-    };
+    });
   };
 
   /**
