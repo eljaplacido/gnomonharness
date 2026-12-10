@@ -29,7 +29,7 @@
 //                    and counted (`include_usage_injected`). "0" turns it off.
 //
 // Counters endpoint (bound to loopback by default):
-//   GET  /counters          {"totals": {...}, "cells": {"<id>": {...}}, "prices_date": ...}
+//   GET  /counters          {"totals": {...}, "cells": {"<id>": {...}}, "in_flight": <n>, "prices_date": ...}
 //   POST /cell?id=<cell>    attribute the following traffic to <cell> (one cell at a time per
 //                           relay; run one relay per concurrent lane). A request header
 //                           `x-bench-cell: <id>` overrides it for that request.
@@ -240,6 +240,9 @@ function main() {
   const cells = {};
   let currentCell = null;
   let n = 0;
+  // Requests received and not yet answered or hung up on: a harness that left
+  // a process behind shows here before the next cell starts.
+  let inFlight = 0;
   const add = (cell, k, v) => {
     totals[k] += v;
     if (cell) (cells[cell] ??= zero())[k] += v;
@@ -258,6 +261,8 @@ function main() {
       const prep = isModel ? prepareBody(raw, req.url, INCLUDE_USAGE) : { body: raw, injected: false, reqModel: null, stream: null };
       const i = ++n;
       const t0 = Date.now();
+      inFlight += 1;
+      res.once("close", () => { inFlight -= 1; });
       let ttft = null;
       add(cell, "requests", 1);
       if (isModel) add(cell, "model_calls", 1);
@@ -338,7 +343,7 @@ function main() {
     }
     if (req.method === "GET" && u.pathname === "/counters") {
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ totals, cells, current_cell: currentCell, prices_date: PRICES?._date ?? null,
+      res.end(JSON.stringify({ totals, cells, current_cell: currentCell, in_flight: inFlight, prices_date: PRICES?._date ?? null,
                                upstream: UPSTREAM.origin }));
       return;
     }
