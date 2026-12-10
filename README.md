@@ -28,10 +28,8 @@ gnomon launch      # start working
 ```
 
 The installer installs v0.6.8, the latest release. v0.6.8 is also published
-to npm as `gnomon-harness` once the release's npm workflow completes; until
-`npm view gnomon-harness version` prints 0.6.8, `npm i -g gnomon-harness`
-installs 0.6.7. The installer also brings the native binaries; see
-[Install](#install). Update with `gnomon update`;
+to npm as `gnomon-harness` (`npm i -g gnomon-harness`). The installer also
+brings the native binaries; see [Install](#install). Update with `gnomon update`;
 `gnomon uninstall` prints how to remove it.
 
 ## Get started in 3 steps
