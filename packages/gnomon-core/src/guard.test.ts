@@ -1037,13 +1037,24 @@ describe("the hook installation is protected surface (GBS-LAYER L-3)", () => {
   });
 
   it("gnomon's state for the repository (session bases, the rules cache) is denied as well", async () => {
-    surface("never");
-    await guardToolCall({ cwd: repo, call: { tool: "bash", input: { command: "ls" } }, role: "implement", session: "s-st" });
-    const state = repoStateDir(sh(["rev-parse", "--absolute-git-dir"]));
-    expect(existsSync(join(state, "guard", "sessions", "s-st.json"))).toBe(true);
-    // (From its parent: \`rm -rf /…\` is the surface's own bash_deny.)
-    expect(await bash(`cd '${dirname(state)}' && rm -rf '${basename(state)}'`)).toMatchObject({ decision: "deny", rule: "host_hooks" });
-    expect(await bash(`rm -f '${join(state, "guard", "sessions", "s-st.json")}'`)).toMatchObject({ decision: "deny", rule: "host_hooks" });
+    // Isolate XDG_DATA_HOME per test (#242) so parallel suites under full CI
+    // cannot remove or recreate the shared repoStateDir between checks.
+    const prevXdg = process.env.XDG_DATA_HOME;
+    const ownXdg = mkdtempSync(join(tmpdir(), "gnomon-guard-state-"));
+    process.env.XDG_DATA_HOME = ownXdg;
+    try {
+      surface("never");
+      await guardToolCall({ cwd: repo, call: { tool: "bash", input: { command: "ls" } }, role: "implement", session: "s-st" });
+      const state = repoStateDir(sh(["rev-parse", "--absolute-git-dir"]));
+      expect(existsSync(join(state, "guard", "sessions", "s-st.json"))).toBe(true);
+      // (From its parent: \`rm -rf /…\` is the surface's own bash_deny.)
+      expect(await bash(`cd '${dirname(state)}' && rm -rf '${basename(state)}'`)).toMatchObject({ decision: "deny", rule: "host_hooks" });
+      expect(await bash(`rm -f '${join(state, "guard", "sessions", "s-st.json")}'`)).toMatchObject({ decision: "deny", rule: "host_hooks" });
+    } finally {
+      if (prevXdg === undefined) delete process.env.XDG_DATA_HOME;
+      else process.env.XDG_DATA_HOME = prevXdg;
+      rmSync(ownXdg, { recursive: true, force: true });
+    }
   });
 
   it("an ordinary write that only looks similar is not refused as a hook", async () => {

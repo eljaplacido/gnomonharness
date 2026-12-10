@@ -3162,7 +3162,7 @@ existed (`sweep_knobs.test.ts`).
 
 | knob | key | values | absent |
 |---|---|---|---|
-| reasoning effort | config.toml `[endpoints.<name>] reasoning_effort`; roles.toml `[roles.<r>] reasoning_effort` | `low`, `medium`, `high`, `max`, or `provider` | no field is sent |
+| reasoning effort | config.toml `[endpoints.<name>] reasoning_effort`; roles.toml `[roles.<r>] reasoning_effort` | `none`, `low`, `medium`, `high`, `xhigh`, `max`, or `provider` | no field is sent |
 | sampling | config.toml `[endpoints.<name>] sampling`; roles.toml `temperature`, `top_p` | `harness`, `provider`; a number or `provider` | the role's numbers are sent (absent: 0.2 and 0.9) |
 | environment snapshot | config.toml `[context] env_snapshot` | `true`, `false` | nothing runs before the first call |
 | todo gate | config.toml `[turn] todo_gate` | `true`, `false` | an answer with open todos ends the turn |

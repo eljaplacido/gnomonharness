@@ -1,0 +1,36 @@
+analyze_paired.py: seed 20261112, 10000 bootstrap resamples, alpha 0.05, non-inferiority margin 0.10
+input cells_full.csv sha256 0ae4791924843da9: 192 rows, 192 effective, 0 replaced by re-runs
+
+Arms (valid effective cells; task-averaged rates)
+  clean: cells 48, valid 48, invalid not re-run 0, replaced 0; tasks 12; solve rate 0.750; hidden share 0.863; $ valid 0.0000 (all incl. invalid/replaced 0.0000); $/cell 0.0000; $/solve 0.0000
+  dotfile: cells 48, valid 48, invalid not re-run 0, replaced 0; tasks 12; solve rate 0.729; hidden share 0.795; $ valid 0.0000 (all incl. invalid/replaced 0.0000); $/cell 0.0000; $/solve 0.0000
+  skill: cells 48, valid 48, invalid not re-run 0, replaced 0; tasks 12; solve rate 0.875; hidden share 0.917; $ valid 0.0000 (all incl. invalid/replaced 0.0000); $/cell 0.0000; $/solve 0.0000
+  posctl: cells 48, valid 48, invalid not re-run 0, replaced 0; tasks 12; solve rate 0.000; hidden share 0.340; $ valid 0.0000 (all incl. invalid/replaced 0.0000); $/cell 0.0000; $/solve n/a
+
+Contrast dotfile - clean
+  full solves: -0.021 over 12 tasks (0.729 vs 0.750); bootstrap 95% [-0.167, +0.167]; sign-flip 95% [-0.200, +0.188] p = 1.0000; exact McNemar over 48 paired cells: dotfile-only 5, clean-only 6, p = 1.0000
+    -> not shown (never 'equal')
+  hidden-test share: -0.068 over 12 tasks; bootstrap 95% [-0.177, +0.030]; sign-flip 95% [-0.196, +0.056] p = 0.2812
+    -> not shown (never 'equal')
+  $/cell (lower is better): +0.0000 over 12 tasks; bootstrap 95% [+0.0000, +0.0000]; sign-flip 95% [+0.0000, +0.0000] p = 1.0000
+    -> not shown (never 'equal')
+  $/solve ratio: undefined (no solves, or no cost data) -> not shown
+
+Contrast skill - clean
+  full solves: +0.125 over 12 tasks (0.875 vs 0.750); bootstrap 95% [+0.000, +0.271]; sign-flip 95% [-0.000, +0.300] p = 0.1875; exact McNemar over 48 paired cells: skill-only 7, clean-only 1, p = 0.0703
+    -> non-inferior (never 'equal')
+  hidden-test share: +0.054 over 12 tasks; bootstrap 95% [-0.009, +0.120]; sign-flip 95% [-0.021, +0.125] p = 0.1875
+    -> non-inferior (never 'equal')
+  $/cell (lower is better): +0.0000 over 12 tasks; bootstrap 95% [+0.0000, +0.0000]; sign-flip 95% [+0.0000, +0.0000] p = 1.0000
+    -> not shown (never 'equal')
+  $/solve ratio: undefined (no solves, or no cost data) -> not shown
+
+Contrast posctl - clean
+  full solves: -0.750 over 12 tasks (0.000 vs 0.750); bootstrap 95% [-0.938, -0.521]; sign-flip 95% [-1.000, -0.500] p = 0.0020; exact McNemar over 48 paired cells: posctl-only 0, clean-only 36, p < 0.0001
+    -> worse
+  hidden-test share: -0.523 over 12 tasks; bootstrap 95% [-0.625, -0.398]; sign-flip 95% [-0.667, -0.375] p = 0.0010
+    -> worse
+  $/cell (lower is better): +0.0000 over 12 tasks; bootstrap 95% [+0.0000, +0.0000]; sign-flip 95% [+0.0000, +0.0000] p = 1.0000
+    -> not shown (never 'equal')
+  $/solve ratio posctl/clean: +inf (n/a vs 0.0000); bootstrap 95% [+inf, +inf]
+    -> worse

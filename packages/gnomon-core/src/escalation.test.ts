@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { loadConfig, routeRole, auditSurface, applyProfile, ESCALATE_TRIGGERS } from "./config.js";
 import * as promptLoop from "./prompt_loop.js";
 import { mapBucket } from "./session.js";
+import { DEADLINE_ABORT } from "./tools.js";
 import { clampToDefaults, surfaceGrants } from "./trust.js";
 import { promptCacheOn } from "./prompt_cache.js";
 
@@ -487,6 +488,42 @@ describe("local first, cloud rescue v2: stuck, deadline_share, carry, handoffs",
     expect(turn.escalation).toMatchObject({ trigger: "deadline_share", at_step: 1 });
     const rec = recs.find((r) => r.kind === "escalation");
     expect(rec.elapsed_ms).toBeGreaterThanOrEqual(400_000);
+  });
+
+  it("an escalated turn that then hits --deadline still reports its escalation", async () => {
+    // The common hybrid path: deadline_share moves the turn to the cloud, and
+    // the deadline then stops it. That ending is built in cancelled(), which
+    // returned without the escalation, so `gnomon task --json` read
+    // escalation: null for a turn that had escalated.
+    let i = 0;
+    const t0 = Date.now();
+    const ac = new AbortController();
+    const { turn, recs } = await run(
+      fresh({ max_steps: 20, max_steps_total: 40 }, ESC2(["deadline_share"], { deadline_share: 0.3 })),
+      {
+        local: () => READ(DISTINCT[i++ % DISTINCT.length]),
+        cloud: () => {
+          ac.abort(DEADLINE_ABORT);
+          return READ(DISTINCT[i++ % DISTINCT.length]);
+        },
+      },
+      undefined,
+      {
+        deadline: {
+          total_ms: 1_000_000,
+          started_at: t0 - 400_000,
+          at: t0 + 600_000,
+          stopAt: t0 + 500_000,
+          notes: [],
+          marginMs: 100_000,
+          style: "none",
+        },
+        signal: ac.signal,
+      }
+    );
+    expect(turn.stop_reason).toBe("deadline");
+    expect(recs.some((r) => r.kind === "escalation")).toBe(true);
+    expect(turn.escalation).toMatchObject({ trigger: "deadline_share", final_model: "cloud-m" });
   });
 
   it("deadline_share: does not fire before the share, nor without a deadline", async () => {

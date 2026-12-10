@@ -6016,6 +6016,9 @@ export const DIGEST_TOTAL_CHARS = 16_000;
 /**
  * The facts a dropped tool result carries, for a digest line: its first
  * non-empty line, then up to three distinct `key: value` / `key=value` lines.
+ * Strips `read`'s line-number (`N\t`) and hashline (`N:xx|`) prefixes so
+ * `key: value` lines on lines 2..N are recognized and the 70-char clip is
+ * spent on content rather than line numbers.
  * Pure: the same result gives the same text on every machine.
  */
 export function resultFacts(content: string): string[] {
@@ -6035,11 +6038,14 @@ export function resultFacts(content: string): string[] {
   const { exit, lines } = resultLines(content);
   const clip = (l: string) => (l.length > 70 ? `${l.slice(0, 70)}…` : l);
   const facts: string[] = exit !== undefined ? [`exit ${exit}`] : [];
-  if (lines.length === 0) return facts;
-  facts.push(clip(lines[0]!));
+  const cleanLines = lines
+    .map((l) => l.replace(/^(?:\d+\t|\d+:[0-9a-f]{2}\|)/, "").trim())
+    .filter((l) => l !== "");
+  if (cleanLines.length === 0) return facts;
+  facts.push(clip(cleanLines[0]!));
   const kv = /^[A-Za-z_][\w.\-]{0,40}\s*[:=]\s*\S/;
   let more = 0;
-  for (const l of lines.slice(1)) {
+  for (const l of cleanLines.slice(1)) {
     if (more >= 3) break;
     if (kv.test(l) && !facts.includes(clip(l))) {
       facts.push(clip(l));
@@ -7395,7 +7401,7 @@ async function agenticTurn(
         `Stopped at the deadline: ${Math.round((d.total_ms) / 1000)}s budget, ` +
         `${Math.round(d.marginMs / 1000)}s margin, after ${steps} tool call(s).`;
       warn(paint(deps.ui, "yellow", `  [deadline] ${note}`));
-      return {
+      return withEscalation({
         content: `_[gnomon: ${note} The work so far is in the tree.]_`,
         code: settle(code, 4),
         model: usedModel,
@@ -7417,7 +7423,7 @@ async function agenticTurn(
         counters,
         modelCalls: measured(),
         surface_changed: surfaceChanges.length > 0 ? surfaceChanges : undefined,
-      };
+      });
     }
     // No answer was produced, so there is nothing to cite-check. Left unset
     // rather than zeroed: "no citations checked" and "checked, none found"
@@ -7471,7 +7477,7 @@ async function agenticTurn(
     const by = call ? `the ${call.name} call (${describeCall(call)})` : "something between tool calls";
     warn(paint(deps.ui, "red", `  [records] ${by} changed gnomon's own records: ${list}. Turn stopped.`));
     counters.tree_delta = measureTreeDelta(root, treeBaseline);
-    return {
+    return withEscalation({
       content:
         `Stopped: ${by} changed gnomon's own records (${list}). Those directories are the ` +
         `record of what was done here, and nothing but gnomon may write them. The change is ` +
@@ -7490,7 +7496,7 @@ async function agenticTurn(
       counters,
       modelCalls: measured(),
       surface_changed: surfaceChanges.length > 0 ? surfaceChanges : undefined,
-    };
+    });
   };
 
   /**

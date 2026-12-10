@@ -134,6 +134,7 @@ import {
 import { mapBucket } from "./session.js";
 import { classifyVerify } from "./verify_outcome.js";
 import { buildToolSet, callNeedsApproval, needsApproval, ApprovalGate } from "./tools.js";
+import { hasExternalAbsoluteGitC } from "./readonly_bash.js";
 import { loadSkills, selectSkills } from "./skills.js";
 import { resolveAudit, verifyTrail, AuditRecord, AuditDetail } from "./audit.js";
 import { harnessBuild } from "./build.js";
@@ -920,12 +921,21 @@ export function replay(
             // on its command, which the record keeps as `target`. A redacted
             // target is not the command that was read, so it is not re-read.
             const command = tool === "bash" && typeof record.target === "string" ? record.target : null;
-            if (command !== null && command.includes("[redacted]") && resolveReadonlyBash(config) === "allow") {
+            const roAllow = resolveReadonlyBash(config) === "allow";
+            if (command !== null && command.includes("[redacted]") && roAllow) {
               uncheckable(
                 e,
                 "gated",
                 "trail",
                 "under [approval] readonly_bash a bash call's gating depends on its command, and this record's command was redacted",
+                record.gated
+              );
+            } else if (command !== null && roAllow && hasExternalAbsoluteGitC(command, workRootOf(config))) {
+              uncheckable(
+                e,
+                "gated",
+                "trail",
+                "under [approval] readonly_bash, git -C with an absolute path outside the replaying root depends on where the trail was recorded",
                 record.gated
               );
             } else {

@@ -1,0 +1,31 @@
+[endpoints.local]
+url = "http://127.0.0.1:4011/chat/completions"
+kind = "openai"
+api_key_env = "GNOMON_BENCH_KEY"
+# Qwen3's llama-server template drops mid-conversation system messages on
+# HTTP 200 (E-CONTEXT Regime A). Declared identically in every arm.
+steer_role = "user"
+
+[endpoints.go]
+url = "http://127.0.0.1:4010/chat/completions"
+kind = "openai"
+api_key_env = "GNOMON_BENCH_KEY"
+provider = "opencode"
+
+[defaults]
+edit_format = "str_replace"
+approval = "never"
+sandbox = "confined"
+max_context_tokens = 32768
+compaction = "summary"
+
+[resilience]
+attempts = 2
+backoff_ms = 500
+request_timeout_ms = 90000
+transport_grace_ms = 10000
+
+[audit]
+enabled = true
+record = "metadata"
+chain = true

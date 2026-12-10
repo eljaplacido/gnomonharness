@@ -522,6 +522,10 @@ async function cmdLoop(args: CliArgs): Promise<void> {
 }
 
 async function cmdTui(args: CliArgs): Promise<void> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    console.error("gnomon tui needs a terminal; for scripts use `gnomon sessions` or `gnomon task`.");
+    process.exit(1);
+  }
   const { runTui } = await import("gnomon-tui");
   await runTui(args.dir);
 }

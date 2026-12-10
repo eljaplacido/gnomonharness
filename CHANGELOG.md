@@ -26,6 +26,17 @@
 
 ## [Unreleased]
 
+## [0.6.9] — 2026-12-10
+
+Reliability, reasoning-effort controls, and live `v0.6.8` + `Qwen4` evidence.
+
+- **Context & steering (`#323`):** `resultFacts()` strips `read` line-number (`N\t`) and hashline (`N:xx|`) prefixes so multi-line config reads stay in `[context] digest = true` summaries; `auditSurface()` warns when `digest = true` meets undeclared local `steer_role`.
+- **Reasoning effort (`#332`):** adds `'none'` and `'xhigh'` to `REASONING_EFFORTS` in sweep knobs and CONTRACTS §32.
+- **Escalation & replay (`#326`, `#327`):** preserves `escalation` metadata when a turn stops on `--deadline` or tamper; fixes `hasExternalAbsoluteGitC()` over value-taking `git` flags (`-c`, `--git-dir`, `--work-tree`, etc.), test isolation (`#242`), and TUI off-terminal guard (`#239`).
+- **Docs, site & live benchmarks (`#322`, `#324`, `#325`, `#328`, `#329`, `#333`):** site updated past 0.6.8 and reconciled; adds live `E-CONTEXT`, `E-PARALLEL` (local, strong-check, and billed), `ST0` Exit-2, `B-CLASH v2`, `B-AMBIGUITY`, and 248-cell RTX 5090 `Qwen4` vs GX10 results to `docs/EVIDENCE.md`.
+
+`.gnomon/ci.sh` passes on the release commit (**5,552 tests**: 5,429 TypeScript + 123 Rust).
+
 ## [0.6.8] — 2026-11-27
 
 Parallel execution, end-to-end reliability, and provenance hardening. All new loop and verification modes are opt-in; existing surfaces stay byte-identical until opted in.
@@ -6364,7 +6375,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.8...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.9...HEAD
+[0.6.9]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.8...v0.6.9
 [0.6.8]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.5...v0.6.6
