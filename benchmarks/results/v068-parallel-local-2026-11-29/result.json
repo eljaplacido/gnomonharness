@@ -1,0 +1,190 @@
+{
+  "spec": "E-PARALLEL local-only lane L3 vs L1 (benchmarks/results/v068-nextgen/PRE-REGISTRATION.md), GBS-REPORTING v0.2",
+  "level": "harness",
+  "result_type": "comparison",
+  "preregistration": {
+    "url": "benchmarks/results/v068-nextgen/PRE-REGISTRATION.md",
+    "commit": "af786126c"
+  },
+  "harness": {
+    "name": "gnomon",
+    "version": "0.6.8",
+    "build": "gnomon/0.6.8+09c96aac4-dirty",
+    "commit": "09c96aac4bde2003c5329cf28da2b255505578dc"
+  },
+  "harness_config_hash": {
+    "L1": [
+      "1a0a3fed4ab27527d8c3ccfb5ca5c93dfc8622d971f31df497473a32b7af6dbc",
+      "027c062e46220fe5a357477b67d72646c20ecfcf117c69b3c938ea6938ef8a5f",
+      "e64fc111e3bd0dc71b83e8c54c32cf62c4b8975caecf07464e696772c2c5476e"
+    ],
+    "L3": [
+      "1a0a3fed4ab27527d8c3ccfb5ca5c93dfc8622d971f31df497473a32b7af6dbc",
+      "027c062e46220fe5a357477b67d72646c20ecfcf117c69b3c938ea6938ef8a5f",
+      "e64fc111e3bd0dc71b83e8c54c32cf62c4b8975caecf07464e696772c2c5476e"
+    ]
+  },
+  "models": [
+    {
+      "id": "qwen3.6-35b",
+      "endpoint": "http://127.0.0.1:18080/v1/chat/completions",
+      "lane": "local",
+      "billing": "$0 (local llama-server)"
+    }
+  ],
+  "hardware": {
+    "platform": "Linux aarch64",
+    "os": "Linux-6.17.0-1014-nvidia-aarch64-with-glibc2.39",
+    "kernel": "6.17.0-1014-nvidia",
+    "node": "v22.22.2",
+    "python": "3.12.3",
+    "machine": "gx10 (NVIDIA GB10, local llama-server :18080)"
+  },
+  "apparatus": {
+    "runner": "benchmarks/v068-ab/run_parallel.mjs",
+    "suite": "parallel-local",
+    "tasks": [
+      "dup-handlers",
+      "whitespace-table",
+      "state-machine-transitions",
+      "js-event-bus",
+      "par-cron-matcher",
+      "par-glob-matcher",
+      "par-diff-apply",
+      "par-expr-eval"
+    ],
+    "waves": 2,
+    "max_parallel": 1,
+    "order": "interleaved, alternating arm order by wave"
+  },
+  "n": {
+    "tasks": 8,
+    "waves": 2,
+    "arms": 2,
+    "trials_planned": 32,
+    "trials_run": 32
+  },
+  "validity": {
+    "pass": 5,
+    "fail": 27,
+    "timeout": 0,
+    "apparatus_failure": 0,
+    "excluded": 0,
+    "sum_equals_planned": true
+  },
+  "mde": "8 hard brownfield tasks x 2 paired waves (16 paired cells/arm); local-only arms L3 (--attempts 3) vs L1 (k=1)",
+  "resolution": "n/a: comparison result",
+  "primary": {
+    "contrast": "L3 - L1",
+    "solved": {
+      "a_mean": 0.125,
+      "b_mean": 0.1875,
+      "boot95": [
+        -0.1875,
+        0.0
+      ],
+      "est": -0.0625,
+      "mcnemar": {
+        "a_only": 1,
+        "b_only": 2,
+        "both": 1,
+        "neither": 12,
+        "p": 1.0,
+        "pairs": 16
+      },
+      "n_tasks": 8,
+      "signflip95": [
+        -0.2500000000625,
+        2.5000036654558577e-11
+      ],
+      "signflip_exact": true,
+      "signflip_p": 1.0,
+      "tasks_neg": 1,
+      "tasks_pos": 0,
+      "tasks_zero": 7,
+      "verdict": "not shown"
+    },
+    "hidden_share": {
+      "a_mean": 0.843075,
+      "b_mean": 0.8383875,
+      "boot95": [
+        -0.046875,
+        0.056249999999999994
+      ],
+      "est": 0.004687499999999997,
+      "n_tasks": 8,
+      "signflip95": [
+        -0.0625000000228125,
+        0.075000000016875
+      ],
+      "signflip_exact": true,
+      "signflip_p": 1.0,
+      "tasks_neg": 2,
+      "tasks_pos": 2,
+      "tasks_zero": 4,
+      "verdict": "non-inferior"
+    },
+    "mechanism": {
+      "L1": {
+        "check_pass_rate": 1,
+        "mean_attempts_run": 1,
+        "early_stop_cells": 0,
+        "chosen_attempt_gt1": 0
+      },
+      "L3": {
+        "check_pass_rate": 1,
+        "mean_attempts_run": 1,
+        "early_stop_cells": 16,
+        "chosen_attempt_gt1": 0
+      }
+    }
+  },
+  "profile": "n/a: comparison result",
+  "reliability": {
+    "per_arm_solve_rate": {
+      "L1": 0.1875,
+      "L3": 0.125
+    },
+    "per_arm_hidden_share": {
+      "L1": 0.8384,
+      "L3": 0.8431
+    }
+  },
+  "cost": {
+    "usd_total": 0.0,
+    "note": "Local llama-server inference ($0 cloud spend); HYB and CLD arms remain pending",
+    "tokens": {
+      "L1": {
+        "tokens_total": 1222967,
+        "mean_tokens_total": 76435
+      },
+      "L3": {
+        "tokens_total": 1974579,
+        "mean_tokens_total": 123411
+      }
+    }
+  },
+  "telemetry": {
+    "audit_enabled": true
+  },
+  "latency": {
+    "mean_wall_s": {
+      "L1": 41.73,
+      "L3": 50.49
+    },
+    "started_at": "2026-11-29T09:38:28.359Z",
+    "finished_at": "2026-11-29T10:03:06.059Z"
+  },
+  "incidents": [],
+  "deviations": [
+    "Local-only subset of E-PARALLEL (L3 vs L1 at $0 cloud spend on 8 non-saturating brownfield tasks x 2 waves = 32 cells; HYB cloud-rescue and CLD cloud-only Terminal-Bench arms remain pending)."
+  ],
+  "traces": {
+    "cells_csv": "benchmarks/results/v068-parallel-local-2026-11-29/cells.csv",
+    "cells_jsonl": "benchmarks/results/v068-parallel-local-2026-11-29/cells.jsonl",
+    "analysis_json": "benchmarks/results/v068-parallel-local-2026-11-29/analysis.json",
+    "analysis_txt": "benchmarks/results/v068-parallel-local-2026-11-29/analysis.txt"
+  },
+  "scope": "system",
+  "authorship": "author-run"
+}

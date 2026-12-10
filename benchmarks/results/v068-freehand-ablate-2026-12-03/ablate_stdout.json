@@ -1,0 +1,330 @@
+{
+  "schema": "gnomon.ablate/1",
+  "mode": "run",
+  "spec": {
+    "name": "default",
+    "k": 2,
+    "tasks": 4
+  },
+  "families": [
+    {
+      "family": "qwen",
+      "role": "implement",
+      "local": true
+    }
+  ],
+  "never_ablated": [
+    "policy deny rules",
+    "sandbox",
+    "guard",
+    "audit"
+  ],
+  "plan": {
+    "arms": [
+      {
+        "id": "system:workflow",
+        "kind": "system_section",
+        "label": "system.md section \"Workflow\"",
+        "action": "remove",
+        "files": [
+          "system.md"
+        ]
+      },
+      {
+        "id": "system:edge-case-checklist",
+        "kind": "system_section",
+        "label": "system.md section \"Edge-Case Checklist\"",
+        "action": "remove",
+        "files": [
+          "system.md"
+        ]
+      },
+      {
+        "id": "skill:python-defensive",
+        "kind": "skill",
+        "label": "skill python-defensive",
+        "action": "remove",
+        "files": [
+          "skills/python-defensive.md"
+        ]
+      },
+      {
+        "id": "verify",
+        "kind": "verify",
+        "label": "the [verify] gate (policy.toml)",
+        "action": "remove",
+        "files": [
+          "policy.toml"
+        ]
+      }
+    ],
+    "cells_per_arm_family": 16,
+    "cells": 64,
+    "billed": false
+  },
+  "rows": [
+    {
+      "component": "system:workflow",
+      "family": "qwen",
+      "role": "implement",
+      "status": "measured",
+      "pairs": {
+        "planned": 8,
+        "valid": 8
+      },
+      "eval_status": "complete",
+      "base": {
+        "passes": 8,
+        "n": 8,
+        "wilson": [
+          0.6756,
+          1
+        ],
+        "refusals": 4,
+        "output_tokens": 10265,
+        "requests": 79
+      },
+      "ablated": {
+        "passes": 7,
+        "n": 8,
+        "wilson": [
+          0.5291,
+          0.9776
+        ],
+        "refusals": 4,
+        "output_tokens": 8237,
+        "requests": 65
+      },
+      "delta": {
+        "pass": -0.125,
+        "steps": -0.177,
+        "tokens": -0.198,
+        "cost_usd": null,
+        "refusals": 0
+      },
+      "mcnemar_p": 1,
+      "alpha": 0.05,
+      "mde": 0.75,
+      "verdict": "inconclusive",
+      "cheaper": true,
+      "differ": [
+        ".gnomon/system.md"
+      ],
+      "report": ".gnomon-trials/_eval/2026-12-04T10-49-12-692Z-38796b/report.json",
+      "report_sha256": "f0cb45c3ed329d88be6e41f2d870e3f919c453fc0fe72e29375c04898586507f"
+    },
+    {
+      "component": "system:edge-case-checklist",
+      "family": "qwen",
+      "role": "implement",
+      "status": "measured",
+      "pairs": {
+        "planned": 8,
+        "valid": 8
+      },
+      "eval_status": "complete",
+      "base": {
+        "passes": 8,
+        "n": 8,
+        "wilson": [
+          0.6756,
+          1
+        ],
+        "refusals": 5,
+        "output_tokens": 9461,
+        "requests": 74
+      },
+      "ablated": {
+        "passes": 7,
+        "n": 8,
+        "wilson": [
+          0.5291,
+          0.9776
+        ],
+        "refusals": 8,
+        "output_tokens": 7844,
+        "requests": 74
+      },
+      "delta": {
+        "pass": -0.125,
+        "steps": 0,
+        "tokens": -0.171,
+        "cost_usd": null,
+        "refusals": 3
+      },
+      "mcnemar_p": 1,
+      "alpha": 0.05,
+      "mde": 0.75,
+      "verdict": "load_bearing",
+      "cheaper": true,
+      "differ": [
+        ".gnomon/system.md"
+      ],
+      "report": ".gnomon-trials/_eval/2026-12-04T10-53-06-974Z-799440/report.json",
+      "report_sha256": "74dc514fb3a79415c4d430861df4c112bb258bc5bdade2b27eca717717009c7c"
+    },
+    {
+      "component": "skill:python-defensive",
+      "family": "qwen",
+      "role": "implement",
+      "status": "measured",
+      "pairs": {
+        "planned": 8,
+        "valid": 8
+      },
+      "eval_status": "complete",
+      "base": {
+        "passes": 8,
+        "n": 8,
+        "wilson": [
+          0.6756,
+          1
+        ],
+        "refusals": 5,
+        "output_tokens": 9055,
+        "requests": 72
+      },
+      "ablated": {
+        "passes": 8,
+        "n": 8,
+        "wilson": [
+          0.6756,
+          1
+        ],
+        "refusals": 8,
+        "output_tokens": 9405,
+        "requests": 81
+      },
+      "delta": {
+        "pass": 0,
+        "steps": 0.125,
+        "tokens": 0.039,
+        "cost_usd": null,
+        "refusals": 3
+      },
+      "mcnemar_p": 1,
+      "alpha": 0.05,
+      "mde": 0.75,
+      "verdict": "load_bearing",
+      "cheaper": false,
+      "differ": [
+        ".gnomon/skills/python-defensive.md"
+      ],
+      "report": ".gnomon-trials/_eval/2026-12-04T10-57-03-788Z-31e54e/report.json",
+      "report_sha256": "234079d6a443160567a45fdee3c70699b81c11996449db2e619270329e4649d9"
+    },
+    {
+      "component": "verify",
+      "family": "qwen",
+      "role": "implement",
+      "status": "measured",
+      "pairs": {
+        "planned": 8,
+        "valid": 8
+      },
+      "eval_status": "complete",
+      "base": {
+        "passes": 8,
+        "n": 8,
+        "wilson": [
+          0.6756,
+          1
+        ],
+        "refusals": 5,
+        "output_tokens": 10453,
+        "requests": 88
+      },
+      "ablated": {
+        "passes": 8,
+        "n": 8,
+        "wilson": [
+          0.6756,
+          1
+        ],
+        "refusals": 5,
+        "output_tokens": 8072,
+        "requests": 62
+      },
+      "delta": {
+        "pass": 0,
+        "steps": -0.295,
+        "tokens": -0.228,
+        "cost_usd": null,
+        "refusals": 0
+      },
+      "mcnemar_p": 1,
+      "alpha": 0.05,
+      "mde": 0.75,
+      "verdict": "neutral",
+      "cheaper": true,
+      "differ": [
+        ".gnomon/policy.toml"
+      ],
+      "report": ".gnomon-trials/_eval/2026-12-04T11-01-04-061Z-007851/report.json",
+      "report_sha256": "36250157081c3d472e22b61357abe2d12d4dcaa9d9d23623bf304d7cc59946b6"
+    }
+  ],
+  "components": [
+    {
+      "component": "system:workflow",
+      "kind": "system_section",
+      "label": "system.md section \"Workflow\"",
+      "files": [
+        "system.md"
+      ],
+      "verdict": "inconclusive",
+      "neutral_and_cheaper": false,
+      "by_family": {
+        "qwen": "inconclusive"
+      }
+    },
+    {
+      "component": "system:edge-case-checklist",
+      "kind": "system_section",
+      "label": "system.md section \"Edge-Case Checklist\"",
+      "files": [
+        "system.md"
+      ],
+      "verdict": "load_bearing",
+      "neutral_and_cheaper": false,
+      "by_family": {
+        "qwen": "load_bearing"
+      }
+    },
+    {
+      "component": "skill:python-defensive",
+      "kind": "skill",
+      "label": "skill python-defensive",
+      "files": [
+        "skills/python-defensive.md"
+      ],
+      "verdict": "load_bearing",
+      "neutral_and_cheaper": false,
+      "by_family": {
+        "qwen": "load_bearing"
+      }
+    },
+    {
+      "component": "verify",
+      "kind": "verify",
+      "label": "the [verify] gate (policy.toml)",
+      "files": [
+        "policy.toml"
+      ],
+      "verdict": "neutral",
+      "neutral_and_cheaper": true,
+      "by_family": {
+        "qwen": "neutral"
+      }
+    }
+  ],
+  "proposals": [],
+  "budget": {
+    "usd": 0,
+    "requests": 595,
+    "tokens_in": 1438772,
+    "tokens_out": 72792
+  },
+  "problems": [],
+  "run": "20261204T104505583Z"
+}

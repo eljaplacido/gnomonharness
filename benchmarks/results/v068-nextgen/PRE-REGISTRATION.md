@@ -1,9 +1,10 @@
 # Pre-registration (DRAFT) — `v0.6.8` Next-Gen Capability & Cost Campaigns
 
-**Status: EXECUTED IN PART on 2026-11-28 against pinned `v0.6.8` (`f88b38b0a`).**
+**Status: EXECUTED IN PART on 2026-11-28/29 against pinned `v0.6.8` (`f88b38b0a` / `09c96aac4`).**
 - `E-HASHLINE`: **COMPLETE** — see [`../v068-hashline-2026-11-28/`](../v068-hashline-2026-11-28/) (`hashline` **worse** on `qwen3.6-35b`: −33.3 pp solves, McNemar `p = 0.0034`; `str_replace` retained as default).
 - `E-REQCHANGE`: **COMPLETE** — see [`../v068-reqchange-2026-11-28/`](../v068-reqchange-2026-11-28/) (Regime A natural prompts: idle, non-inferior) and [`../v068-reqchange-catch-2026-11-28/`](../v068-reqchange-catch-2026-11-28/) (Regime B catchable population: silent unchanged `result` **5/12 → 0/12**, solves **+50.0 pp**, McNemar `p = 0.0312`).
-- `E-CONTEXT` & `E-PARALLEL`: **PENDING** (not yet run).
+- `E-CONTEXT`: **COMPLETE** — see [`../v068-context-2026-11-29/`](../v068-context-2026-11-29/) (Regime A default `steer_role = "system"`: **null**, `0/24 vs 0/24` solves, early recall `5.56% vs 5.56%`, exposing that Qwen3's `llama-server` template silently drops mid-conversation `role: "system"` messages on HTTP 200) and [`../v068-context-steer-user-2026-11-29/`](../v068-context-steer-user-2026-11-29/) (Regime B `steer_role = "user"`: **better**, `16/16 vs 0/16` solves, early recall `100.0% vs 4.17%`, exact McNemar `p < 0.0001`).
+- `E-PARALLEL`: **LOCAL LANE COMPLETE; BILLED ARMS PENDING** — see [`../v068-parallel-local-2026-11-29/`](../v068-parallel-local-2026-11-29/) (local-only `L3` vs `L1`: **null / non-inferior**, `2/16 vs 3/16` solves, `p = 1.0`, because weak in-repo smoke checks passed `16/16` on Attempt 1 and triggered early-stop; `HYB` cloud-rescue and `CLD` cloud-only Terminal-Bench arms remain pending).
 
 Follows [`docs/HARNESS-RESEARCH-RECONCILIATION.md`](../../../docs/HARNESS-RESEARCH-RECONCILIATION.md) §6: one `surface_hash` per hypothesis, `n >= 3` paired arms, dual **mechanism** (resolvable at `n=3`) and **score** endpoints, and strict separation of `apparatus_failure` from `refusal`/`result`.
 
