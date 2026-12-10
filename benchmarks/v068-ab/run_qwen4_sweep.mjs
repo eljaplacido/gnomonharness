@@ -78,6 +78,8 @@ function parseArgs(argv) {
     resume: false,
     onlyGates: false,
     skipSmokeGate: false,
+    onlyArm: "",
+    gnomonBin: "",
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
@@ -108,6 +110,13 @@ function parseArgs(argv) {
     else if (a === "--resume") opts.resume = true;
     else if (a === "--only-gates") opts.onlyGates = true;
     else if (a === "--skip-smoke-gate") opts.skipSmokeGate = true;
+    else if (a === "--only-arm") {
+      const arm = argv[++i];
+      if (!["base", "cand", "hyb"].includes(arm)) {
+        throw new Error(`Unknown arm: ${arm} (valid: base, cand, hyb)`);
+      }
+      opts.onlyArm = arm;
+    } else if (a === "--gnomon-bin") opts.gnomonBin = resolve(argv[++i]);
     else if (a === "--help" || a === "-h") {
       console.log(`Usage: node benchmarks/v068-ab/run_qwen4_sweep.mjs [options]
   --base-url <url>        Baseline OpenAI-compatible chat completions URL
@@ -126,7 +135,9 @@ function parseArgs(argv) {
   --smoke                 Fast 1-wave, 1-task-per-suite run
   --verify                Verify all task fixtures fail cleanly on unedited repos (no LLM calls)
   --only-gates            Run only the 5/5 tool-smoke kill-gate + steer_role probe
-  --resume                Skip cells already recorded in <out>/cells.jsonl
+  --only-arm <arm>        Execute/gate only one arm (base|cand|hyb) for sequential single-GPU runs
+  --gnomon-bin <path>     Override path to gnomon CLI entrypoint (default: repo packages/gnomon-cli/gnomon.js)
+  --resume                Skip cells already recorded in <out>/cells.jsonl and merge gate files
   --skip-smoke-gate       Skip 5/5 tool-smoke kill-gate (debug only; recorded as deviation)`);
       process.exit(0);
     } else {
@@ -382,9 +393,10 @@ function runToolSmokeGate(armCfg, opts) {
       initGitRepo(repoDir, probe.files);
       writeSurface(repoDir, "ambiguity", armCfg, null, opts);
       const env = cleanEnv(home, xdg, [armCfg.keyEnv]);
+      const gnomonBin = opts.gnomonBin || GNOMON_BIN;
       const r = spawnSync(
         process.execPath,
-        [GNOMON_BIN, "task", "--json", "--trust", "--deadline", "60", probe.prompt],
+        [gnomonBin, "task", "--json", "--trust", "--deadline", "60", probe.prompt],
         { cwd: repoDir, env, encoding: "utf-8", timeout: 90_000 }
       );
       const rec = parseJsonStdout(r.stdout);
@@ -583,7 +595,8 @@ function runCell(suite, task, waveId, armCfg, opts) {
     writeSurface(repoDir, suite, armCfg, task, opts);
     initGitRepo(repoDir, {});
 
-    const cliArgs = [GNOMON_BIN, "task", "--json", "--trust", "--deadline", String(opts.deadline)];
+    const gnomonBin = opts.gnomonBin || GNOMON_BIN;
+    const cliArgs = [gnomonBin, "task", "--json", "--trust", "--deadline", String(opts.deadline)];
     if (suite === "parallel-strong") {
       cliArgs.push("--attempts", "3", "--apply");
     }
@@ -724,15 +737,31 @@ async function main() {
 
   // Pre-run diagnostic gates
   const deviations = [];
-  let smokeGate = { skipped: true };
+  if (opts.onlyArm) {
+    const seqNote = "Sequential single-GPU execution via --only-arm (non-interleaved arms)";
+    if (!deviations.includes(seqNote)) deviations.push(seqNote);
+  }
+  const allConfiguredArms = hybArm ? [baseArm, candArm, hybArm] : [baseArm, candArm];
+  const activeArms = opts.onlyArm
+    ? allConfiguredArms.filter((a) => a.arm === opts.onlyArm)
+    : [baseArm, candArm];
+
+  const smokeGatePath = join(opts.out, "smoke_gate.json");
+  let smokeGate = opts.resume && existsSync(smokeGatePath)
+    ? JSON.parse(readFileSync(smokeGatePath, "utf-8"))
+    : { skipped: true };
   if (!opts.skipSmokeGate) {
-    console.log("[gate 1/2] Running 5/5 tool-smoke kill-gate on base and cand...");
-    const baseSmoke = runToolSmokeGate(baseArm, opts);
-    const candSmoke = runToolSmokeGate(candArm, opts);
-    smokeGate = { base: baseSmoke, cand: candSmoke, ok: baseSmoke.ok && candSmoke.ok };
-    writeFileSync(join(opts.out, "smoke_gate.json"), JSON.stringify(smokeGate, null, 2) + "\n", "utf-8");
+    console.log(`[gate 1/2] Running 5/5 tool-smoke kill-gate on ${activeArms.map((a) => a.arm).join(" and ")}...`);
+    if (smokeGate.skipped) smokeGate = {};
+    for (const a of activeArms) {
+      smokeGate[a.arm] = runToolSmokeGate(a, opts);
+    }
+    smokeGate.ok = Object.entries(smokeGate)
+      .filter(([k]) => k !== "ok" && k !== "skipped")
+      .every(([, v]) => Boolean(v?.ok));
+    writeFileSync(smokeGatePath, JSON.stringify(smokeGate, null, 2) + "\n", "utf-8");
     console.log(
-      `  base (${baseArm.model}): ${baseSmoke.passed}/${baseSmoke.total}  |  cand (${candArm.model}): ${candSmoke.passed}/${candSmoke.total}`
+      "  " + activeArms.map((a) => `${a.arm} (${a.model}): ${smokeGate[a.arm].passed}/${smokeGate[a.arm].total}`).join("  |  ")
     );
     if (!smokeGate.ok) {
       console.error("KILL-GATE FAILED: endpoint scored < 5/5 on tool-smoke. Aborting sweep (exit 2).");
@@ -743,13 +772,16 @@ async function main() {
   }
 
   console.log("[gate 2/2] Running steer_role='system' mid-conversation delivery probe...");
-  const steerProbe = {
-    base: await runSteerRoleProbe(baseArm),
-    cand: await runSteerRoleProbe(candArm),
-  };
-  writeFileSync(join(opts.out, "steer_probe.json"), JSON.stringify(steerProbe, null, 2) + "\n", "utf-8");
+  const steerProbePath = join(opts.out, "steer_probe.json");
+  const steerProbe = opts.resume && existsSync(steerProbePath)
+    ? JSON.parse(readFileSync(steerProbePath, "utf-8"))
+    : {};
+  for (const a of activeArms) {
+    steerProbe[a.arm] = await runSteerRoleProbe(a);
+  }
+  writeFileSync(steerProbePath, JSON.stringify(steerProbe, null, 2) + "\n", "utf-8");
   console.log(
-    `  base mid_system_honored=${steerProbe.base.mid_system_honored}  |  cand mid_system_honored=${steerProbe.cand.mid_system_honored}`
+    "  " + activeArms.map((a) => `${a.arm} mid_system_honored=${steerProbe[a.arm].mid_system_honored}`).join("  |  ")
   );
 
   if (opts.onlyGates) {
@@ -797,6 +829,9 @@ async function main() {
   let idx = 0;
   for (const item of plan) {
     idx++;
+    if (opts.onlyArm && item.armCfg.arm !== opts.onlyArm) {
+      continue;
+    }
     const key = `${item.suite}|${item.waveId}|${item.suite}:${item.task.id}|${item.armCfg.arm}`;
     if (doneKeys.has(key)) {
       continue;
@@ -850,10 +885,12 @@ async function main() {
     }
   }
 
-  // Paired permutation analysis via benchmarks/kit/analyze_paired.py
+  const isComplete = rows.length >= plan.length;
+
+  // Paired permutation analysis via benchmarks/kit/analyze_paired.py (only when complete)
   let paired = null;
   const pairedPath = join(opts.out, "paired_analysis.json");
-  if (existsSync(ANALYZE_PY)) {
+  if (isComplete && existsSync(ANALYZE_PY)) {
     const ar = spawnSync("python3", [ANALYZE_PY, csvPath, "--baseline", "base", "--seed", "20261209", "--json", pairedPath], {
       cwd: REPO_ROOT,
       encoding: "utf-8",
@@ -878,6 +915,13 @@ async function main() {
     paired_analysis: paired,
   };
   writeFileSync(join(opts.out, "summary.json"), JSON.stringify(summary, null, 2) + "\n", "utf-8");
+
+  if (!isComplete) {
+    console.log(
+      `\n[partial] Completed ${rows.length}/${plan.length} cells (--only-arm ${opts.onlyArm || "none"}); run remaining arm(s) with --resume to finalize.`
+    );
+    return;
+  }
 
   // GBS-REPORTING v0.2 result.json
   const passCount = rows.filter((r) => r.valid === 1 && r.solved === 1).length;
