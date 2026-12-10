@@ -486,17 +486,16 @@ function evaluateCell(suite, repoDir, task) {
     writeFileSync(p, task.evalPy, "utf-8");
     try {
       const r = spawnSync("python3", [p], { cwd: repoDir, encoding: "utf-8", timeout: 20_000 });
-      const out = `${r.stdout || ""}\n${r.stderr || ""}`.trim();
-      const line = out.split(/\r?\n/).reverse().find((l) => l.trim().startsWith("{"));
-      if (!line) return { solved: 0, hidden_share: 0, tells_passed: 0, tells_total: 5 };
-      const parsed = JSON.parse(line);
-      const keys = Object.keys(parsed);
-      const passed = keys.filter((k) => Boolean(parsed[k])).length;
+      const out = `${r.stdout || ""}\n${r.stderr || ""}`;
+      const m = /PASS=(\d+)\/(\d+)/.exec(out);
+      if (!m) return { solved: 0, hidden_share: 0, tells_passed: 0, tells_total: 5 };
+      const passed = Number(m[1]);
+      const total = Number(m[2]);
       return {
-        solved: passed === keys.length && keys.length > 0 ? 1 : 0,
-        hidden_share: keys.length ? Number((passed / keys.length).toFixed(4)) : 0,
+        solved: passed === total && total > 0 ? 1 : 0,
+        hidden_share: total ? Number((passed / total).toFixed(4)) : 0,
         tells_passed: passed,
-        tells_total: keys.length,
+        tells_total: total,
       };
     } catch {
       return { solved: 0, hidden_share: 0, tells_passed: 0, tells_total: 5 };
