@@ -22,7 +22,7 @@ const REPO_ROOT = resolve(__dirname, "..", "..");
 const GNOMON_BIN = join(REPO_ROOT, "packages", "gnomon-cli", "gnomon.js");
 const TOOLS_TOML = join(REPO_ROOT, ".gnomon", "tools.toml");
 
-const AMBIGUITY_TASKS = [
+export const AMBIGUITY_TASKS = [
   {
     id: "amb-01-resumable-sync",
     prompt:
@@ -546,4 +546,4 @@ function main() {
   console.log(JSON.stringify(byArm, null, 2));
 }
 
-main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) main();
