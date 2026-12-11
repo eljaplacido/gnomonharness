@@ -13068,6 +13068,33 @@ export class CommandMenu {
 // ---------------------------------------------------------------------------
 
 /** Process a slash command; returns true if command was handled */
+/**
+ * Format the latest turns of a resumed or switched session for visible terminal
+ * playback. Shows up to `limit` most recent exchanges using the same renderer
+ * as live turns, with a dim omission note when older turns exist.
+ */
+export function formatResumedHistory(
+  exchanges: PromptExchange[],
+  ui: ResolvedUi,
+  limit = 5
+): string[] {
+  if (exchanges.length === 0 || limit <= 0) return [];
+  const shown = exchanges.slice(-limit);
+  const omitted = exchanges.length - shown.length;
+  const lines: string[] = [];
+  if (omitted > 0) {
+    lines.push(paint(ui, "gray", `  … ${omitted} earlier turn(s) omitted (showing last ${shown.length})`));
+  }
+  for (const ex of shown) {
+    const prompt = ex.input.trim();
+    const clipped = prompt.length > 600 ? `${prompt.slice(0, 600)}…` : prompt;
+    lines.push("");
+    lines.push(paint(ui, "cyan", "› ") + clipped);
+    lines.push(...renderExchange(ex, ui));
+  }
+  return lines;
+}
+
 export function processCommand(cmd: string, state: PromptState): boolean {
   const parts = cmd.trim().split(/\s+/);
   const command = parts[0].toLowerCase();
@@ -13170,6 +13197,9 @@ export function processCommand(cmd: string, state: PromptState): boolean {
           console.log(
             `\nSwitched to ${wanted} — ${state.exchanges.length} turn(s) restored.`
           );
+          for (const line of formatResumedHistory(state.exchanges, uiOf(state))) {
+            console.log(line);
+          }
         } catch (err) {
           console.log(`\n${err instanceof Error ? err.message : String(err)}`);
         }
@@ -15328,6 +15358,9 @@ export async function runPromptLoop(
       console.log(
         paint(ui0, "yellow", `  the replayed history was produced under the older one.`)
       );
+    }
+    for (const line of formatResumedHistory(state.exchanges, ui0)) {
+      console.log(line);
     }
     audit.write("session_resume", {
       resumed: sessionId,

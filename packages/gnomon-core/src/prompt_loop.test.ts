@@ -461,6 +461,28 @@ describe("gnomon-core prompt_loop", () => {
       };
       expect(exchange.turn).toBe(1);
       expect(exchange.bucket).toBe("result");
+
+      const ui = {
+        color: false,
+        markdown: false,
+        think: "hide" as const,
+        cot: "off" as const,
+        meta: ["role" as const],
+        theme: "dark" as const,
+        boxed: false,
+      };
+      expect(promptLoop.formatResumedHistory([], ui)).toEqual([]);
+      const many = Array.from({ length: 7 }, (_, i) => ({
+        ...exchange,
+        turn: i + 1,
+        input: `prompt-${i + 1}`,
+        output: `answer-${i + 1}`,
+      }));
+      const rendered = promptLoop.formatResumedHistory(many, ui, 3).join("\n");
+      expect(rendered).toContain("4 earlier turn(s) omitted (showing last 3)");
+      expect(rendered).not.toContain("prompt-4");
+      expect(rendered).toContain("prompt-5");
+      expect(rendered).toContain("answer-7");
       expect(exchange.code).toBe(0);
     });
   });
