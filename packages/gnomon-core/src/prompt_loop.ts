@@ -7320,7 +7320,7 @@ async function agenticTurn(
   // counts: its reasoning is kept, and sent only once replay is on.
   const mayReplay = (t: RouteTarget | undefined): boolean =>
     t?.replayReasoning === true || t?.replayReasoningAuto === true;
-  const replaysReasoning = mayReplay(route.target) || mayReplay(route.fallback);
+  const replaysReasoning = mayReplay(route.target) || mayReplay(route.fallback) || mayReplay(route.escalate);
   const keepReasoning = (r: string | undefined): { reasoning?: string } =>
     r && replaysReasoning ? { reasoning: r } : {};
   // A request whose tokens no usage report covers. See TurnCounters.
@@ -8062,6 +8062,11 @@ async function agenticTurn(
       if (system) working.push(system);
       working.push({ role: "user", content: handover });
     } else if (handover) {
+      // Avoid consecutive user turns on endpoints that enforce strict role
+      // alternation (e.g. escalating after a non-tool answer with carry = "conversation").
+      if (working.length > 0 && working[working.length - 1]?.role === "user") {
+        working.push({ role: "assistant", content: opts.lastNote?.trim() || "(escalated)" });
+      }
       // On the steering channel: a user message marked [gnomon], which every
       // chat template accepts after an assistant or tool message.
       working.push({ role: "user", content: STEER_PREFIX + handover });
@@ -9648,14 +9653,65 @@ async function agenticTurn(
       }
 
       // verify_failed: the declared check still fails after every round this
-      // model was given. The escalation model gets the check's output and a
-      // fresh set of rounds.
+      // model was given. Re-run the check once before escalating when the
+      // model had a hand-back round (verifyRounds >= verify.max_rounds): if
+      // the local model's follow-up fixed it, accept the local win instead of
+      // paying for an unnecessary cloud rescue; if it still fails, hand the
+      // escalation model the fresh failure output instead of stale round-1 text.
       if (
         result.code === 0 &&
         verifyOutcome === "failed" &&
-        escalateNow("verify_failed", { lastNote: result.content, verifyOutput: lastVerifyOutput })
+        escalateDecl &&
+        !escalation &&
+        escalateDecl.on.includes("verify_failed") &&
+        (state.escalations ?? 0) < escalateDecl.max_handoffs
       ) {
-        continue;
+        if (verify !== null && verifyRounds >= verify.max_rounds) {
+          const recheckCtx: ToolContext = {
+            ...verifyContext(ctx, verify),
+            gate: (gate === "always" ? "always" : "never") as ApprovalGate,
+            allow: "strict" as SurfaceConsent,
+          };
+          const recheck = await executeTool("bash", { command: verify.command }, recheckCtx, new Set(["bash"]));
+          const recheckExit = readVerifyRun(recheck, verify);
+          verifyRuns++;
+          if (recheckExit.passed) {
+            verifyOutcome = "passed";
+            verifyDetail = {
+              exit: recheckExit.exit ?? 0,
+              rounds: verifyRuns,
+              reason: `exit ${recheckExit.exit ?? 0}`,
+            };
+            say(paint(deps.ui, "gray", `    ✓ verify passed (on follow-up)`));
+            toolLog.push(`verify — ${recheck.summary}`);
+            deps.audit?.write("verify", {
+              role,
+              command: verify.command,
+              exit: recheckExit.exit ?? 0,
+              passed: true,
+            });
+          } else {
+            lastVerifyOutput = `$ ${verify.command}\n${recheck.content}`;
+            verifyDetail = {
+              exit: recheckExit.notRun ? null : (recheckExit.exit ?? 1),
+              rounds: verifyRuns,
+              reason: recheckExit.notRun ? recheck.summary.replace(/^bash — /, "") : `exit ${recheckExit.exit ?? 1}`,
+              tail: verifyTail(recheck.content),
+            };
+            deps.audit?.write("verify", {
+              role,
+              command: verify.command,
+              exit: recheckExit.notRun ? null : (recheckExit.exit ?? 1),
+              passed: false,
+            });
+          }
+        }
+        if (
+          verifyOutcome === "failed" &&
+          escalateNow("verify_failed", { lastNote: result.content, verifyOutput: lastVerifyOutput })
+        ) {
+          continue;
+        }
       }
 
       // Measured at the end of the turn, from git — never the model's account.
