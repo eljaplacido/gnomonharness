@@ -182,5 +182,20 @@ describe("line edits keep what a person wrote", () => {
     const diff = changeDiff(change);
     expect(diff.filter((l) => l.startsWith("+ "))).toContain('+ model = "qwen3.6:35b"');
     expect(diff.filter((l) => l.startsWith("- "))).toContain('- model = "qwen2.5:14b-instruct"');
+    // Local OpenAI-compat servers (Augur/Basalt/llama.cpp) automatically get
+    // steer_role = "user", [context] digest = true, and any advertised reasoning_effort.
+    const augurCfg = planSurface(scaffold(), {
+      mode: "local_only",
+      local: {
+        tag: "qwen4-35b-nvfp4-augur",
+        small: "qwen4-35b-nvfp4-augur",
+        endpoint: "augur",
+        block: { url: "http://127.0.0.1:30255/v1/chat/completions", kind: "openai", reasoning_effort: "low" },
+      },
+      catalogLabel: "2026-12",
+    }).find((c) => c.path === "config.toml")!.after;
+    expect(augurCfg).toContain('steer_role = "user"');
+    expect(augurCfg).toContain('reasoning_effort = "low"');
+    expect(augurCfg).toMatch(/\[context\][\s\S]*digest = true/);
   });
 });

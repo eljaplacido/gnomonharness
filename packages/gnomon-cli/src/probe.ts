@@ -91,7 +91,7 @@ export interface Hardware {
   notes: string[];
 }
 
-export type RuntimeId = "ollama" | "lmstudio" | "llamacpp" | "vllm";
+export type RuntimeId = "ollama" | "lmstudio" | "llamacpp" | "vllm" | "augur" | "basalt";
 
 export interface RuntimePort {
   id: RuntimeId;
@@ -111,6 +111,8 @@ export const RUNTIME_PORTS: readonly RuntimePort[] = [
   { id: "lmstudio", label: "LM Studio", port: 1234, path: "/v1/models" },
   { id: "llamacpp", label: "llama.cpp", port: 8080, path: "/v1/models" },
   { id: "vllm", label: "vLLM", port: 8000, path: "/v1/models" },
+  { id: "augur", label: "Augur", port: 30255, path: "/v1/models" },
+  { id: "basalt", label: "Basalt", port: 8084, path: "/v1/models" },
 ];
 
 export interface Runtime {
@@ -129,6 +131,8 @@ export interface Runtime {
   models: string[];
   /** Bytes on disk per model, where the listing says (Ollama's `size`). */
   sizes?: Record<string, number>;
+  /** Per-model reasoning-effort metadata advertised on `/v1/models` (e.g. Augur). */
+  reasoning?: Record<string, { supported: string[]; default?: string }>;
   why?: string;
 }
 
@@ -395,12 +399,23 @@ export async function probeHardware(host: ProbeHost, timeoutMs = COMMAND_TIMEOUT
 // ---------------------------------------------------------------------------
 
 /** Who a listing says served it, from OpenAI-style `owned_by`. */
-const OWNED_BY: Record<string, string> = { vllm: "vLLM", llamacpp: "llama.cpp" };
+const OWNED_BY: Record<string, string> = {
+  vllm: "vLLM",
+  llamacpp: "llama.cpp",
+  freetoken: "Augur",
+  augur: "Augur",
+  basalt: "Basalt",
+};
 
 /** Model names from an Ollama `/api/tags` or an OpenAI-style `/v1/models` body. */
 export function parseListing(
   body: string
-): { models: string[]; ownedBy?: string; sizes?: Record<string, number> } | undefined {
+): {
+  models: string[];
+  ownedBy?: string;
+  sizes?: Record<string, number>;
+  reasoning?: Record<string, { supported: string[]; default?: string }>;
+} | undefined {
   let json: unknown;
   try {
     json = JSON.parse(body);
@@ -410,12 +425,33 @@ export function parseListing(
   if (!json || typeof json !== "object") return undefined;
   const j = json as {
     models?: Array<{ name?: unknown; model?: unknown; size?: unknown }>;
-    data?: Array<{ id?: unknown; owned_by?: unknown }>;
+    data?: Array<{
+      id?: unknown;
+      owned_by?: unknown;
+      supported_reasoning_efforts?: unknown;
+      default_reasoning_effort?: unknown;
+    }>;
   };
   if (!Array.isArray(j.models) && !Array.isArray(j.data)) return undefined;
   const names = new Set<string>();
   const sizes: Record<string, number> = {};
-  for (const d of Array.isArray(j.data) ? j.data : []) if (typeof d?.id === "string" && d.id) names.add(d.id);
+  const reasoning: Record<string, { supported: string[]; default?: string }> = {};
+  for (const d of Array.isArray(j.data) ? j.data : []) {
+    if (typeof d?.id === "string" && d.id) {
+      names.add(d.id);
+      if (Array.isArray(d.supported_reasoning_efforts)) {
+        const supported = d.supported_reasoning_efforts.filter((x): x is string => typeof x === "string" && x.length > 0);
+        if (supported.length > 0) {
+          reasoning[d.id] = {
+            supported,
+            ...(typeof d.default_reasoning_effort === "string" && d.default_reasoning_effort
+              ? { default: d.default_reasoning_effort }
+              : {}),
+          };
+        }
+      }
+    }
+  }
   for (const m of Array.isArray(j.models) ? j.models : []) {
     const n = typeof m?.name === "string" ? m.name : typeof m?.model === "string" ? m.model : "";
     if (n) names.add(n);
@@ -428,6 +464,7 @@ export function parseListing(
     models: [...names],
     ownedBy: typeof owner === "string" ? owner : undefined,
     ...(Object.keys(sizes).length > 0 ? { sizes } : {}),
+    ...(Object.keys(reasoning).length > 0 ? { reasoning } : {}),
   };
 }
 
@@ -464,6 +501,7 @@ export async function discoverRuntimes(host: ProbeHost, timeoutMs = LISTING_TIME
         state: "serving",
         models: listing.models,
         ...(listing.sizes ? { sizes: listing.sizes } : {}),
+        ...(listing.reasoning ? { reasoning: listing.reasoning } : {}),
       };
     })
   );

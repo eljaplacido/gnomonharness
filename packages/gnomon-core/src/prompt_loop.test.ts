@@ -5302,5 +5302,18 @@ describe("the audit trail's tool_call record says what a bash call did", () => {
     const { record, raw } = await turnWith(`echo uploading ${"x".repeat(60)} token=s3cr3t-value-123 && echo sent`);
     expect(record.target).toBe(`echo uploading ${"x".repeat(60)} [redacted] && echo sent`);
     expect(raw).not.toContain("s3cr3t-value-123");
+    // Local-engine telemetry extraction (Augur KV headers + llama.cpp timings).
+    expect(promptLoop.extractEngineTelemetry({}, {})).toBeUndefined();
+    expect(
+      promptLoop.extractEngineTelemetry(
+        { "X-Augur-Cache-Hit-Rate": "0.94", "x-kv-cache-pages": "6794", "content-type": "application/json" },
+        { timings: { cache_n: 4096, predicted_per_second: 267.812 } }
+      )
+    ).toEqual({
+      "x-augur-cache-hit-rate": 0.94,
+      "x-kv-cache-pages": 6794,
+      "timings.cache_n": 4096,
+      "timings.predicted_per_second": 267.81,
+    });
   }, 20000);
 });

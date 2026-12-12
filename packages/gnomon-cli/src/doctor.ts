@@ -127,7 +127,14 @@ function runtimeAt(url: string): RuntimeId | undefined {
       return "";
     }
   })();
-  return ({ "11434": "ollama", "1234": "lmstudio", "8080": "llamacpp", "8000": "vllm" } as Record<string, RuntimeId>)[port];
+  return ({
+    "11434": "ollama",
+    "1234": "lmstudio",
+    "8080": "llamacpp",
+    "8000": "vllm",
+    "30255": "augur",
+    "8084": "basalt",
+  } as Record<string, RuntimeId>)[port];
 }
 
 const TRUST_FIX = "gnomon trust — read what .gnomon/ grants; then gnomon trust grant, if you accept it";

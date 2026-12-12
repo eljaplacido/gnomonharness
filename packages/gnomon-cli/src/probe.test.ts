@@ -328,7 +328,7 @@ describe("discoverRuntimes", () => {
     data: [{ id: "qwen3-coder", object: "model", owned_by: "llamacpp" }],
   });
 
-  it("GETs only 127.0.0.1, only the four listing URLs", async () => {
+  it("GETs only 127.0.0.1, only the six listing URLs", async () => {
     const host = fakeHost({ platform: "linux", arch: "x64" });
     await discoverRuntimes(host);
     expect([...host.gets].sort()).toEqual(
@@ -337,9 +337,11 @@ describe("discoverRuntimes", () => {
         "http://127.0.0.1:1234/v1/models",
         "http://127.0.0.1:8080/v1/models",
         "http://127.0.0.1:8000/v1/models",
+        "http://127.0.0.1:30255/v1/models",
+        "http://127.0.0.1:8084/v1/models",
       ].sort()
     );
-    expect(RUNTIME_PORTS.map((r) => r.port)).toEqual([11434, 1234, 8080, 8000]);
+    expect(RUNTIME_PORTS.map((r) => r.port)).toEqual([11434, 1234, 8080, 8000, 30255, 8084]);
   });
 
   it("tells serving, absent and something-else-on-the-port apart", async () => {
@@ -374,6 +376,28 @@ describe("discoverRuntimes", () => {
     });
     const rt = (await discoverRuntimes(host)).find((r) => r.port === 8080)!;
     expect(rt).toMatchObject({ id: "llamacpp", label: "vLLM", state: "serving" });
+    // Augur advertises owned_by: "FreeToken" and per-model reasoning_effort metadata.
+    const augurHost = fakeHost({
+      platform: "linux",
+      arch: "x64",
+      urls: {
+        "http://127.0.0.1:30255/v1/models": {
+          status: 200,
+          body: JSON.stringify({
+            object: "list",
+            data: [{ id: "qwen4-35b-nvfp4-augur", owned_by: "FreeToken", supported_reasoning_efforts: ["xhigh", "high", "low"], default_reasoning_effort: "high" }],
+          }),
+        },
+      },
+    });
+    const augurRt = (await discoverRuntimes(augurHost)).find((r) => r.id === "augur")!;
+    expect(augurRt).toMatchObject({
+      id: "augur",
+      label: "Augur",
+      state: "serving",
+      models: ["qwen4-35b-nvfp4-augur"],
+      reasoning: { "qwen4-35b-nvfp4-augur": { supported: ["xhigh", "high", "low"], default: "high" } },
+    });
   });
 
   it("an empty listing is a running server with no models, and a non-listing body is not a server", async () => {
@@ -422,7 +446,7 @@ describe("formatProbe", () => {
       "This machine: Linux arm64, 20 CPU cores, 121.6 GiB RAM",
       "  GPU: NVIDIA GB10, unified memory, shares the 121.6 GiB of RAM",
       "  Model servers: Ollama :11434 (2 models)",
-      "  Not running: LM Studio :1234, llama.cpp :8080, vLLM :8000",
+      "  Not running: LM Studio :1234, llama.cpp :8080, vLLM :8000, Augur :30255, Basalt :8084",
       "  Note: nvidia-smi reports no memory of its own for NVIDIA GB10: treated as unified memory shared with system RAM",
       "  (read-only probe, 120 ms; nothing was written)",
     ]);

@@ -269,7 +269,28 @@ const LOCAL_NAMES: Record<RuntimeId, string[]> = {
   llamacpp: ["llamacpp", "local-llamacpp"],
   lmstudio: ["lmstudio", "local-lmstudio"],
   vllm: ["vllm", "local-vllm"],
+  augur: ["augur", "local-augur"],
+  basalt: ["basalt", "local-basalt"],
 };
+
+/**
+ * When a local runtime advertises a high default reasoning effort on /v1/models
+ * (e.g. Augur defaults to "high" and can burn the output cap in thinking),
+ * pick the lowest supported effort ("none" if supported, else "low").
+ */
+export function recommendedLocalReasoningEffort(
+  probe: MachineProbe,
+  runtime: RuntimeId,
+  model: string
+): string | undefined {
+  const rt = probe.runtimes.find((r) => r.id === runtime && r.state === "serving");
+  const meta = rt?.reasoning?.[model];
+  if (!meta) return undefined;
+  if (meta.default !== "high" && meta.default !== "xhigh") return undefined;
+  if (meta.supported.includes("none")) return "none";
+  if (meta.supported.includes("low")) return "low";
+  return undefined;
+}
 
 /**
  * The `smol` model: the chosen one, unless a small catalog model is already
@@ -821,7 +842,14 @@ export async function runSetup(opts: SetupOptions, deps: SetupDeps): Promise<Set
   const plan = () => {
     const texts = fresh && existsSync(gnomonDir) ? readSurface(gnomonDir) : base;
     const localUrl = chosen ? chatUrlFor(chosen.runtime) : undefined;
-    const localEp = chosen && localUrl ? endpointFor(texts["config.toml"], localUrl.url, LOCAL_NAMES[chosen.runtime], { url: localUrl.url, kind: localUrl.kind }) : undefined;
+    const localEffort = chosen ? recommendedLocalReasoningEffort(probe, chosen.runtime, chosen.tag) : undefined;
+    const localEp = chosen && localUrl
+      ? endpointFor(texts["config.toml"], localUrl.url, LOCAL_NAMES[chosen.runtime], {
+          url: localUrl.url,
+          kind: localUrl.kind,
+          ...(localEffort ? { reasoning_effort: localEffort } : {}),
+        })
+      : undefined;
     // A cloud endpoint already declared with the same URL is reused by name,
     // whatever the preset would have called it.
     const cloudEp = cloud

@@ -1052,6 +1052,8 @@ interface InferenceResult {
   origin?: string;
   /** The backend refused the request because this model cannot use tools */
   toolsUnsupported?: boolean;
+  /** Optional local-engine telemetry headers/timings (Augur, llama.cpp, Basalt) */
+  engineTelemetry?: Record<string, string | number>;
   /**
    * The endpoint rejected the model's OWN output: it generated a tool call the
    * server's parser could not read. The server's message, verbatim. Returned
@@ -2781,6 +2783,7 @@ async function callEndpointOnce(
       typeof reasoning === "string" && reasoning && !isEmptyReasoning(reasoning) && content !== reasoning
         ? { reasoning }
         : {};
+    const engineTelemetry = extractEngineTelemetry(res.headers, json as Record<string, unknown>);
     return {
       content,
       code: 0,
@@ -2788,6 +2791,7 @@ async function callEndpointOnce(
       rawToolCalls: raw,
       usage: readUsage(json),
       finishReason,
+      ...(engineTelemetry ? { engineTelemetry } : {}),
       ...(reasoningOnly ? { reasoningOnly: true } : {}),
       ...(contentParts ? { contentParts: true } : {}),
       ...kept,
@@ -12761,10 +12765,48 @@ export function pointRoleAt(
  * the file: no guessing where the endpoints section stops, and no comment
  * displaced.
  */
+/**
+ * Extract optional local-engine telemetry (Augur/FreeToken KV-cache headers,
+ * llama.cpp/Basalt timings) when an inference server includes them. Returns
+ * undefined when none are present so wire records stay unchanged.
+ */
+export function extractEngineTelemetry(
+  headers?: { forEach?: (cb: (value: string, key: string) => void) => void } | Record<string, string>,
+  json?: Record<string, unknown>
+): Record<string, string | number> | undefined {
+  const out: Record<string, string | number> = {};
+  const takeHeader = (key: string, value: string): void => {
+    const k = key.toLowerCase();
+    if (k.startsWith("x-augur-") || k.startsWith("x-kv-cache-") || k === "x-cache-hit-rate") {
+      const n = Number(value);
+      out[k] = Number.isFinite(n) && value.trim() !== "" ? n : value.slice(0, 120);
+    }
+  };
+  if (headers) {
+    if (typeof (headers as { forEach?: unknown }).forEach === "function") {
+      (headers as { forEach: (cb: (value: string, key: string) => void) => void }).forEach((v, k) => takeHeader(k, v));
+    } else {
+      for (const [k, v] of Object.entries(headers as Record<string, string>)) {
+        if (typeof v === "string") takeHeader(k, v);
+      }
+    }
+  }
+  const timings = json && typeof json.timings === "object" && json.timings !== null
+    ? (json.timings as Record<string, unknown>)
+    : undefined;
+  if (timings) {
+    for (const k of ["cache_n", "prompt_n", "predicted_n", "prompt_per_second", "predicted_per_second"] as const) {
+      const v = timings[k];
+      if (typeof v === "number" && Number.isFinite(v)) out[`timings.${k}`] = Math.round(v * 100) / 100;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function setEndpointBlock(
   text: string,
   name: string,
-  fields: { url: string; kind: string; api_key_env?: string; provider?: string }
+  fields: { url: string; kind: string; api_key_env?: string; provider?: string; steer_role?: string; reasoning_effort?: string }
 ): string {
   const lines = text.split("\n");
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -12773,6 +12815,8 @@ export function setEndpointBlock(
   const body = [`url = "${fields.url}"`, `kind = "${fields.kind}"`];
   if (fields.api_key_env) body.push(`api_key_env = "${fields.api_key_env}"`);
   if (fields.provider) body.push(`provider = "${fields.provider}"`);
+  if (fields.steer_role) body.push(`steer_role = "${fields.steer_role}"`);
+  if (fields.reasoning_effort) body.push(`reasoning_effort = "${fields.reasoning_effort}"`);
 
   if (start === -1) {
     const out = [...lines];

@@ -33,6 +33,8 @@ export interface EndpointBlock {
   kind: string;
   api_key_env?: string;
   provider?: string;
+  steer_role?: string;
+  reasoning_effort?: string;
 }
 
 export interface LocalPlan {
@@ -273,6 +275,34 @@ const PROFILE_HEADERS: Record<string, { description: string; header: string[] }>
 };
 
 /**
+ * Ensure `key = value` (unquoted boolean) exists under `[section]` when not
+ * already declared there. Adds `[section]` at the end if missing.
+ */
+function ensureSectionBool(text: string, section: string, key: string, value: boolean): string {
+  const lines = text.split("\n");
+  const escaped = section.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const start = lines.findIndex((l) => new RegExp(`^\\s*\\[${escaped}\\]\\s*$`).test(l));
+  if (start === -1) {
+    const out = [...lines];
+    while (out.length > 0 && (out[out.length - 1] ?? "").trim() === "") out.pop();
+    return [...out, "", `[${section}]`, `${key} = ${value}`, ""].join("\n");
+  }
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^\s*\[/.test(lines[i]!)) {
+      end = i;
+      break;
+    }
+  }
+  const re = new RegExp(`^\\s*${key}\\s*=`);
+  for (let i = start + 1; i < end; i++) {
+    if (re.test(lines[i]!)) return text;
+  }
+  lines.splice(start + 1, 0, `${key} = ${value}`);
+  return lines.join("\n");
+}
+
+/**
  * The changes setup proposes, as before/after texts. Only files whose text
  * changes are returned; an empty list means the surface already says this.
  */
@@ -285,9 +315,22 @@ export function planSurface(texts: SurfaceTexts, input: PlanInput): FileChange[]
 
   // ── config.toml: endpoints, then the profile ──────────────────────────────
   let config = texts["config.toml"] ?? "";
-  if (input.local?.block) config = setEndpointBlock(config, input.local.endpoint, input.local.block);
+  if (input.local?.block) {
+    // Local OpenAI-compatible servers (llama.cpp, Basalt, Augur, vLLM, LM Studio)
+    // commonly use chat templates that silently drop mid-conversation system
+    // messages (E-CONTEXT / v068-qwen4). Default steer_role = "user" on the
+    // endpoint and [context] digest = true when not already configured.
+    const localBlock =
+      input.local.block.kind === "openai" && !input.local.block.steer_role
+        ? { ...input.local.block, steer_role: "user" }
+        : input.local.block;
+    config = setEndpointBlock(config, input.local.endpoint, localBlock);
+  }
   if (input.cloud?.block) config = setEndpointBlock(config, input.cloud.endpoint, input.cloud.block);
   config = setDefaultsKey(config, "role_profile", profile);
+  if (input.local?.block?.kind === "openai") {
+    config = ensureSectionBool(config, "context", "digest", true);
+  }
   out.set("config.toml", config);
 
   // ── where each role goes ─────────────────────────────────────────────────
