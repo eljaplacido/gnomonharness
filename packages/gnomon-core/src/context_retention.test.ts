@@ -15,11 +15,22 @@ import {
   trimWorking,
   runTask,
   resultFacts,
+  buildLegLedger,
   DIGEST_LINE_CHARS,
   DIGEST_TOTAL_CHARS,
+  LEG_LEDGER_MAX_CHARS,
   type ChatMessage,
 } from "./prompt_loop.js";
-import { loadConfig, auditSurface, resolveDigest, resolveMasking, MASK_DEFAULTS } from "./config.js";
+import {
+  loadConfig,
+  auditSurface,
+  resolveDigest,
+  resolveLegLedger,
+  resolveMaxToolOutputBytes,
+  DEFAULT_MAX_TOOL_OUTPUT_BYTES,
+  resolveMasking,
+  MASK_DEFAULTS,
+} from "./config.js";
 import { maskObservations, observationMeta, type ObservationMeta } from "./context_hygiene.js";
 import { messagesTokens } from "./message_tokens.js";
 
@@ -327,5 +338,157 @@ describe("cache-aware masking", () => {
     expect(resolveMasking(cfgWith("\n[context.mask_observations]\nkeep_last = 4\n"))!.cache_aware).toBeUndefined();
     expect(resolveMasking(cfgWith("\n[context.mask_observations]\ncache_aware = true\n"))!.cache_aware).toBe(true);
     expect(auditSurface(cfgWith('\n[context.mask_observations]\ncache_aware = "yes"\n')).some((p) => p.fatal && p.where.includes("cache_aware"))).toBe(true);
+  });
+});
+
+describe("long-horizon context budgeting and cross-leg ledger (H5 + H3)", () => {
+  it("[context] max_tool_output_bytes defaults to 32000, validates >= 1024, and spills oversized bash output earlier", async () => {
+    expect(resolveMaxToolOutputBytes(cfgWith(""))).toBe(DEFAULT_MAX_TOOL_OUTPUT_BYTES);
+    expect(resolveMaxToolOutputBytes(cfgWith("\n[context]\nmax_tool_output_bytes = 8192\n"))).toBe(8192);
+    expect(auditSurface(cfgWith("\n[context]\nmax_tool_output_bytes = 512\n")).some((p) => p.fatal && p.where.includes("max_tool_output_bytes"))).toBe(true);
+    expect(auditSurface(cfgWith("\n[context]\nmax_tool_output_bytes = 1234.5\n")).some((p) => p.fatal && p.where.includes("max_tool_output_bytes"))).toBe(true);
+
+    const raws: string[] = [];
+    const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      let raw = "";
+      req.on("data", (c) => (raw += c));
+      req.on("end", () => {
+        raws.push(raw);
+        const msg =
+          raws.length === 1
+            ? {
+                role: "assistant",
+                content: "",
+                tool_calls: [
+                  {
+                    id: "c1",
+                    type: "function",
+                    function: {
+                      name: "bash",
+                      arguments: JSON.stringify({
+                        command: 'for i in $(seq 1 120); do echo "row-$i-payload-0123456789-abcdefghij"; done',
+                      }),
+                    },
+                  },
+                ],
+              }
+            : { role: "assistant", content: "done" };
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ choices: [{ message: msg, finish_reason: "tool_calls" in msg ? "tool_calls" : "stop" }] }));
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/chat/completions`;
+
+    const root = mkdtempSync(join(tmpdir(), "gnomon-h5-"));
+    roots.push(root);
+    mkdirSync(join(root, ".gnomon"), { recursive: true });
+    writeFileSync(
+      join(root, ".gnomon", "config.toml"),
+      `[defaults]\nmax_context_tokens = 32768\n[context]\nmax_tool_output_bytes = 1024\n[endpoints.target]\nurl = "${url}"\nkind = "openai"\nstream = false\n`
+    );
+    writeFileSync(join(root, ".gnomon", "roles.toml"), `[roles.smol]\nmodel = "m1"\nendpoint = "target"\ntools = ["bash"]\nmax_steps = 5\n`);
+    writeFileSync(join(root, ".gnomon", "policy.toml"), `[approval]\ngate = "never"\n`);
+    writeFileSync(join(root, ".gnomon", "system.md"), "Work cleanly.\n");
+    writeFileSync(join(root, ".gnomon", "tools.toml"), `[[tools]]\nname = "bash"\ndescription = "Run bash."\nenabled = true\n`);
+
+    const rec = await runTask(loadConfig(root), "inspect output", { role: "smol", yes: true, stderr: { write() {} } });
+    expect(rec.stop_reason).toBe("answered");
+    const body2 = JSON.parse(raws[1]!);
+    const toolMsg = body2.messages.find((m: { role: string }) => m.role === "tool");
+    expect(toolMsg.content).toContain("bytes dropped from the middle");
+    expect(toolMsg.content).toContain(".gnomon-out/");
+    expect(toolMsg.content).not.toContain("row-60-payload");
+  });
+
+  it("[context] leg_ledger: off by default, validated by auditSurface, and warns on local undeclared steer_role", () => {
+    expect(resolveLegLedger(cfgWith(""))).toBe(false);
+    expect(resolveLegLedger(cfgWith("\n[context]\nleg_ledger = true\n"))).toBe(true);
+    expect(auditSurface(cfgWith('\n[context]\nleg_ledger = "yes"\n')).some((p) => p.fatal && p.where.includes("leg_ledger"))).toBe(true);
+
+    const cfg = cfgWith('\n[endpoints.local_llm]\nurl = "http://127.0.0.1:18080/v1/chat/completions"\nkind = "openai"\n\n[context]\nleg_ledger = true\n');
+    cfg.roles = { smol: { model: "qwen3.6-35b", endpoint: "local_llm", tools: ["read"] } } as unknown as typeof cfg.roles;
+    const warn = auditSurface(cfg).find((p) => p.where.includes("[context] leg_ledger"));
+    expect(warn).toBeDefined();
+    expect(warn!.fatal).toBe(false);
+    expect(warn!.fix).toContain('steer_role = "user"');
+  });
+
+  it("buildLegLedger formats changed files, checks, checklist, and checkpoint within LEG_LEDGER_MAX_CHARS", () => {
+    const note = buildLegLedger({
+      leg: 2,
+      stepsUsed: 12,
+      stepsLeft: 28,
+      changed: ["src/a.ts", "src/b.ts"],
+      checks: [{ command: "pytest -q", exit: 0 }],
+      todos: [
+        { content: "edit solver", status: "completed" },
+        { content: "verify edge cases", status: "pending" },
+      ],
+      checkpoint: "Saved at phase 1",
+    });
+    expect(note).toContain("[gnomon leg ledger] Leg 2 (12 tool call(s) so far, ~28 left)");
+    expect(note).toContain("- src/a.ts");
+    expect(note).toContain("- `pytest -q` → exit 0");
+    expect(note).toContain("- [x] edit solver");
+    expect(note).toContain("- [ ] verify edge cases");
+    expect(note).toContain("## Checkpoint\nSaved at phase 1");
+    expect(note.length).toBeLessThanOrEqual(LEG_LEDGER_MAX_CHARS);
+
+    const huge = "x".repeat(5000);
+    const bounded = buildLegLedger({
+      leg: 9,
+      stepsUsed: 99,
+      stepsLeft: 1,
+      changed: Array.from({ length: 100 }, (_, i) => `dir/${i}-${huge}`),
+      checks: [{ command: huge, exit: 1 }],
+      todos: Array.from({ length: 20 }, (_, i) => ({ content: `${i}-${huge}`, status: "pending" })),
+      checkpoint: huge,
+    });
+    expect(bounded.length).toBeLessThanOrEqual(LEG_LEDGER_MAX_CHARS);
+  });
+
+  it("injects and replaces [gnomon leg ledger] across leg boundaries, and stays silent when unset", async () => {
+    const runLegs = async (extra: string) => {
+      const raws: string[] = [];
+      const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+        let raw = "";
+        req.on("data", (c) => (raw += c));
+        req.on("end", () => {
+          raws.push(raw);
+          const n = raws.length;
+          const msg =
+            n <= 5
+              ? {
+                  role: "assistant",
+                  content: "",
+                  tool_calls: [{ id: `c${n}`, type: "function", function: { name: "read", arguments: JSON.stringify({ path: `f${n}.txt` }) } }],
+                }
+              : { role: "assistant", content: "all done" };
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ choices: [{ message: msg, finish_reason: "tool_calls" in msg ? "tool_calls" : "stop" }] }));
+        });
+      });
+      servers.push(server);
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/chat/completions`;
+      const root = turnSurface(url, extra);
+      writeFileSync(join(root, ".gnomon", "roles.toml"), `[roles.smol]\nmodel = "m1"\nendpoint = "target"\ntools = ["read"]\nmax_steps = 2\nmax_steps_total = 10\n`);
+      const rec = await runTask(loadConfig(root), "read shards", { role: "smol", yes: true, stderr: { write() {} } });
+      return { rec, raws };
+    };
+
+    const on = await runLegs("\n[context]\nleg_ledger = true\n");
+    expect(on.rec.stop_reason).toBe("answered");
+    expect(on.rec.counters.leg_ledger_updates).toBe(2);
+    expect(on.raws[3]!).toContain("[gnomon leg ledger] Leg 2");
+    expect(on.raws[5]!).toContain("[gnomon leg ledger] Leg 3");
+    expect(on.raws[5]!).not.toContain("[gnomon leg ledger] Leg 2");
+    expect(on.raws[5]!.match(/\[gnomon leg ledger\]/g)).toHaveLength(1);
+
+    const off = await runLegs("");
+    expect(off.rec.counters.leg_ledger_updates).toBeUndefined();
+    expect(off.raws.join("\n")).not.toContain("[gnomon leg ledger]");
   });
 });
