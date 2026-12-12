@@ -36,6 +36,7 @@ import {
   defaultContextWindow,
   resolveVerify,
   resolveVerifyRequireChange,
+  resolveVerifyRequireExecAfterWrite,
   detectVerifyCommand,
   resolveResilience,
   resolveExtraRoots,
@@ -3683,6 +3684,16 @@ export function adaptTarget(state: PromptState, target: RouteTarget): RouteTarge
 }
 
 /**
+ * Step down `reasoning_effort` after an empty/thinking-only length truncation
+ * so retries emit an action or answer instead of burning max_tokens again.
+ * Returns undefined when already at the floor ("none" | "low").
+ */
+export function stepDownReasoningEffort(current: ReasoningEffort | undefined): ReasoningEffort | undefined {
+  if (current === "none" || current === "low") return undefined;
+  return "low";
+}
+
+/**
  * What a mid-turn message gnomon wrote starts with when it is sent in the
  * user role. Stable, so a reader of a transcript, or a grader, can tell
  * gnomon's words from the person's by the first characters.
@@ -4825,6 +4836,8 @@ const HANDOVER_WHY: Record<EscalateTrigger, string> = {
   apparatus: "the previous model's endpoint stopped answering",
   stuck: "the previous model was stuck (repeated failures, or no file changed for many steps)",
   deadline_share: "the declared share of the time budget is spent and the task is not done",
+  truncated: "the previous model repeatedly hit the output token limit before completing an answer or tool call",
+  leg_wall: "the previous model spent multiple compaction legs without finishing",
 };
 
 export interface TakeoverInput {
@@ -5760,6 +5773,11 @@ export interface TurnCounters {
    * does not declare it.
    */
   after_refusal_asks?: number;
+  /**
+   * Calls where thinking-only length truncation stepped `reasoning_effort` down
+   * before retrying. Absent when zero.
+   */
+  reasoning_effort_stepdowns?: number;
   /** Per tool: calls made, refusals, apparatus failures. Separates "bash
    * failed 9 of 31 calls" from "bash succeeded 31/31 and the answer was still
    * wrong". */
@@ -6979,6 +6997,10 @@ async function agenticTurn(
   let noChangeHandedBack = false;
   let noChangeStopped = false;
   const requireChangeOn = resolveVerifyRequireChange(config);
+  const requireExecAfterWriteOn = resolveVerifyRequireExecAfterWrite(config);
+  let writeSinceLastExec = false;
+  let unverifiedWriteHandedBack = false;
+  let stepDownEffort: ReasoningEffort | undefined;
   let turnUsage: TokenUsage | undefined;
   let code = 0;
   let steps = 0;
@@ -7588,7 +7610,13 @@ async function agenticTurn(
    */
   const announceRetry = deps.warn ?? deps.say;
   const call = async (declared: typeof route.target) => {
-    let target = adaptTarget(state, declared);
+    const effectiveTarget = (): RouteTarget => {
+      const adapted = adaptTarget(state, declared);
+      return stepDownEffort && (adapted.kind ?? "ollama") !== "ollama"
+        ? { ...adapted, reasoningEffort: stepDownEffort }
+        : adapted;
+    };
+    let target = effectiveTarget();
     if (thinkCap !== undefined && consecutiveThinkCuts < loop.max_consecutive_malformed) {
       target = { ...target, thinkCapTokens: thinkCap };
     }
@@ -7643,7 +7671,7 @@ async function agenticTurn(
       let said: string;
       if (refusal.how === "rename") {
         memo.set(key, { ...memo.get(key), field: "max_completion_tokens" });
-        resend = adaptTarget(state, declared);
+        resend = effectiveTarget();
         said = `takes its output limit as max_completion_tokens — resending under that name`;
       } else if (refusal.how === "clamp") {
         if (refusal.remember) memo.set(key, { ...memo.get(key), max: refusal.max });
@@ -7724,7 +7752,7 @@ async function agenticTurn(
         )
       );
       deps.progress.start(`${target.model}`);
-      target = adaptTarget(state, declared);
+      target = effectiveTarget();
       r = await callEndpointWithRetry(
         target,
         working,
@@ -8083,6 +8111,9 @@ async function agenticTurn(
     callsAtLastNudge = 0;
     consecutiveMalformed = 0;
     consecutiveEmpty = 0;
+    consecutiveCut = 0;
+    truncationRetried = false;
+    stepDownEffort = undefined;
     verifyRounds = 0;
     deps.progress.start(`${escalateDecl.model} — escalated (${trigger})`);
     return true;
@@ -8599,6 +8630,11 @@ async function agenticTurn(
         });
         continue;
       }
+      if (escalateNow("truncated", { lastNote: result.content || lastRationale })) {
+        consecutiveCut = 0;
+        truncationRetried = false;
+        continue;
+      }
       cutOut = true;
     }
 
@@ -8617,12 +8653,22 @@ async function agenticTurn(
       // missing one -- and echoing that back as the model's answer, with
       // "continue from where it stopped", is what P2G's runs were sent.
       const spentOnThinking = !result.content.trim() || result.reasoningOnly === true;
+      let steppedTo: ReasoningEffort | undefined;
+      if (spentOnThinking && (usedTarget.kind ?? "ollama") !== "ollama") {
+        const nextEffort = stepDownReasoningEffort(stepDownEffort ?? usedTarget.reasoningEffort);
+        if (nextEffort) {
+          stepDownEffort = nextEffort;
+          steppedTo = nextEffort;
+          counters.reasoning_effort_stepdowns = (counters.reasoning_effort_stepdowns ?? 0) + 1;
+        }
+      }
       warn(
         paint(
           deps.ui,
           "yellow",
           spentOnThinking
-            ? `  [loop] the reply hit the output limit${where} before any answer — asking for a shorter one`
+            ? `  [loop] the reply hit the output limit${where} before any answer — asking for a shorter one` +
+              (steppedTo ? ` (stepping reasoning_effort down to "${steppedTo}")` : "")
             : `  [loop] the reply was cut off at the output limit${where} — asking for the rest`
         )
       );
@@ -8643,6 +8689,17 @@ async function agenticTurn(
             `it stopped, or if the work is done, say so briefly. If you were writing a ` +
             `long file, write it in parts.`,
       });
+      continue;
+    }
+
+    if (
+      result.code === 0 &&
+      result.toolCalls.length === 0 &&
+      result.finishReason === "length" &&
+      truncationRetried &&
+      escalateNow("truncated", { lastNote: result.content || lastRationale })
+    ) {
+      truncationRetried = false;
       continue;
     }
 
@@ -8862,6 +8919,32 @@ async function agenticTurn(
         );
         toolLog.push("verify — no worktree change (stopped as no_change)");
         return null;
+      };
+      const endRequireExecAfterWrite = async (): Promise<EndOfTurnHandBack | null> => {
+        if (
+          !requireExecAfterWriteOn ||
+          !writeSinceLastExec ||
+          unverifiedWriteHandedBack ||
+          !offered.has("bash") ||
+          sub?.readOnly ||
+          result.code !== 0 ||
+          providerRefused ||
+          emptyTerminus ||
+          lastFinishReason === "length"
+        ) {
+          return null;
+        }
+        unverifiedWriteHandedBack = true;
+        deps.progress.stop();
+        say(paint(deps.ui, "yellow", `  ⚙ verify — files edited without running a verification command; handing back once`));
+        toolLog.push("verify — edited without verification command (handed back)");
+        return {
+          stage: "verify",
+          role: "user",
+          content:
+            STEER_PREFIX +
+            "You edited files without running a verification command afterwards. Run a command (tests, linter, or boundary self-check) to verify your changes actually work, then answer again.",
+        };
       };
       const endVerify = async (): Promise<EndOfTurnHandBack | null> => {
         const gateApplies =
@@ -9637,7 +9720,7 @@ async function agenticTurn(
         };
       };
       let endHandBack: EndOfTurnHandBack | null = null;
-      for (const stage of [endRequireChange, endVerify, endTodoGate, endCompletionGate, endFinishGate, endCheckpoint]) {
+      for (const stage of [endRequireChange, endRequireExecAfterWrite, endVerify, endTodoGate, endCompletionGate, endFinishGate, endCheckpoint]) {
         endHandBack = await stage();
         if (endHandBack || noChangeStopped) break;
       }
@@ -9950,6 +10033,15 @@ async function agenticTurn(
       // hours cannot depend on someone noticing and re-prompting.
       leg++;
       stepsThisLeg = 0;
+      if (
+        escalateDecl &&
+        !escalation &&
+        escalateDecl.on.includes("leg_wall") &&
+        leg > escalateDecl.max_legs &&
+        escalateNow("leg_wall", { lastNote: result.content || lastRationale })
+      ) {
+        continue;
+      }
 
       // The window of the endpoint answering, when it declares one: a cloud
       // model was trimmed to 60% of a default sized for a local one. Divided
@@ -10339,6 +10431,7 @@ async function agenticTurn(
       if ((call.name === "write" || call.name === "edit") && outcome.code === 0) {
         counters.writes++;
         touchedFiles = true;
+        writeSinceLastExec = true;
         // A write is progress: the idle streak, and its nudge cadence, restart.
         callsSinceWrite = 0;
         callsAtLastNudge = 0;
@@ -10377,6 +10470,9 @@ async function agenticTurn(
         counters.worktree_unknown = (counters.worktree_unknown ?? 0) + 1;
         callsSinceWrite--;
         shellMayHaveTouched = true;
+      }
+      if (call.name === "bash" && outcome.code === 0) {
+        writeSinceLastExec = false;
       }
 
       // The target is metadata; the content it carries is not. For bash the

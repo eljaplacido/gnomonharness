@@ -199,7 +199,7 @@ export function auditVerifyKeys(config: GnomonConfig): VerifyKeyProblem[] {
       fatal: false,
     });
   }
-  for (const key of ["regressed_hand_back", "exit_on_fail", "record_detail", "require_change"]) {
+  for (const key of ["regressed_hand_back", "exit_on_fail", "record_detail", "require_change", "require_exec_after_last_write"]) {
     if (v[key] !== undefined && typeof v[key] !== "boolean") {
       out.push({
         where: `${where} ${key}`,

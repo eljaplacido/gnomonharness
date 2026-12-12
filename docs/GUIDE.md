@@ -1107,6 +1107,13 @@ The triggers are the ways a local turn usually fails:
 | `deadline_share` | `deadline_share` (0.5) of the `--deadline` budget has passed |
 | `verify_failed` | the declared `[verify]` check still fails after its last round |
 | `apparatus` | the local endpoint is down, after retries and after any `fallback` |
+| `truncated` | the reply or a tool call hit the output token limit after retries |
+| `leg_wall` | the turn crosses more than `max_legs` (3) compaction legs without finishing |
+
+For tasks without a pre-existing `[verify] command`, setting
+`[verify] require_exec_after_last_write = true` hands back once if a write-capable
+role with `bash` answers after editing files without running a verification
+command afterwards.
 
 By default the cloud model gets the conversation so far plus a short takeover
 note (why, the files changed, the time and steps left, the checkpoint). With
