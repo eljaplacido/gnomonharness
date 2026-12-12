@@ -1,0 +1,246 @@
+{
+  "spec": "GBS-REPORTING/0.2",
+  "level": "harness",
+  "result_type": "comparison",
+  "preregistration": "benchmarks/results/v069-hyb-v2/PRE-REGISTRATION.md",
+  "harness": "gnomon/0.6.9+f1de778eb-dirty",
+  "harness_config_hash": "81049dcb7f5392fd919eed720a576018e45ba74d6030ec369a14fcee2fd27f1e,a69e6dc743fb4077777260c09014d9511a18e1f7dc58969db84d59d83f5ed47d,aee9c9bcd173d700faff07ad89f50ff7d9bfe3e806b60c9960af0a3c96799fe8,8d6709d126701385a8df285cfa85aa59efda8f3161ae700fd6b66f28c64699f0,679b53d1b4e37d6a8d6ba12a83ac9cf0189814fc66c1461d5e3c7a670c3f6306,52db7b254a03f364bad6fdd9baf5c5657a5448a1d52653fc40d7b8f9ac2ca0aa,f2701cd3c092824d1eaf2a14451ef858a7c073ce9ca21e3ecee3c946579367d5,a7e2eedbd26f526c4d83b9ab23f8d82ae4c9a49fc56ffa4fff2608dd150b3af1,9bb22b6e2c6177e6f576efaf4da240071fb5e99bc1a91aee50d793bfa95ba221,ce5ce6a985e737ad2d698ab285a7c2ce7704132e4769c7ad4485b992aed7b132,2c59e475284a642ad681f912a715358176f92d9f420b6589637199426159833c,d3ac4a0afc1441f9ca38185b5b7abf6dd11fc989508f74ee471978a3b0572c47,cbf5a009841b0284b784413ebebe164dde0b50983badcbdf5f15ab619045d4d1,1061d754ff2e65d23ffce5a564c6399fb2be228d6ace8b17a0bf90bb98d95eb9,8c8392347f273886b00a41bab7b2603e4198422414dda1d8b15ae19fb9e4bd79,7352df68411841d91d0ea87d107db39a4431c82917c3d56fc9ea1116d7b19551",
+  "models": {
+    "L1": {
+      "model": "qwen3.6-35b",
+      "endpoint": "http://127.0.0.1:18080/v1/chat/completions"
+    },
+    "HYB": {
+      "local": "qwen3.6-35b",
+      "rescue": "deepseek/deepseek-v4.1-flash",
+      "rescue_effort": "provider"
+    }
+  },
+  "hardware": {
+    "host_os": "linux/arm64",
+    "cpus": 20,
+    "ram_gb": 122
+  },
+  "apparatus": {
+    "runner": "benchmarks/v068-ab/run_hyb_v2.mjs",
+    "tasks": 8,
+    "waves": 2,
+    "deadline_s": 150
+  },
+  "n": {
+    "trials_planned": 32,
+    "waves": 2,
+    "arms": 2
+  },
+  "validity": {
+    "pass": 21,
+    "fail": 10,
+    "timeout": 1,
+    "apparatus_failure": 0,
+    "excluded": 0
+  },
+  "mde": {
+    "method": "paired_permutation",
+    "seed": 20261211
+  },
+  "resolution": "n/a (comparison result)",
+  "primary": {
+    "metric": "solve_rate",
+    "by_arm": {
+      "L1": {
+        "cells": 16,
+        "valid": 16,
+        "apparatus_failures": 0,
+        "solves": 5,
+        "solve_rate": 0.3125,
+        "mean_share": 0.8759,
+        "escalated": 0,
+        "escalated_solved": 0,
+        "triggers": {},
+        "median_wall_s": 46,
+        "tokens_in_total": 1435447,
+        "tokens_out_total": 75580
+      },
+      "HYB": {
+        "cells": 16,
+        "valid": 16,
+        "apparatus_failures": 0,
+        "solves": 16,
+        "solve_rate": 1,
+        "mean_share": 1,
+        "escalated": 13,
+        "escalated_solved": 13,
+        "triggers": {
+          "verify_failed": 10,
+          "deadline_share": 3
+        },
+        "median_wall_s": 73.89,
+        "tokens_in_total": 1957187,
+        "tokens_out_total": 161411
+      }
+    },
+    "paired_analysis": {
+      "arms": {
+        "HYB": {
+          "cells": 16,
+          "hidden_share": 1,
+          "invalid_unresolved": 0,
+          "replaced_by_reruns": 0,
+          "solve_rate": 1,
+          "solves": 16,
+          "tasks": 8,
+          "usd_incl_invalid_and_replaced": null,
+          "usd_per_cell": null,
+          "usd_per_solve": null,
+          "usd_valid": null,
+          "valid": 16
+        },
+        "L1": {
+          "cells": 16,
+          "hidden_share": 0.87589375,
+          "invalid_unresolved": 0,
+          "replaced_by_reruns": 0,
+          "solve_rate": 0.3125,
+          "solves": 5,
+          "tasks": 8,
+          "usd_incl_invalid_and_replaced": null,
+          "usd_per_cell": null,
+          "usd_per_solve": null,
+          "usd_valid": null,
+          "valid": 16
+        }
+      },
+      "contrasts": [
+        {
+          "a": "HYB",
+          "aa": false,
+          "b": "L1",
+          "hidden_share": {
+            "a_mean": 1,
+            "b_mean": 0.87589375,
+            "boot95": [
+              0.08437499999999999,
+              0.16875
+            ],
+            "est": 0.12410624999999999,
+            "n_tasks": 8,
+            "signflip95": [
+              0.06249999996267875,
+              0.18750000006232126
+            ],
+            "signflip_exact": true,
+            "signflip_p": 0.0078125,
+            "tasks_neg": 0,
+            "tasks_pos": 8,
+            "tasks_zero": 0,
+            "verdict": "better"
+          },
+          "solved": {
+            "a_mean": 1,
+            "b_mean": 0.3125,
+            "boot95": [
+              0.5625,
+              0.875
+            ],
+            "est": 0.6875,
+            "mcnemar": {
+              "a_only": 11,
+              "b_only": 0,
+              "both": 5,
+              "neither": 0,
+              "p": 0.0009765625,
+              "pairs": 16
+            },
+            "n_tasks": 8,
+            "signflip95": [
+              0.4999999997625,
+              1.0000000003375
+            ],
+            "signflip_exact": true,
+            "signflip_p": 0.0078125,
+            "tasks_neg": 0,
+            "tasks_pos": 8,
+            "tasks_zero": 0,
+            "verdict": "better"
+          },
+          "usd_per_cell": {
+            "est": null,
+            "n_tasks": 0,
+            "verdict": "not shown"
+          },
+          "usd_per_solve": {
+            "n_tasks": 0,
+            "ratio": null,
+            "verdict": "not shown"
+          }
+        }
+      ],
+      "effective_rows": 32,
+      "input": {
+        "file": "cells.csv",
+        "sha256": "872ce57777ee4bd926775e854e1d22d9a6620cac8ad78e32632b0361e7bb65f3"
+      },
+      "options": {
+        "alpha": 0.05,
+        "boot": 10000,
+        "exact_signflip_max_tasks": 16,
+        "flips": 20000,
+        "margin": 0.1,
+        "seed": 20261211
+      },
+      "replaced_rows": 0,
+      "rows": 32,
+      "warnings": []
+    }
+  },
+  "profile": "n/a (comparison result)",
+  "reliability": {
+    "escalation_summary": {
+      "cells": 16,
+      "valid": 16,
+      "apparatus_failures": 0,
+      "solves": 16,
+      "solve_rate": 1,
+      "mean_share": 1,
+      "escalated": 13,
+      "escalated_solved": 13,
+      "triggers": {
+        "verify_failed": 10,
+        "deadline_share": 3
+      },
+      "median_wall_s": 73.89,
+      "tokens_in_total": 1957187,
+      "tokens_out_total": 161411
+    }
+  },
+  "cost": {
+    "cloud_rescue_model": "deepseek/deepseek-v4.1-flash",
+    "provider": "openrouter",
+    "note": "list rate $0.12/M in, $0.48/M out; 3/16 cells solved locally with $0 cloud spend"
+  },
+  "telemetry": {
+    "tokens_in": {
+      "L1": 1435447,
+      "HYB": 1957187
+    },
+    "tokens_out": {
+      "L1": 75580,
+      "HYB": 161411
+    }
+  },
+  "latency": {
+    "median_wall_s": {
+      "L1": 46,
+      "HYB": 73.89
+    }
+  },
+  "incidents": [],
+  "deviations": [],
+  "traces": {
+    "cells_csv": "cells.csv",
+    "cells_jsonl": "cells.jsonl",
+    "summary_json": "summary.json"
+  },
+  "scope": "system",
+  "authorship": "author-run"
+}

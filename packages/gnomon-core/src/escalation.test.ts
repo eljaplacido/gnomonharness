@@ -353,6 +353,25 @@ describe("local first, cloud rescue: the triggers", () => {
     // The escalated model was given its own round of the check.
     expect(turn.verify).toBe("failed");
     expect(calls.cloud).toBeGreaterThanOrEqual(2);
+
+    // When the local model fixes the check on its follow-up round, re-check
+    // before escalating so a fixed local turn is not unnecessarily escalated.
+    const c2 = fresh({}, ESC(["verify_failed"]));
+    const flag = join(c2.gnomonDir, "..", ".verify_pass_flag");
+    c2.policy = { ...(c2.policy ?? {}), verify: { command: `test -f ${JSON.stringify(flag)}`, after: "always", max_rounds: 1 } };
+    const fixed = await run(c2, {
+      local: (n) => {
+        if (n === 1) return READ("README.md");
+        if (n === 2) return { text: "first try" };
+        // On follow-up after verify hand-back, create the flag file so the check passes.
+        writeFileSync(flag, "ok", "utf8");
+        return { text: "fixed now" };
+      },
+      cloud: () => ({ text: "should not be called" }),
+    });
+    expect(fixed.turn.verify).toBe("passed");
+    expect(fixed.turn.escalation).toBeUndefined();
+    expect(fixed.calls.cloud).toBe(0);
   });
 
   it("moves at most once: a stalled escalation stops instead of escalating again", async () => {
