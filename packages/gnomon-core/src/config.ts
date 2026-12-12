@@ -584,6 +584,12 @@ export interface Policy {
      * floor with `stop_reason = "no_change"` (code 4, exit 2) (#273).
      */
     require_change?: boolean;
+    /**
+     * true: a role holding `bash` that wrote/edited files and answers without
+     * running a successful `bash` verification command after its last write is
+     * handed back once to verify its changes before finishing.
+     */
+    require_exec_after_last_write?: boolean;
     /** The completion gate (completion_gate.ts): "off", "checklist", "review" or "review_only". */
     completion_gate?: string;
     completion_rounds?: number;
@@ -626,6 +632,8 @@ export interface FallbackDef {
  *   verify_failed  the declared [verify] check still fails after every round
  *   apparatus      the model endpoint failed after retries (and after any
  *                  [roles.<name>.fallback])
+ *   truncated      the reply or a tool call hit the output token limit past retries
+ *   leg_wall       a compaction leg boundary would advance past max_legs
  */
 export type EscalateTrigger =
   | "stall"
@@ -634,7 +642,9 @@ export type EscalateTrigger =
   | "verify_failed"
   | "apparatus"
   | "stuck"
-  | "deadline_share";
+  | "deadline_share"
+  | "truncated"
+  | "leg_wall";
 export const ESCALATE_TRIGGERS: readonly EscalateTrigger[] = [
   "stall",
   "step_wall",
@@ -643,18 +653,21 @@ export const ESCALATE_TRIGGERS: readonly EscalateTrigger[] = [
   "apparatus",
   "stuck",
   "deadline_share",
+  "truncated",
+  "leg_wall",
 ];
 
 /** `[roles.<name>.escalate] carry`: what the escalated model is given. */
 export type EscalateCarry = "conversation" | "handover";
 export const ESCALATE_CARRY: readonly EscalateCarry[] = ["conversation", "handover"];
 
-/** Defaults for the `stuck` and `deadline_share` triggers' knobs. */
+/** Defaults for the `stuck`, `deadline_share` and `leg_wall` triggers' knobs. */
 export const ESCALATE_DEFAULTS = {
   stuck_failures: 4,
   stuck_steps: 12,
   deadline_share: 0.5,
   max_handoffs: 1,
+  max_legs: 3,
   carry: "conversation" as EscalateCarry,
 } as const;
 
@@ -695,6 +708,8 @@ export interface EscalateDef extends FallbackDef {
    * later turn of the same session move again.
    */
   max_handoffs?: number;
+  /** `leg_wall`: fires once the turn advances past this many compaction legs. Default 3. */
+  max_legs?: number;
 }
 
 export interface RoleDef {
@@ -3263,6 +3278,7 @@ export const BLOCK_KEYS: ReadonlyArray<readonly [file: "config.toml" | "policy.t
       "exit_on_fail",
       "record_detail",
       "require_change",
+      "require_exec_after_last_write",
       "completion_gate",
       "completion_rounds",
       "completion_min_remaining",
@@ -4693,7 +4709,7 @@ for (const [roleName, rawRole] of Object.entries(config.roles ?? {})) {
           fatal: true,
         });
       }
-      for (const k of ["stuck_failures", "stuck_steps", "max_handoffs"] as const) {
+      for (const k of ["stuck_failures", "stuck_steps", "max_handoffs", "max_legs"] as const) {
         const v = e[k];
         if (v !== undefined && !(typeof v === "number" && Number.isInteger(v) && v >= 1)) {
           problems.push({ where, problem: `${k} must be a whole number of at least 1.`, fix: `${k} = ${ESCALATE_DEFAULTS[k]}`, fatal: true });
@@ -5755,6 +5771,7 @@ export function routeRole(
           ? esc.deadline_share
           : ESCALATE_DEFAULTS.deadline_share,
       max_handoffs: posInt(esc.max_handoffs) ?? ESCALATE_DEFAULTS.max_handoffs,
+      max_legs: posInt(esc.max_legs) ?? ESCALATE_DEFAULTS.max_legs,
     };
   }
 
@@ -5770,6 +5787,7 @@ export interface EscalateRoute extends RouteTarget {
   stuck_steps: number;
   deadline_share: number;
   max_handoffs: number;
+  max_legs: number;
 }
 
 function posInt(v: unknown): number | undefined {
@@ -6835,12 +6853,20 @@ export interface ResolvedVerify {
   record_detail?: true;
   /** `[verify] require_change = true` (#273). */
   require_change?: true;
+  /** `[verify] require_exec_after_last_write = true`. */
+  require_exec_after_last_write?: true;
 }
 
 /** Whether `[verify] require_change = true` is declared (works with or without a verify command, #273). */
 export function resolveVerifyRequireChange(config: GnomonConfig): boolean {
   const v = (config.policy as { verify?: Record<string, unknown> } | undefined)?.verify;
   return v?.require_change === true;
+}
+
+/** Whether `[verify] require_exec_after_last_write = true` is declared. */
+export function resolveVerifyRequireExecAfterWrite(config: GnomonConfig): boolean {
+  const v = (config.policy as { verify?: Record<string, unknown> } | undefined)?.verify;
+  return v?.require_exec_after_last_write === true;
 }
 
 /** A positive, finite number of seconds, or undefined. */
@@ -6889,6 +6915,7 @@ export function resolveVerify(config: GnomonConfig): ResolvedVerify | null {
     ...(v?.exit_on_fail === true ? { exit_on_fail: true as const } : {}),
     ...(v?.record_detail === true || v?.exit_on_fail === true ? { record_detail: true as const } : {}),
     ...(v?.require_change === true ? { require_change: true as const } : {}),
+    ...(v?.require_exec_after_last_write === true ? { require_exec_after_last_write: true as const } : {}),
     ...(Array.isArray(v?.protects) && v.protects.some((g) => typeof g === "string" && g.trim())
       ? { protects: (v.protects as unknown[]).filter((g): g is string => typeof g === "string" && g.trim() !== "").map((g) => g.trim()) }
       : {}),
