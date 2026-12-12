@@ -26,6 +26,15 @@
 
 ## [Unreleased]
 
+## [0.6.10] — 2026-12-12
+
+Hybrid escalation fixes, session-resume UX, Augur/Basalt local-engine ergonomics, and live `v0.6.9` evidence.
+
+- **Escalation verify & handoff (`#336`):** re-runs `[verify]` once before firing `verify_failed` when `verifyRounds >= verify.max_rounds` (accepting local follow-up fixes without a cloud call and passing fresh failure output on real failures); includes `mayReplay(route.escalate)` in `replaysReasoning`; guards against adjacent `user` turns under `carry = "conversation"`.
+- **Session resume history (`#337`):** adds `formatResumedHistory()` so `--continue`, `--session <id>`, and interactive `/session <id>` visibly render recent terminal exchanges on resume.
+- **Local-engine ergonomics & telemetry (`#342`):** `gnomon setup` and `gnomon doctor` auto-discover `Augur` (`:30255`, `owned_by: "FreeToken"`) and `Basalt` (`:8084`), parse `/v1/models` `supported_reasoning_efforts` / `default_reasoning_effort`, default local OpenAI-compatible endpoints to `steer_role = "user"` + `[context] digest = true`, cap high-default reasoning servers (`"none"` / `"low"`), extract optional engine cache/timing headers (`extractEngineTelemetry()`), and document the dual-node local split in `docs/GUIDE.md`.
+- **Live `v0.6.9` benchmarks (`#338`, `#339`, `#340`, `#341`, `#343`):** adds `E-HYB-V2` (`31.3% → 100.0%`, `13/13` rescued, `p = 0.00098`), `E-GRAPH` v1 & v2 (`max_parallel = 3` cut wall overhead from `2.63×` to `1.16×`), `E-IMPROVE` (`24/24` valid pairs, `−23.9%` out tokens / `−33.3%` steps / `−25%` refusals), and `E-TB-V069` (10-task Terminal-Bench 4.0 pilot) to `docs/EVIDENCE.md`.
+
 ## [0.6.9] — 2026-12-10
 
 Reliability, reasoning-effort controls, and live `v0.6.8` + `Qwen4` evidence.
@@ -6375,7 +6384,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.9...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.10...HEAD
+[0.6.10]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.9...v0.6.10
 [0.6.9]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.8...v0.6.9
 [0.6.8]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.6...v0.6.7
