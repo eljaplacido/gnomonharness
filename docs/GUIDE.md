@@ -2972,6 +2972,28 @@ digest = true
 - **Recorded:** `counters.digest` (`trims`, `steps`, `chars`) on every turn
   of a surface that declares it.
 
+**Cross-leg progress ledger (`[context] leg_ledger = true`).** On long
+multi-leg turns (`max_steps` crossed without stopping), `leg_ledger = true`
+injects one deterministic `[gnomon leg ledger]` snapshot at each leg boundary
+(changed paths, recent command exit codes, active checklist, checkpoint status;
+capped at 2,400 characters) and replaces any earlier snapshot on the next leg
+so stale progress never accumulates. Like `digest = true`, `auditSurface` warns
+when `leg_ledger = true` meets a local endpoint with undeclared `steer_role`;
+recorded on the turn as `counters.leg_ledger_updates`.
+
+**Tool output cap (`[context] max_tool_output_bytes`).** Tightens the per-tool
+foreground byte cap (default `32000`, minimum `1024`) above which output spills
+to `.gnomon-out/` and returns a bounded excerpt with a `grep` pointer instead
+of flooding the context window.
+
+```toml
+# config.toml
+[context]
+digest = true
+leg_ledger = true
+max_tool_output_bytes = 12000
+```
+
 **Environment bootstrap.** At the start of a session, gnomon runs one
 read-only compound command that you declare. It runs through the ordinary
 bash tool, under the role's `bash_deny` and `bash_allow`, the sandbox and the

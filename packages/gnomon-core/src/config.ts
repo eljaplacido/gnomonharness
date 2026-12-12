@@ -389,6 +389,17 @@ export interface ContextConfig {
    * call. See trimWorking and docs/GUIDE.md.
    */
   digest?: boolean;
+  /**
+   * Cross-leg deterministic progress ledger, opt-in: `true` injects/updates one
+   * compact `[gnomon leg ledger]` snapshot at each compaction leg boundary
+   * (changed paths, recent check exits, active checklist, checkpoint status).
+   */
+  leg_ledger?: boolean;
+  /**
+   * Per-tool foreground output byte cap before spilling to `.gnomon-out/` and
+   * returning a bounded excerpt with a `grep` pointer (default 32000, min 1024).
+   */
+  max_tool_output_bytes?: number;
 }
 
 /** config.toml [context.mask_observations] */
@@ -1986,6 +1997,24 @@ export function resolveDigest(config: GnomonConfig): boolean {
   return (config.config.context as { digest?: unknown } | undefined)?.digest === true;
 }
 
+/** Default per-tool output cap in bytes before spilling to disk. */
+export const DEFAULT_MAX_TOOL_OUTPUT_BYTES = 32_000;
+/** Minimum allowed `[context] max_tool_output_bytes`. */
+export const MIN_MAX_TOOL_OUTPUT_BYTES = 1024;
+
+/** `[context] leg_ledger`: on only when it is exactly `true`. */
+export function resolveLegLedger(config: GnomonConfig): boolean {
+  return (config.config.context as { leg_ledger?: unknown } | undefined)?.leg_ledger === true;
+}
+
+/** `[context] max_tool_output_bytes`: declared integer >= 1024, else 32000. */
+export function resolveMaxToolOutputBytes(config: GnomonConfig): number {
+  const v = (config.config.context as { max_tool_output_bytes?: unknown } | undefined)?.max_tool_output_bytes;
+  return typeof v === "number" && Number.isInteger(v) && v >= MIN_MAX_TOOL_OUTPUT_BYTES
+    ? v
+    : DEFAULT_MAX_TOOL_OUTPUT_BYTES;
+}
+
 /** Observation masking, fully resolved. */
 export interface ResolvedMasking {
   /** The newest tool results always kept verbatim. */
@@ -3063,6 +3092,8 @@ const KEY_OWNER: Record<string, string> = {
   token_estimate: "context",
   env_snapshot: "context",
   digest: "context",
+  leg_ledger: "context",
+  max_tool_output_bytes: "context",
   todo_gate: "turn",
   allow_package_index: "sandbox",
 };
@@ -4081,6 +4112,29 @@ problems.push(...auditSandboxProfile(config));
       fatal: true,
     });
   }
+  if (ctx.leg_ledger !== undefined && typeof ctx.leg_ledger !== "boolean") {
+    problems.push({
+      where: `${where} leg_ledger`,
+      problem: `leg_ledger must be true or false; got ${JSON.stringify(ctx.leg_ledger)}, so no leg ledger is written.`,
+      fix: `leg_ledger = true`,
+      fatal: true,
+    });
+  }
+  if (
+    ctx.max_tool_output_bytes !== undefined &&
+    !(
+      typeof ctx.max_tool_output_bytes === "number" &&
+      Number.isInteger(ctx.max_tool_output_bytes) &&
+      ctx.max_tool_output_bytes >= MIN_MAX_TOOL_OUTPUT_BYTES
+    )
+  ) {
+    problems.push({
+      where: `${where} max_tool_output_bytes`,
+      problem: `max_tool_output_bytes must be a whole number >= ${MIN_MAX_TOOL_OUTPUT_BYTES}; got ${JSON.stringify(ctx.max_tool_output_bytes)}.`,
+      fix: `max_tool_output_bytes = 12000`,
+      fatal: true,
+    });
+  }
 
   const blocks = config.policy?.bootstrap as unknown;
   const selected = ctx.bootstrap;
@@ -4699,7 +4753,9 @@ for (const [roleName, rawRole] of Object.entries(config.roles ?? {})) {
   // steerRoleAdapted): E-CONTEXT (2026-11-29) measured 0/24 vs 0/24 solves
   // under default steer_role = "system" and 16/16 vs 0/16 under
   // steer_role = "user". An explicit `steer_role = "system"` is left alone.
-  if (resolveDigest(config)) {
+  const digestEnabled = resolveDigest(config);
+  const legLedgerEnabled = resolveLegLedger(config);
+  if (digestEnabled || legLedgerEnabled) {
     const localImplicit = new Set<string>();
     for (const def of Object.values(config.roles ?? {})) {
       const eps = [
@@ -4717,18 +4773,33 @@ for (const [roleName, rawRole] of Object.entries(config.roles ?? {})) {
     }
     const list = [...localImplicit].sort();
     if (list.length > 0) {
-      problems.push({
-        where: ".gnomon/config.toml [context] digest",
-        problem:
-          `digest = true, but local endpoint${list.length === 1 ? "" : "s"} ${list.join(", ")} ` +
-          `leave${list.length === 1 ? "s" : ""} steer_role undeclared (default "system"): ` +
-          `local chat templates such as llama.cpp/Qwen3 silently drop mid-conversation system messages ` +
-          `on HTTP 200, making [gnomon context digest] invisible to the model.`,
-        fix:
-          `Declare steer_role = "user" under [endpoints.${list[0]}] so dropped-step digests are ` +
-          `sent as user messages (or steer_role = "system" if you verified your template keeps them).`,
-        fatal: false,
-      });
+      if (digestEnabled) {
+        problems.push({
+          where: ".gnomon/config.toml [context] digest",
+          problem:
+            `digest = true, but local endpoint${list.length === 1 ? "" : "s"} ${list.join(", ")} ` +
+            `leave${list.length === 1 ? "s" : ""} steer_role undeclared (default "system"): ` +
+            `local chat templates such as llama.cpp/Qwen3 silently drop mid-conversation system messages ` +
+            `on HTTP 200, making [gnomon context digest] invisible to the model.`,
+          fix:
+            `Declare steer_role = "user" under [endpoints.${list[0]}] so dropped-step digests are ` +
+            `sent as user messages (or steer_role = "system" if you verified your template keeps them).`,
+          fatal: false,
+        });
+      } else {
+        problems.push({
+          where: ".gnomon/config.toml [context] leg_ledger",
+          problem:
+            `leg_ledger = true, but local endpoint${list.length === 1 ? "" : "s"} ${list.join(", ")} ` +
+            `leave${list.length === 1 ? "s" : ""} steer_role undeclared (default "system"): ` +
+            `local chat templates such as llama.cpp/Qwen3 silently drop mid-conversation system messages ` +
+            `on HTTP 200, making [gnomon leg ledger] invisible to the model.`,
+          fix:
+            `Declare steer_role = "user" under [endpoints.${list[0]}] so leg ledgers are ` +
+            `sent as user messages (or steer_role = "system" if you verified your template keeps them).`,
+          fatal: false,
+        });
+      }
     }
   }
 

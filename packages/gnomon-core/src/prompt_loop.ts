@@ -31,6 +31,8 @@ import {
   resolveContext,
   resolveMasking,
   resolveDigest,
+  resolveLegLedger,
+  resolveMaxToolOutputBytes,
   OLLAMA_NUM_CTX_DEFAULT,
   resolveBootstrap,
   defaultContextWindow,
@@ -4797,6 +4799,8 @@ export interface EscalationRecord {
 
 /** The most a handover carries, in characters. */
 export const HANDOVER_MAX_CHARS = 8000;
+export const LEG_LEDGER_MAX_CHARS = 2400;
+const LEG_LEDGER_PREFIX = "[gnomon leg ledger]";
 
 export interface HandoverInput {
   /** The request the turn was answering */
@@ -4963,6 +4967,42 @@ export function buildHandover(h: HandoverInput, maxChars: number = HANDOVER_MAX_
   ].filter((p) => p.length > 0);
   const out = parts.join("\n\n");
   return out.length > maxChars ? `${out.slice(0, maxChars - 20)}\n…[handover cut]` : out;
+}
+
+export interface LegLedgerInput {
+  leg: number;
+  stepsUsed: number;
+  stepsLeft: number;
+  changed: string[];
+  changedVia?: ChangedVia;
+  checks: HandoffCheck[];
+  todos: Array<{ content: string; status: string }>;
+  checkpoint?: string;
+}
+
+function isLegLedger(m: ChatMessage): boolean {
+  return m.role === "system" && m.content.startsWith(LEG_LEDGER_PREFIX);
+}
+
+/**
+ * Deterministic cross-leg progress snapshot injected at compaction leg
+ * boundaries under `[context] leg_ledger = true`. Pure and bounded.
+ */
+export function buildLegLedger(input: LegLedgerInput, maxChars: number = LEG_LEDGER_MAX_CHARS): string {
+  const clip = (text: string, n: number): string =>
+    text.length > n ? `${text.slice(0, n)}…[cut]` : text;
+  const parts = [
+    `${LEG_LEDGER_PREFIX} Leg ${input.leg} (${input.stepsUsed} tool call(s) so far, ~${input.stepsLeft} left). ` +
+      `Current on-disk progress snapshot — inspect disk before repeating work:`,
+    renderChanged(input.changed, input.changedVia),
+    renderChecks(input.checks),
+    input.todos.length > 0
+      ? `## Checklist\n${input.todos.slice(0, 12).map((t) => `- [${t.status === "completed" ? "x" : " "}] ${clip(t.content, 160)}`).join("\n")}`
+      : "",
+    input.checkpoint ? `## Checkpoint\n${input.checkpoint}` : "",
+  ].filter((p) => p.length > 0);
+  const out = parts.join("\n\n");
+  return out.length > maxChars ? `${out.slice(0, maxChars - 16)}\n…[ledger cut]` : out;
 }
 
 /**
@@ -5781,6 +5821,11 @@ export interface TurnCounters {
    */
   digest?: { trims: number; steps: number; chars: number };
   /**
+   * Cross-leg progress ledger updates emitted at compaction leg boundaries
+   * under `[context] leg_ledger = true`. Absent unless updated.
+   */
+  leg_ledger_updates?: number;
+  /**
    * The environment bootstrap, on the turn that ran it (the first of the
    * session; `[context] bootstrap`). `outcome` is a published enumeration
    * (context_hygiene.ts BOOTSTRAP_OUTCOMES). `bytes` is the command's output
@@ -5926,6 +5971,9 @@ export function trimWorking(
     }
     if (m.role === "system" && isTrimLedger(m)) {
       priorLedger = parseTrimLedger(m.content);
+      continue;
+    }
+    if (isLegLedger(m)) {
       continue;
     }
     if (m.role === "assistant") {
@@ -6794,7 +6842,7 @@ async function agenticTurn(
     // before the stop, less the margin again, so the model is handed the
     // command's partial output with a margin left to act on it.
     ...(stopClock ? { deadlineAt: stopClock.stopAt - stopClock.marginMs } : {}),
-    maxOutputBytes: 32_000,
+    maxOutputBytes: resolveMaxToolOutputBytes(config),
     // `max_lines` on the bash and read declarations (CX3, opt-in). Absent
     // unless declared, so a surface that declares neither builds the same
     // context as before.
@@ -7808,6 +7856,7 @@ async function agenticTurn(
   if (mask) counters.masking = { batches: 0, observations: 0, tokens_saved: 0 };
   // Dropped-step digest (`[context] digest = true`): the counter exists only when armed.
   const digestOn = resolveDigest(config);
+  const legLedgerOn = resolveLegLedger(config);
   if (digestOn) counters.digest = { trims: 0, steps: 0, chars: 0 };
   const noteDigest = (t: { digest?: { steps: number; chars: number } }): void => {
     if (!t.digest || !counters.digest) return;
@@ -9984,6 +10033,27 @@ async function agenticTurn(
               `of ${before} steps of working context`
           )
         );
+      }
+
+      if (legLedgerOn) {
+        for (let k = working.length - 1; k >= 0; k--) {
+          if (isLegLedger(working[k]!)) working.splice(k, 1);
+        }
+        working.push({
+          role: "system",
+          content: buildLegLedger({
+            leg,
+            stepsUsed: steps,
+            stepsLeft: Math.max(0, maxTotal - steps),
+            ...handoffChangedNow(),
+            checks: handoffChecks,
+            todos: state.todos ?? [],
+            ...(grindState.cp
+              ? { checkpoint: `A checkpoint of an earlier answer was saved (phase ${grindState.phase}).` }
+              : {}),
+          }),
+        });
+        counters.leg_ledger_updates = (counters.leg_ledger_updates ?? 0) + 1;
       }
 
       say(
