@@ -1029,6 +1029,46 @@ gnomon prompt --profile frontier_plan           # this run only: the surface has
 gnomon task "plan the cache layer" --role plan --profile frontier_plan
 ```
 
+**Dual-node local split (fast GPU implementer + large unified-memory planner):**
+When you run two local servers (for example an NVFP4/Q4_K_M engine like Augur or
+llama.cpp on a 32 GB GPU for fast edit loops, and a full-resident Q8_0/FP8 model
+on a 128 GB unified-memory box for planning and verification), declare both
+endpoints with `steer_role = "user"` and `[context] digest = true` (local Qwen
+chat templates silently drop mid-conversation `system` messages):
+
+```toml
+# .gnomon/config.toml
+[endpoints.workstation]
+url = "http://127.0.0.1:30255/v1/chat/completions"
+kind = "openai"
+steer_role = "user"
+reasoning_effort = "low"
+
+[endpoints.oracle]
+url = "http://127.0.0.1:18081/v1/chat/completions"
+kind = "openai"
+steer_role = "user"
+
+[context]
+digest = true
+```
+
+```toml
+# .gnomon/roles.toml — oracle plans & verifies; workstation implements
+[roles.plan]
+model = "qwen4-35b-q8"
+endpoint = "oracle"
+[roles.verifier]
+model = "qwen4-35b-q8"
+endpoint = "oracle"
+[roles.implement]
+model = "qwen4-35b-nvfp4-augur"
+endpoint = "workstation"
+[roles.implementor]
+model = "qwen4-35b-nvfp4-augur"
+endpoint = "workstation"
+```
+
 With `--profile`, the banner says `--profile frontier_plan overrides the
 surface's role_profile — behaviour changed, surface hash did NOT`. To make it
 the project default, set `role_profile = "frontier_plan"` under `[defaults]` in
