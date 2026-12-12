@@ -332,15 +332,15 @@ describe("review findings (2026-11-03)", () => {
     expect(rec.bucket).toBe("result");
   });
 
-  it("stepDownReasoningEffort steps down to low unless already low or none", () => {
+  it("stepDownReasoningEffort steps down to low then none, and returns undefined at none", () => {
     expect(stepDownReasoningEffort("high")).toBe("low");
     expect(stepDownReasoningEffort("medium")).toBe("low");
     expect(stepDownReasoningEffort(undefined)).toBe("low");
-    expect(stepDownReasoningEffort("low")).toBeUndefined();
+    expect(stepDownReasoningEffort("low")).toBe("none");
     expect(stepDownReasoningEffort("none")).toBeUndefined();
   });
 
-  it("thinking-only length truncation steps reasoning_effort down to low on non-ollama endpoints and leaves already-low untouched", async () => {
+  it("thinking-only length truncation steps low endpoints to none and leaves already-none untouched", async () => {
     const { url, bodies } = await stream((res, n) => {
       if (n === 1) {
         send(res, { reasoning_content: "long trace" });
@@ -360,7 +360,7 @@ describe("review findings (2026-11-03)", () => {
       if (n === 1) {
         send(res, { reasoning_content: "still truncated at low" });
         send(res, {}, "length");
-      } else send(res, { content: "done at low" }, "stop");
+      } else send(res, { content: "done at none" }, "stop");
     });
     const lowRoot = surface(second.url, {
       endpoint: `reasoning_effort = "low"`,
@@ -371,8 +371,58 @@ describe("review findings (2026-11-03)", () => {
     writeFileSync(lowCfg, readFileSync(lowCfg, "utf8").replace("stream = false\n", ""));
     const lowRec = await runTask(loadConfig(lowRoot), "read x.txt", { role: "smol", yes: true });
     expect(second.bodies[0]!.reasoning_effort).toBe("low");
-    expect(second.bodies[1]!.reasoning_effort).toBe("low");
-    expect(lowRec.counters.reasoning_effort_stepdowns).toBeUndefined();
+    expect(second.bodies[1]!.reasoning_effort).toBe("none");
+    expect(lowRec.counters.reasoning_effort_stepdowns).toBe(1);
+
+    const third = await stream((res, n) => {
+      if (n === 1) {
+        send(res, { reasoning_content: "truncated at none" });
+        send(res, {}, "length");
+      } else send(res, { content: "still none" }, "stop");
+    });
+    const noneRoot = surface(third.url, {
+      endpoint: `reasoning_effort = "none"`,
+      role: "",
+      defaults: "max_tokens = 32768\nstream = true",
+    });
+    const noneCfg = join(noneRoot, ".gnomon", "config.toml");
+    writeFileSync(noneCfg, readFileSync(noneCfg, "utf8").replace("stream = false\n", ""));
+    const noneRec = await runTask(loadConfig(noneRoot), "read x.txt", { role: "smol", yes: true });
+    expect(third.bodies[0]!.reasoning_effort).toBe("none");
+    expect(third.bodies[1]!.reasoning_effort).toBe("none");
+    expect(noneRec.counters.reasoning_effort_stepdowns).toBeUndefined();
+  });
+
+  it("binary-thinking truncation steps unset -> low -> none, then restores low after a usable tool call", async () => {
+    const { url, bodies } = await stream((res, n) => {
+      if (n === 1) {
+        send(res, { reasoning_content: "first thinking limit hit" });
+        send(res, {}, "length");
+      } else if (n === 2) {
+        send(res, { reasoning_content: "still thinking under low" });
+        send(res, {}, "length");
+      } else if (n === 3) {
+        send(
+          res,
+          { tool_calls: [{ index: 0, id: "c3", type: "function", function: { name: "read", arguments: '{"path":"x.txt"}' } }] },
+          "tool_calls"
+        );
+      } else {
+        send(res, { content: "done after recovery" }, "stop");
+      }
+    });
+    const root = streamed(url);
+    const cfg = join(root, ".gnomon", "config.toml");
+    writeFileSync(cfg, readFileSync(cfg, "utf8").replace("stream = false\n", ""));
+    const rec = await runTask(loadConfig(root), "read x.txt", { role: "smol", yes: true });
+    expect(bodies).toHaveLength(4);
+    expect(bodies[0]!.reasoning_effort).toBeUndefined();
+    expect(bodies[1]!.reasoning_effort).toBe("low");
+    expect(bodies[2]!.reasoning_effort).toBe("none");
+    expect(bodies[3]!.reasoning_effort).toBe("low");
+    expect(rec.stop_reason).toBe("answered");
+    expect(rec.counters.reasoning_effort_stepdowns).toBe(2);
+    expect(rec.output).toContain("done after recovery");
   });
 });
 

@@ -3687,11 +3687,13 @@ export function adaptTarget(state: PromptState, target: RouteTarget): RouteTarge
 
 /**
  * Step down `reasoning_effort` after an empty/thinking-only length truncation
- * so retries emit an action or answer instead of burning max_tokens again.
- * Returns undefined when already at the floor ("none" | "low").
+ * so retries emit an action or answer instead of burning max_tokens again:
+ * unset/high/medium -> "low", then "low" -> "none" for binary-thinking
+ * models that ignore "low". Returns undefined when already at "none".
  */
 export function stepDownReasoningEffort(current: ReasoningEffort | undefined): ReasoningEffort | undefined {
-  if (current === "none" || current === "low") return undefined;
+  if (current === "none") return undefined;
+  if (current === "low") return "none";
   return "low";
 }
 
@@ -8630,6 +8632,9 @@ async function agenticTurn(
     if (result.code === 0 && result.toolCalls.length > 0 && cutCalls.length === 0) {
       truncationRetried = false;
       consecutiveCut = 0;
+      if (stepDownEffort === "none" && usedTarget.reasoningEffort !== "none") {
+        stepDownEffort = "low";
+      }
     }
     // A streak is replies in a row the output limit cut off. Any reply it did
     // not cut ends one, including one that called no tool -- a blank reply,
@@ -8687,12 +8692,18 @@ async function agenticTurn(
       cutOut = true;
     }
 
+    const lengthWithoutTools =
+      result.code === 0 && result.toolCalls.length === 0 && result.finishReason === "length";
+    const spentOnThinking = lengthWithoutTools && (!result.content.trim() || result.reasoningOnly === true);
+    const nextStepDown =
+      spentOnThinking && (usedTarget.kind ?? "ollama") !== "ollama"
+        ? stepDownReasoningEffort(stepDownEffort ?? usedTarget.reasoningEffort)
+        : undefined;
+
     if (
-      result.code === 0 &&
-      result.toolCalls.length === 0 &&
-      result.finishReason === "length" &&
-      !truncationRetried &&
-      steps < maxTotal
+      lengthWithoutTools &&
+      steps < maxTotal &&
+      (!truncationRetried || nextStepDown !== undefined)
     ) {
       truncationRetried = true;
       // Nothing visible came back: the reasoning spent the whole limit. Asking
@@ -8701,15 +8712,11 @@ async function agenticTurn(
       // the content -- a streamed reply cannot tell an empty content from a
       // missing one -- and echoing that back as the model's answer, with
       // "continue from where it stopped", is what P2G's runs were sent.
-      const spentOnThinking = !result.content.trim() || result.reasoningOnly === true;
       let steppedTo: ReasoningEffort | undefined;
-      if (spentOnThinking && (usedTarget.kind ?? "ollama") !== "ollama") {
-        const nextEffort = stepDownReasoningEffort(stepDownEffort ?? usedTarget.reasoningEffort);
-        if (nextEffort) {
-          stepDownEffort = nextEffort;
-          steppedTo = nextEffort;
-          counters.reasoning_effort_stepdowns = (counters.reasoning_effort_stepdowns ?? 0) + 1;
-        }
+      if (nextStepDown) {
+        stepDownEffort = nextStepDown;
+        steppedTo = nextStepDown;
+        counters.reasoning_effort_stepdowns = (counters.reasoning_effort_stepdowns ?? 0) + 1;
       }
       warn(
         paint(
@@ -8742,9 +8749,7 @@ async function agenticTurn(
     }
 
     if (
-      result.code === 0 &&
-      result.toolCalls.length === 0 &&
-      result.finishReason === "length" &&
+      lengthWithoutTools &&
       truncationRetried &&
       escalateNow("truncated", { lastNote: result.content || lastRationale })
     ) {
