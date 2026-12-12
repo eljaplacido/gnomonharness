@@ -1,0 +1,295 @@
+{
+  "spec": "GBS-REPORTING/0.2",
+  "level": "harness",
+  "result_type": "comparison",
+  "preregistration": "benchmarks/results/v069-graph/PRE-REGISTRATION.md",
+  "harness": "gnomon/0.6.9+09eba5d82-dirty",
+  "harness_config_hash": "95967dee1a2bc2fd7ae407f751aa4f4bf12224394e1cac8c60ab8b869576ce3f",
+  "models": {
+    "MONO": {
+      "model": "qwen3.6-35b",
+      "endpoint": "http://127.0.0.1:18080/v1/chat/completions"
+    },
+    "GRAPH": {
+      "model": "qwen3.6-35b",
+      "endpoint": "http://127.0.0.1:18080/v1/chat/completions"
+    }
+  },
+  "hardware": {
+    "host_os": "linux/arm64",
+    "cpus": 20,
+    "ram_gb": 122
+  },
+  "apparatus": {
+    "runner": "benchmarks/v068-ab/run_graph.mjs",
+    "tasks": 8,
+    "waves": 2,
+    "deadline_s": 150
+  },
+  "n": {
+    "trials_planned": 32,
+    "waves": 2,
+    "arms": 2
+  },
+  "validity": {
+    "pass": 22,
+    "fail": 1,
+    "timeout": 0,
+    "apparatus_failure": 9,
+    "excluded": 0
+  },
+  "mde": {
+    "method": "paired_permutation",
+    "seed": 20261211
+  },
+  "resolution": "n/a (comparison result)",
+  "primary": {
+    "metric": "solve_rate",
+    "by_arm": {
+      "MONO": {
+        "cells": 16,
+        "valid": 11,
+        "apparatus_failures": 5,
+        "solves": 11,
+        "solve_rate": 1,
+        "mean_share": 1,
+        "median_wall_s": 17.89
+      },
+      "GRAPH": {
+        "cells": 16,
+        "valid": 12,
+        "apparatus_failures": 4,
+        "solves": 11,
+        "solve_rate": 0.9167,
+        "mean_share": 0.9167,
+        "median_wall_s": 47.1
+      }
+    },
+    "by_regime": {
+      "parallel": {
+        "MONO": {
+          "cells": 8,
+          "valid": 7,
+          "apparatus_failures": 1,
+          "solves": 7,
+          "solve_rate": 1,
+          "mean_share": 1,
+          "median_wall_s": 15.95
+        },
+        "GRAPH": {
+          "cells": 8,
+          "valid": 8,
+          "apparatus_failures": 0,
+          "solves": 7,
+          "solve_rate": 0.875,
+          "mean_share": 0.875,
+          "median_wall_s": 41.48
+        }
+      },
+      "sequential": {
+        "MONO": {
+          "cells": 8,
+          "valid": 4,
+          "apparatus_failures": 4,
+          "solves": 4,
+          "solve_rate": 1,
+          "mean_share": 1,
+          "median_wall_s": 21.61
+        },
+        "GRAPH": {
+          "cells": 8,
+          "valid": 4,
+          "apparatus_failures": 4,
+          "solves": 4,
+          "solve_rate": 1,
+          "mean_share": 1,
+          "median_wall_s": 47.73
+        }
+      }
+    },
+    "paired_analysis": {
+      "arms": {
+        "GRAPH": {
+          "cells": 16,
+          "hidden_share": 0.9375,
+          "invalid_unresolved": 4,
+          "replaced_by_reruns": 0,
+          "solve_rate": 0.9375,
+          "solves": 11,
+          "tasks": 8,
+          "usd_incl_invalid_and_replaced": null,
+          "usd_per_cell": null,
+          "usd_per_solve": null,
+          "usd_valid": null,
+          "valid": 12
+        },
+        "MONO": {
+          "cells": 16,
+          "hidden_share": 1,
+          "invalid_unresolved": 5,
+          "replaced_by_reruns": 0,
+          "solve_rate": 1,
+          "solves": 11,
+          "tasks": 8,
+          "usd_incl_invalid_and_replaced": null,
+          "usd_per_cell": null,
+          "usd_per_solve": null,
+          "usd_valid": null,
+          "valid": 11
+        }
+      },
+      "contrasts": [
+        {
+          "a": "GRAPH",
+          "aa": false,
+          "b": "MONO",
+          "hidden_share": {
+            "a_mean": 0.9375,
+            "b_mean": 1,
+            "boot95": [
+              -0.1875,
+              0
+            ],
+            "est": -0.0625,
+            "n_tasks": 8,
+            "signflip95": [
+              -0.2500000000625,
+              2.5000036654558577e-11
+            ],
+            "signflip_exact": true,
+            "signflip_p": 1,
+            "tasks_neg": 1,
+            "tasks_pos": 0,
+            "tasks_zero": 7,
+            "verdict": "not shown"
+          },
+          "solved": {
+            "a_mean": 0.9375,
+            "b_mean": 1,
+            "boot95": [
+              -0.1875,
+              0
+            ],
+            "est": -0.0625,
+            "mcnemar": {
+              "a_only": 0,
+              "b_only": 0,
+              "both": 11,
+              "neither": 0,
+              "p": 1,
+              "pairs": 11
+            },
+            "n_tasks": 8,
+            "signflip95": [
+              -0.2500000000625,
+              2.5000036654558577e-11
+            ],
+            "signflip_exact": true,
+            "signflip_p": 1,
+            "tasks_neg": 1,
+            "tasks_pos": 0,
+            "tasks_zero": 7,
+            "verdict": "not shown"
+          },
+          "usd_per_cell": {
+            "est": null,
+            "n_tasks": 0,
+            "verdict": "not shown"
+          },
+          "usd_per_solve": {
+            "n_tasks": 0,
+            "ratio": null,
+            "verdict": "not shown"
+          }
+        }
+      ],
+      "effective_rows": 32,
+      "input": {
+        "file": "cells.csv",
+        "sha256": "82021273f9a7195ede30141d8768004b4125ab20961987c01652b1032f58c393"
+      },
+      "options": {
+        "alpha": 0.05,
+        "boot": 10000,
+        "exact_signflip_max_tasks": 16,
+        "flips": 20000,
+        "margin": 0.1,
+        "seed": 20261211
+      },
+      "replaced_rows": 0,
+      "rows": 32,
+      "warnings": [
+        "arm MONO: 5 invalid cell(s) not yet re-run. Re-run each in an 'NNr' wave (all arms, same task) before reading any verdict (METHOD.md, fix-don't-fail)",
+        "arm GRAPH: 4 invalid cell(s) not yet re-run. Re-run each in an 'NNr' wave (all arms, same task) before reading any verdict (METHOD.md, fix-don't-fail)"
+      ]
+    }
+  },
+  "profile": "n/a (comparison result)",
+  "reliability": {
+    "by_regime": {
+      "parallel": {
+        "MONO": {
+          "cells": 8,
+          "valid": 7,
+          "apparatus_failures": 1,
+          "solves": 7,
+          "solve_rate": 1,
+          "mean_share": 1,
+          "median_wall_s": 15.95
+        },
+        "GRAPH": {
+          "cells": 8,
+          "valid": 8,
+          "apparatus_failures": 0,
+          "solves": 7,
+          "solve_rate": 0.875,
+          "mean_share": 0.875,
+          "median_wall_s": 41.48
+        }
+      },
+      "sequential": {
+        "MONO": {
+          "cells": 8,
+          "valid": 4,
+          "apparatus_failures": 4,
+          "solves": 4,
+          "solve_rate": 1,
+          "mean_share": 1,
+          "median_wall_s": 21.61
+        },
+        "GRAPH": {
+          "cells": 8,
+          "valid": 4,
+          "apparatus_failures": 4,
+          "solves": 4,
+          "solve_rate": 1,
+          "mean_share": 1,
+          "median_wall_s": 47.73
+        }
+      }
+    }
+  },
+  "cost": {
+    "local_spend_usd": 0
+  },
+  "telemetry": {
+    "note": "per-node execution via gnomon task --graph"
+  },
+  "latency": {
+    "median_wall_s": {
+      "MONO": 17.89,
+      "GRAPH": 47.1
+    }
+  },
+  "incidents": [
+    "9 apparatus failure(s)"
+  ],
+  "deviations": [],
+  "traces": {
+    "cells_csv": "cells.csv",
+    "cells_jsonl": "cells.jsonl",
+    "summary_json": "summary.json"
+  },
+  "scope": "system",
+  "authorship": "author-run"
+}
