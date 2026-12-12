@@ -13,7 +13,7 @@ import type { AddressInfo } from "node:net";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { callEndpoint, runTask, wireOf, adaptOutputLimit, readLimitRefusal } from "./prompt_loop.js";
+import { callEndpoint, runTask, wireOf, adaptOutputLimit, readLimitRefusal, stepDownReasoningEffort } from "./prompt_loop.js";
 import {
   auditSurface,
   loadConfig,
@@ -330,6 +330,49 @@ describe("review findings (2026-11-03)", () => {
     const rec = await runTask(loadConfig(root), "explain", { role: "smol", yes: true });
     expect(rec.stop_reason).toBe("truncated");
     expect(rec.bucket).toBe("result");
+  });
+
+  it("stepDownReasoningEffort steps down to low unless already low or none", () => {
+    expect(stepDownReasoningEffort("high")).toBe("low");
+    expect(stepDownReasoningEffort("medium")).toBe("low");
+    expect(stepDownReasoningEffort(undefined)).toBe("low");
+    expect(stepDownReasoningEffort("low")).toBeUndefined();
+    expect(stepDownReasoningEffort("none")).toBeUndefined();
+  });
+
+  it("thinking-only length truncation steps reasoning_effort down to low on non-ollama endpoints and leaves already-low untouched", async () => {
+    const { url, bodies } = await stream((res, n) => {
+      if (n === 1) {
+        send(res, { reasoning_content: "long trace" });
+        send(res, {}, "length");
+      } else send(res, { content: "concise answer" }, "stop");
+    });
+    const root = streamed(url);
+    const cfg = join(root, ".gnomon", "config.toml");
+    writeFileSync(cfg, readFileSync(cfg, "utf8").replace("stream = false\n", ""));
+    const rec = await runTask(loadConfig(root), "read x.txt", { role: "smol", yes: true });
+    expect(bodies[0]!.reasoning_effort).toBeUndefined();
+    expect(bodies[1]!.reasoning_effort).toBe("low");
+    expect(rec.counters.reasoning_effort_stepdowns).toBe(1);
+    expect(rec.output).toContain("concise answer");
+
+    const second = await stream((res, n) => {
+      if (n === 1) {
+        send(res, { reasoning_content: "still truncated at low" });
+        send(res, {}, "length");
+      } else send(res, { content: "done at low" }, "stop");
+    });
+    const lowRoot = surface(second.url, {
+      endpoint: `reasoning_effort = "low"`,
+      role: "",
+      defaults: "max_tokens = 32768\nstream = true",
+    });
+    const lowCfg = join(lowRoot, ".gnomon", "config.toml");
+    writeFileSync(lowCfg, readFileSync(lowCfg, "utf8").replace("stream = false\n", ""));
+    const lowRec = await runTask(loadConfig(lowRoot), "read x.txt", { role: "smol", yes: true });
+    expect(second.bodies[0]!.reasoning_effort).toBe("low");
+    expect(second.bodies[1]!.reasoning_effort).toBe("low");
+    expect(lowRec.counters.reasoning_effort_stepdowns).toBeUndefined();
   });
 });
 

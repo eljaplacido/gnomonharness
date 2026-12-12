@@ -4213,6 +4213,8 @@ none of the fields below, and its records are byte-for-byte what they were.
 | `apparatus` | the role's endpoint failed in a way retries and `fallback` did not fix (bucket `apparatus_failure`) | the conversation as it stands |
 | `stuck` | after a step, when `stuck_failures` (default 4) tool calls in a row failed (a tool error or a non-zero shell exit), or `stuck_steps` (default 12) in a row changed no file | per `carry` |
 | `deadline_share` | after a step, when `deadline_share` (default 0.5) of the `--deadline` budget has passed; never without a deadline | per `carry` |
+| `truncated` | the reply or a tool call hit the output token limit after truncation retries were exhausted | per `carry` |
+| `leg_wall` | a compaction leg boundary would advance past `max_legs` (default 3) without finishing | per `carry` |
 
 **What is carried** — `carry = "conversation"` (the default since v2): the
 conversation as it stands, with a takeover note appended on the steering

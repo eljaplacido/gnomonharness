@@ -8,7 +8,7 @@ import type { AddressInfo } from "node:net";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { auditSurface, loadConfig, resolveVerify, resolveVerifyRequireChange } from "./config.js";
+import { auditSurface, loadConfig, resolveVerify, resolveVerifyRequireChange, resolveVerifyRequireExecAfterWrite } from "./config.js";
 import { runTask, taskExitCode } from "./prompt_loop.js";
 
 const servers: Server[] = [];
@@ -22,7 +22,7 @@ afterEach(async () => {
   for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
 });
 
-type Step = { write: { path: string; content: string } } | { answer: string };
+type Step = { write: { path: string; content: string } } | { bash: string } | { answer: string };
 
 async function runScenario(opts: {
   policy: string;
@@ -43,24 +43,43 @@ async function runScenario(opts: {
         JSON.stringify(
           "answer" in step
             ? { choices: [{ message: { role: "assistant", content: step.answer }, finish_reason: "stop" }] }
-            : {
-                choices: [
-                  {
-                    message: {
-                      role: "assistant",
-                      content: "",
-                      tool_calls: [
-                        {
-                          id: `c${requests.length}`,
-                          type: "function",
-                          function: { name: "write", arguments: JSON.stringify(step.write) },
-                        },
-                      ],
+            : "bash" in step
+              ? {
+                  choices: [
+                    {
+                      message: {
+                        role: "assistant",
+                        content: "",
+                        tool_calls: [
+                          {
+                            id: `c${requests.length}`,
+                            type: "function",
+                            function: { name: "bash", arguments: JSON.stringify({ command: step.bash }) },
+                          },
+                        ],
+                      },
+                      finish_reason: "tool_calls",
                     },
-                    finish_reason: "tool_calls",
-                  },
-                ],
-              }
+                  ],
+                }
+              : {
+                  choices: [
+                    {
+                      message: {
+                        role: "assistant",
+                        content: "",
+                        tool_calls: [
+                          {
+                            id: `c${requests.length}`,
+                            type: "function",
+                            function: { name: "write", arguments: JSON.stringify(step.write) },
+                          },
+                        ],
+                      },
+                      finish_reason: "tool_calls",
+                    },
+                  ],
+                }
         )
       );
     });
@@ -190,6 +209,77 @@ describe("[verify] require_change = true (#273)", () => {
 
     writeFileSync(join(dir, ".gnomon", "policy.toml"), `[verify]\ncommand = "exit 0"\nrequire_change = "yes"\n`);
     const bad = auditSurface(loadConfig(dir)).filter((p) => p.where.includes("require_change"));
+    expect(bad).toHaveLength(1);
+    expect(bad[0]!.problem).toContain("true or false");
+  });
+});
+
+describe("[verify] require_exec_after_last_write = true", () => {
+  it("off by default: writing and immediately answering completes without hand-back", async () => {
+    const { rec, requests, config } = await runScenario({
+      policy: `[approval]\ngate = "never"\n[verify]\ncommand = "exit 0"\nafter = "change"\n`,
+      script: [{ write: { path: "out.txt", content: "ok\n" } }, { answer: "done" }],
+    });
+    expect(resolveVerifyRequireExecAfterWrite(config)).toBe(false);
+    expect(resolveVerify(config)?.require_exec_after_last_write).toBeUndefined();
+    expect(requests).toHaveLength(2);
+    expect(rec.stop_reason).toBe("answered");
+    expect(taskExitCode(rec)).toBe(0);
+  });
+
+  it("hands back once when files were edited without a subsequent bash check, and succeeds after bash runs (even when bash creates an artifact)", async () => {
+    const { rec, requests, config } = await runScenario({
+      policy: `[approval]\ngate = "never"\n[verify]\nrequire_exec_after_last_write = true\n`,
+      script: [
+        { write: { path: "out.txt", content: "ok\n" } },
+        { answer: "wrote out.txt" },
+        { bash: "touch .test_artifact && echo ok" },
+        { answer: "verified out.txt" },
+      ],
+    });
+    expect(resolveVerifyRequireExecAfterWrite(config)).toBe(true);
+    expect(resolveVerify(config)).toBeNull();
+    expect(requests).toHaveLength(4);
+    expect(requests[2]).toContain("verification command");
+    expect(rec.stop_reason).toBe("answered");
+    expect(rec.bucket).toBe("result");
+    expect(taskExitCode(rec)).toBe(0);
+  });
+
+  it("does not hand back when a successful bash check already ran after the last write", async () => {
+    const { rec, requests } = await runScenario({
+      policy: `[approval]\ngate = "never"\n[verify]\nrequire_exec_after_last_write = true\n`,
+      script: [
+        { write: { path: "out.txt", content: "ok\n" } },
+        { bash: "echo ok" },
+        { answer: "verified and done" },
+      ],
+    });
+    expect(requests).toHaveLength(3);
+    expect(rec.stop_reason).toBe("answered");
+    expect(taskExitCode(rec)).toBe(0);
+  });
+
+  it("auditSurface accepts boolean require_exec_after_last_write and warns on a non-boolean value", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gnomon-reqexec-audit-"));
+    roots.push(dir);
+    mkdirSync(join(dir, ".gnomon"), { recursive: true });
+    writeFileSync(join(dir, ".gnomon", "config.toml"), `[defaults]\nmax_context_tokens = 32768\n`);
+    writeFileSync(join(dir, ".gnomon", "roles.toml"), `[roles.builder]\nmodel = "m"\ntools = ["read"]\n`);
+    writeFileSync(join(dir, ".gnomon", "tools.toml"), `[[tools]]\nname = "read"\nenabled = true\n`);
+    writeFileSync(join(dir, ".gnomon", "system.md"), "x\n");
+    writeFileSync(join(dir, ".gnomon", "policy.toml"), `[verify]\nrequire_exec_after_last_write = true\n`);
+    expect(
+      auditSurface(loadConfig(dir)).filter(
+        (p) => p.where.includes("require_exec_after_last_write") || p.problem.includes("require_exec_after_last_write")
+      )
+    ).toEqual([]);
+
+    writeFileSync(join(dir, ".gnomon", "policy.toml"), `[verify]\ncommand = "exit 0"\nrequire_exec_after_last_write = true\n`);
+    expect(resolveVerify(loadConfig(dir))?.require_exec_after_last_write).toBe(true);
+
+    writeFileSync(join(dir, ".gnomon", "policy.toml"), `[verify]\nrequire_exec_after_last_write = "yes"\n`);
+    const bad = auditSurface(loadConfig(dir)).filter((p) => p.where.includes("require_exec_after_last_write"));
     expect(bad).toHaveLength(1);
     expect(bad[0]!.problem).toContain("true or false");
   });

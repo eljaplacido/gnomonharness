@@ -21,7 +21,7 @@ const UI = { meta: [], meta_style: "line", think: "hide", spinner: false, color:
 const LOCAL = "http://local-invalid/api/chat";
 const CLOUD = "http://cloud.invalid/v1/chat/completions";
 
-type Reply = { tool?: { name: string; args: Record<string, unknown> }; text?: string };
+type Reply = { tool?: { name: string; args: Record<string, unknown> }; text?: string; finishReason?: string };
 
 /** A config whose `implement` role runs on the scripted local endpoint. */
 function fresh(roleExtra: Record<string, unknown> = {}, escalate?: Record<string, unknown>): any {
@@ -69,6 +69,7 @@ function ollamaReply(r: Reply, usage = true) {
     message: r.tool
       ? { content: "", tool_calls: [{ function: { name: r.tool.name, arguments: r.tool.args } }] }
       : { content: r.text ?? "done" },
+    ...(r.finishReason ? { done_reason: r.finishReason } : {}),
     ...(usage ? { prompt_eval_count: 100, eval_count: 10 } : {}),
   };
 }
@@ -172,7 +173,7 @@ describe("local first, cloud rescue: routing and surface", () => {
     const q = auditSurface(inert).find((x) => x.where.includes("[roles.implement.escalate]"));
     expect(q?.fatal).toBe(false);
     expect(routeRole(inert, "implement").escalate).toBeUndefined();
-    expect([...ESCALATE_TRIGGERS]).toEqual(["stall", "step_wall", "budget_50", "verify_failed", "apparatus", "stuck", "deadline_share"]);
+    expect([...ESCALATE_TRIGGERS]).toEqual(["stall", "step_wall", "budget_50", "verify_failed", "apparatus", "stuck", "deadline_share", "truncated", "leg_wall"]);
   });
 
   it("a profile can declare the block, over a role that has none", () => {
@@ -638,7 +639,7 @@ describe("local first, cloud rescue v2: stuck, deadline_share, carry, handoffs",
   });
 
   it("knob values outside their range are fatal surface problems", () => {
-    for (const bad of [{ carry: "summary" }, { stuck_failures: 0 }, { deadline_share: 1.5 }, { max_handoffs: 0.5 }]) {
+    for (const bad of [{ carry: "summary" }, { stuck_failures: 0 }, { deadline_share: 1.5 }, { max_handoffs: 0.5 }, { max_legs: 0 }]) {
       const c = fresh({}, ESC2(["stuck"], bad));
       const p = auditSurface(c).filter((x) => x.where.includes("[roles.implement.escalate]"));
       expect(p.some((x) => x.fatal)).toBe(true);
@@ -649,7 +650,36 @@ describe("local first, cloud rescue v2: stuck, deadline_share, carry, handoffs",
       stuck_steps: 12,
       deadline_share: 0.5,
       max_handoffs: 1,
+      max_legs: 3,
     });
+  });
+
+  it("truncated: repeated output-limit hits move the turn to the escalation model", async () => {
+    const { turn, calls } = await run(fresh({}, ESC2(["truncated"])), {
+      local: () => ({ text: "", finishReason: "length" }),
+      cloud: () => ({ text: "done on cloud" }),
+    });
+    expect(turn.escalation).toMatchObject({ trigger: "truncated", final_model: "cloud-m" });
+    expect(calls.local).toBe(2);
+    expect(calls.cloud).toBe(1);
+    expect(turn.stop_reason).toBe("answered");
+    expect(turn.content).toContain("done on cloud");
+  });
+
+  it("leg_wall: advancing past max_legs without finishing moves the turn to the escalation model", async () => {
+    let i = 0;
+    const { turn, calls } = await run(
+      fresh({ max_steps: 2, max_steps_total: 10 }, ESC2(["leg_wall"], { max_legs: 1 })),
+      {
+        local: () => READ(DISTINCT[i++ % DISTINCT.length]),
+        cloud: () => ({ text: "finished on cloud" }),
+      }
+    );
+    expect(turn.escalation).toMatchObject({ trigger: "leg_wall", at_step: 2, final_model: "cloud-m" });
+    // `checkpoint` evaluates on the next model reply when local asks for another tool call.
+    expect(calls.local).toBe(3);
+    expect(calls.cloud).toBe(1);
+    expect(turn.stop_reason).toBe("answered");
   });
 
   it("without a block, a stuck executor runs on and the cloud is never called", async () => {
