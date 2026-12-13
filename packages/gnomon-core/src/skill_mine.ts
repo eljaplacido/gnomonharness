@@ -25,7 +25,7 @@
  * `gnomon audit verify` rather than trusting the miner's summary.
  */
 
-import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { escapesBase } from "./rel_path.js";
 import { createHash } from "node:crypto";

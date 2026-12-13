@@ -8143,7 +8143,7 @@ async function agenticTurn(
           (keepContext
             ? " with the conversation so far" + (handover ? ` and a ${handover.length}-character note` : "")
             : ` with a ${handover.length}-character handover`) +
-          (raisedTo !== undefined ? ` (step ceiling raised to ${raisedTo})` : "")
+          (raisedTo !== undefined ? ` (step ceiling set to ${raisedTo})` : "")
       )
     );
     active = escalateDecl;
@@ -8174,6 +8174,7 @@ async function agenticTurn(
     consecutiveMalformed = 0;
     consecutiveEmpty = 0;
     consecutiveCut = 0;
+    cutOut = false;
     truncationRetried = false;
     stepDownEffort = undefined;
     noneStepsThisLeg = 0;
