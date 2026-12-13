@@ -184,12 +184,8 @@ commit and write `owner/action@<sha> # vX.Y.Z`.
 
 **OpenSSF Scorecard.** `.github/workflows/scorecard.yml` scores the repository
 weekly and on every push to master, and uploads the result to the Security
-tab. The target is 8 or more. Signed-Releases looks at recent releases, so it
-reaches 10 only once each of them carries a `.intoto.jsonl`.
-
-**Not measured yet.** None of this has run: the first tag after the change is
-its first run. The release-blocking verification step means a mistake shows
-up as a missing draft, not as an unverifiable release.
+tab. The target is 8 or more. Signed-Releases checks recent releases for
+`.intoto.jsonl` attestation bundles.
 
 ## Publishing to npm
 
@@ -236,18 +232,7 @@ registry for each of the four packages before anything is downloaded:
 | missing for any | set | publishes with the token, and warns which packages still need configuring |
 | missing for any | not set | stops, naming the four packages and the exact fields to enter |
 
-Measured: v0.3.3 and v0.4.0 both stopped at the old "Require NPM_TOKEN" step,
-because no secret was set, so the registry stayed at 0.3.2 through v0.4.3
-(v0.4.4 and v0.4.5 were drafted and never published). **v0.5.0 is meant to be
-the first release on npm since 0.3.2**, through trusted publishing (below),
-which needs the maintainer's one-time npmjs.com setup before the v0.5.0
-release is published. If that setup is not done, the publish run stops, the
-installer still reaches v0.5.0 through the release's own tarballs, and a bare
-`npm i -g gnomon-harness` keeps installing 0.3.2 until the run is repeated.
-
-**One-time setup on npmjs.com (the maintainer).** All four packages exist
-since 0.3.2, which is the precondition. Signed in to npmjs.com as a maintainer
-of the packages, for **each** of `gnomon-core`, `gnomon-natives`,
+**One-time setup on npmjs.com (the maintainer).** For **each** of `gnomon-core`, `gnomon-natives`,
 `gnomon-tui` and `gnomon-harness`:
 
 1. Open `https://www.npmjs.com/package/<name>/access` (the package's
@@ -336,14 +321,3 @@ both live in `publishConfig` so the workspace is untouched:
   through tsx. Shipping tsx would give gnomon its first third-party runtime
   dependency, inside the process that decides what an agent may run.
   `check-publishable.sh` fails if any appears.
-
-## Not published to npm — until 0.3.2
-
-*(kept for the record: this section described the state before the above.)*
-
-There is no `npm publish` step and no `NPM_TOKEN` anywhere in CI. The release is
-GitHub binaries and a git tag. Adding a registry publish is a decision about
-distribution, not a missing chore.
-
-It was decided for 0.3.1, and first carried out for 0.3.2: published by hand, then automated by
-`publish-npm.yml` for every release after it.

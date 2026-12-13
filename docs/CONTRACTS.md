@@ -4215,6 +4215,7 @@ none of the fields below, and its records are byte-for-byte what they were.
 | `deadline_share` | after a step, when `deadline_share` (default 0.5) of the `--deadline` budget has passed; never without a deadline | per `carry` |
 | `truncated` | the reply or a tool call hit the output token limit after truncation retries were exhausted | per `carry` |
 | `leg_wall` | a compaction leg boundary would advance past `max_legs` (default 3) without finishing | per `carry` |
+| `no_change` | a write-capable role answers without changing any file in the worktree (or stops on `[verify] require_change`) | per `carry` |
 
 **What is carried** — `carry = "conversation"` (the default since v2): the
 conversation as it stands, with a takeover note appended on the steering
@@ -4244,7 +4245,7 @@ role without the block takes no new code path.
 `depth`, `trigger`, `at_step`, `from` and `to` (`{ model, endpoint }`),
 `carried` (`handover` | `context`), `handover_chars`, `elapsed_ms` (from the
 start of the run's `--deadline` clock, or of the turn), `max_steps_total_after`
-(only when the move raised the wall), `detail` (`stuck` only: `failures` |
+(only when the move raised or capped the wall via `max_steps` or `max_steps_after`), `detail` (`stuck` only: `failures` |
 `no_progress`), `tokens_before` (`{ input, output }`, the backend's count so
 far, when it reported one) and `handover` (the text, under `[audit] record =
 "full"` only). The record's `ts` is the time of the move. The tokens after

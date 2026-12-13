@@ -4844,6 +4844,7 @@ const HANDOVER_WHY: Record<EscalateTrigger, string> = {
   deadline_share: "the declared share of the time budget is spent and the task is not done",
   truncated: "the previous model repeatedly hit the output token limit before completing an answer or tool call",
   leg_wall: "the previous model spent multiple compaction legs without finishing",
+  no_change: "the previous model answered without changing any file in the worktree",
 };
 
 export interface TakeoverInput {
@@ -7069,6 +7070,7 @@ async function agenticTurn(
   let stepsAtLastConverge = convergeAt - loop.converge_refire;
   // Signatures of the last few calls, to notice a model going in circles.
   const recentCalls: string[] = [];
+  const recentCallOutputs: string[] = [];
   // The prose the last step showed, so an identical next one is not repeated.
   let lastRationale = "";
   let usedModel = route.model;
@@ -8059,6 +8061,13 @@ async function agenticTurn(
       maxTotal = steps + floor;
       raisedTo = maxTotal;
     }
+    if (escalateDecl.max_steps_after !== undefined) {
+      const cap = steps + escalateDecl.max_steps_after;
+      if (cap < maxTotal) {
+        maxTotal = cap;
+        raisedTo = maxTotal;
+      }
+    }
     let handover = "";
     if (keepContext && trigger !== "apparatus") {
       const cpText = grindOn
@@ -8134,7 +8143,7 @@ async function agenticTurn(
           (keepContext
             ? " with the conversation so far" + (handover ? ` and a ${handover.length}-character note` : "")
             : ` with a ${handover.length}-character handover`) +
-          (raisedTo !== undefined ? ` (step ceiling raised to ${raisedTo})` : "")
+          (raisedTo !== undefined ? ` (step ceiling set to ${raisedTo})` : "")
       )
     );
     active = escalateDecl;
@@ -8159,11 +8168,13 @@ async function agenticTurn(
     // The new model starts with clean loop-detection state: the old model's
     // repetition is not the new model's.
     recentCalls.length = 0;
+    recentCallOutputs.length = 0;
     callsSinceWrite = 0;
     callsAtLastNudge = 0;
     consecutiveMalformed = 0;
     consecutiveEmpty = 0;
     consecutiveCut = 0;
+    cutOut = false;
     truncationRetried = false;
     stepDownEffort = undefined;
     noneStepsThisLeg = 0;
@@ -9857,6 +9868,26 @@ async function agenticTurn(
           continue;
         }
       }
+      if (
+        escalateDecl?.on.includes("no_change") &&
+        !sub?.readOnly &&
+        result.code === 0 &&
+        !providerRefused &&
+        !emptyTerminus &&
+        lastFinishReason !== "length"
+      ) {
+        const declaredTools = Array.isArray(config.roles[role]?.tools) ? config.roles[role]!.tools! : [];
+        const writeCapable =
+          offered.has("write") ||
+          offered.has("edit") ||
+          declaredTools.includes("write") ||
+          declaredTools.includes("edit");
+        const changedSomething = touchedFiles || shellTouchedWorktree || shellMayHaveTouched;
+        if ((noChangeStopped || (writeCapable && !changedSomething)) && escalateNow("no_change", { lastNote: result.content })) {
+          noChangeStopped = false;
+          continue;
+        }
+      }
 
       // Measured at the end of the turn, from git — never the model's account.
       // Nothing may be still held back when the turn ends: a folded chunk
@@ -9904,12 +9935,17 @@ async function agenticTurn(
 
     // Stalled? Repeating one call verbatim is not progress, and on autopilot
     // it would burn the whole budget in a circle.
+    const bashPollingProgress =
+      result.toolCalls[0]?.name === "bash" &&
+      recentCallOutputs.length >= loop.stall_repeats &&
+      new Set(recentCallOutputs.slice(-loop.stall_repeats)).size > 1;
     const repeatingVerbatim =
       result.toolCalls.length > 0 &&
       recentCalls.length >= loop.stall_repeats &&
       recentCalls
         .slice(-loop.stall_repeats)
-        .every((sig) => sig === callSignature(result.toolCalls[0]));
+        .every((sig) => sig === callSignature(result.toolCalls[0])) &&
+      !bashPollingProgress;
 
     // Verbatim repetition is the easy case and the rarer one. The shape a real
     // run produces is an ALTERNATION: `sleep 5` then `ps aux | grep make` then
@@ -9923,10 +9959,14 @@ async function agenticTurn(
     // it. The write condition is what keeps genuine multi-tool work out of this
     // — a read/edit rhythm that is changing files is progress, however
     // repetitive it looks.
+    const cyclingOutputsProgress =
+      recentCallOutputs.length >= STALL_WINDOW &&
+      new Set(recentCallOutputs.slice(-STALL_WINDOW)).size > STALL_DISTINCT;
     const cycling =
       recentCalls.length >= STALL_WINDOW &&
       new Set(recentCalls.slice(-STALL_WINDOW)).size <= STALL_DISTINCT &&
-      callsSinceWrite >= STALL_WINDOW;
+      callsSinceWrite >= STALL_WINDOW &&
+      !cyclingOutputsProgress;
 
     const stalled = repeatingVerbatim || cycling;
 
@@ -10699,6 +10739,10 @@ async function agenticTurn(
         tool_name: call.name,
       };
       working.push(observation);
+      recentCallOutputs.push(`${outcome.code}|${outcome.content.slice(0, 256)}|${outcome.content.slice(-256)}`);
+      if (recentCallOutputs.length > Math.max(loop.stall_repeats * 2, STALL_WINDOW)) {
+        recentCallOutputs.shift();
+      }
       if (mask) {
         observationSeq++;
         // A change to the worktree is what "acted on" means for a failure

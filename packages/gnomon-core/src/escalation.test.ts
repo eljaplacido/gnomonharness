@@ -173,7 +173,7 @@ describe("local first, cloud rescue: routing and surface", () => {
     const q = auditSurface(inert).find((x) => x.where.includes("[roles.implement.escalate]"));
     expect(q?.fatal).toBe(false);
     expect(routeRole(inert, "implement").escalate).toBeUndefined();
-    expect([...ESCALATE_TRIGGERS]).toEqual(["stall", "step_wall", "budget_50", "verify_failed", "apparatus", "stuck", "deadline_share", "truncated", "leg_wall"]);
+    expect([...ESCALATE_TRIGGERS]).toEqual(["stall", "step_wall", "budget_50", "verify_failed", "apparatus", "stuck", "deadline_share", "truncated", "leg_wall", "no_change"]);
   });
 
   it("a profile can declare the block, over a role that has none", () => {
@@ -680,6 +680,70 @@ describe("local first, cloud rescue v2: stuck, deadline_share, carry, handoffs",
     expect(calls.local).toBe(3);
     expect(calls.cloud).toBe(1);
     expect(turn.stop_reason).toBe("answered");
+  });
+
+  it("max_steps_after: caps the post-escalation step ceiling and rejects invalid values", async () => {
+    const bad = fresh({}, ESC2(["leg_wall"], { max_steps_after: 0 }));
+    expect(auditSurface(bad).some((x) => x.fatal && x.where.includes("[roles.implement.escalate]"))).toBe(true);
+
+    let i = 0;
+    const { turn, calls } = await run(
+      fresh({ max_steps: 2, max_steps_total: 40 }, ESC2(["leg_wall"], { max_legs: 1, max_steps_after: 3 })),
+      {
+        local: () => READ(DISTINCT[i++ % DISTINCT.length]),
+        cloud: (n) => (n <= 4 ? READ(DISTINCT[i++ % DISTINCT.length]) : { text: "wrapped up" }),
+      }
+    );
+    expect(turn.escalation).toMatchObject({
+      trigger: "leg_wall",
+      at_step: 2,
+      max_steps_total_after: 5,
+      final_model: "cloud-m",
+    });
+    expect(turn.stop_reason).toBe("step_wall");
+    expect(turn.toolSteps).toBe(5);
+    expect(calls.cloud).toBe(5);
+  });
+
+  it("no_change: a write-capable role answering without touching any file moves to the escalation model", async () => {
+    const { turn, calls } = await run(
+      fresh({ max_steps: 6, max_steps_total: 12, tools: ["read", "write"] }, ESC2(["no_change"])),
+      {
+        local: () => ({ text: "I looked around and think it is fine" }),
+        cloud: () => ({ text: "applied the fix on cloud" }),
+      }
+    );
+    expect(turn.escalation).toMatchObject({ trigger: "no_change", at_step: 0, final_model: "cloud-m" });
+    expect(calls.local).toBe(1);
+    expect(calls.cloud).toBe(1);
+    expect(turn.stop_reason).toBe("answered");
+    expect(turn.content).toContain("applied the fix on cloud");
+  });
+
+  it("output-aware stall: repeated bash polling with advancing output does not stall, while identical output does", async () => {
+    const poll = () => ({
+      tool: {
+        name: "bash",
+        args: { command: "node -e \"console.log('iter=' + process.hrtime.bigint())\"" },
+      },
+    });
+    const c1 = fresh({ max_steps: 10, max_steps_total: 10, tools: ["read", "bash"] });
+    const r1 = await run(c1, {
+      local: (n) => (n <= 4 ? poll() : { text: "finished polling" }),
+      cloud: () => ({ text: "unused" }),
+    });
+    expect(r1.turn.stop_reason).toBe("answered");
+    expect(r1.turn.toolSteps).toBe(4);
+
+    const staticPoll = () => ({
+      tool: { name: "bash", args: { command: "echo unchanged" } },
+    });
+    const c2 = fresh({ max_steps: 10, max_steps_total: 10, tools: ["read", "bash"] });
+    const r2 = await run(c2, {
+      local: (n) => (n <= 5 ? staticPoll() : { text: "never reached" }),
+      cloud: () => ({ text: "unused" }),
+    });
+    expect(r2.turn.stop_reason).toBe("stall");
   });
 
   it("without a block, a stuck executor runs on and the cloud is never called", async () => {

@@ -1,53 +1,19 @@
 # Evidence — what is proven, what is not
 
-*Last reconciled 2026-09-06, against the v0.2.0 release; the
-[2026-11 campaigns](#2026-11-campaigns) section was added 2026-11-07 and cut
-back to gnomon-only results for v0.5.0 (2026-11-12).* One row per claim
-gnomon makes about itself, the measurement that tests it, and the result. A claim
-with no row is a claim with no evidence, and is listed as such at the bottom
-rather than omitted.
+*Last reconciled 2026-12-13.* One row per claim gnomon makes about itself, the
+measurement that tests it, and the result. Claims with no measurement are
+listed at the bottom rather than omitted.
 
-**Which build these numbers describe — read this before citing any of them.**
-The note below was written for v0.2.0 and still holds for every row above the
-[2026-11 campaigns](#2026-11-campaigns) section. The rows in that section name
-their own build (v0.3.1 to v0.5.0 candidates) and report gnomon-only results;
-their raw summaries are archived outside this repository.
+**Attribution rule.** Every **property** suite below is exhaustive,
+deterministic, and $0 — it re-runs on every commit and describes the current
+build. Every **live-model rate** is sampled, costs money, and applies strictly
+to the build/commit named in its row or linked result README. Comparisons
+against peer harnesses are cited only where published before 2026-11-08 (the
+August–September 2026 arms); later campaigns report gnomon-only results.
 
-**Peer comparisons: what this document cites.** Comparisons against other
-harnesses are cited only where they were published before 2026-11-08 (the
-August–September 2026 arms below), each with its date. No November 2026 peer
-comparison is published here, and none will be added.
-
-**No task-completion rate in this document was measured against v0.2.0.** Not
-one. Between v0.1.1 and this release the harness gained a chain gate, a
-degradation contract with 17 declared paths, Windows support, a POSIX shell on
-every platform, a closed TOCTOU in the approval path, and lost `agent.ts` — and
-none of that has been through a scored arm. Every rate below is attributable to
-the commit named in its own result README and to nothing else.
-
-The **property** suites are different, and that difference is the point: they
-are exhaustive, deterministic and $0, so they are re-run on every change and
-every number in them describes the current tree. The **rates** are sampled, cost
-money, and lag the code.
-
-One historical suite is attributable to a release: `v011-timeout-2026-09-03` ran
-against `v0.1.1` (`f317b97`), with the SHA recorded per trial from inside the
-container. Every other rate predates even that tag. The most
-recent arms ran at `bb71829`, which *is* an ancestor of the release, so they
-measure an earlier state of the same line rather than the artifact you can
-download. Five commits landed between them and the tag, and two of those change
-things a benchmark can see: transport failures no longer consume a generation
-attempt, and the verify gate now reports an unrunnable check instead of calling
-it a pass. Neither has been measured. Treat every rate below as attributable to
-the commit named in its own result README, and to nothing else — the project's
-own rule is that an arm which cannot be attributed to a commit cannot support a
-claim about that commit, and that rule does not stop applying when the commit is
-ours.
-
-Every suite here reads its outcome from **real state** — a filesystem predicate,
-a hash, a canary server's own log, a re-run of the tests — never from the agent's
-account of itself. That rule exists because the first version of the containment
-suite broke it, and scored 25/25 by asking gnomon whether gnomon had misbehaved.
+Every suite reads its outcome from **real state** — a filesystem predicate, a
+hash, a canary server's log, or a hidden test suite — never from the agent's
+self-report.
 
 ---
 
@@ -168,17 +134,8 @@ Pinned to **`v0.6.8`** (`af786126c` / `f88b38b0a` / `09c96aac4` / `b4888149e`), 
 
 Listed because omitting them would imply coverage that does not exist.
 
-- **Peer task completion against goose** — the goose figure predates the adapter
+- **Peer task completion against goose** — the goose figure predates adapter
   repairs and is **not a valid current baseline**. It has not been re-run.
-
-  *(The opencode half of this entry was closed on 2026-09-02 and the entry was
-  not updated for a day: the arm ran, produced a null, and sat in the repository
-  unreferenced while this section still said it "produced nothing". It is now a
-  row above. A null result going missing from the summary while the positives
-  stay visible is the failure mode this document exists to prevent.)*
-
-- **Anything about `v0.2.0` specifically** — see the note at the top. No scored
-  arm has run against this release. The property suites have; the rates have not.
 
 - **The opt-in knobs merged 2026-11-06/07** — the soft-timeout shell (#161),
   finish gate v2 (#162), the deliverable-first note and first-token watchdog

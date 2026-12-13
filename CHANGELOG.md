@@ -26,6 +26,19 @@
 
 ## [Unreleased]
 
+## [0.6.11] — 2026-12-13
+
+Long-horizon reliability (`H1b`–`H6`), bounded hybrid escalation, runtime robustness audit, and docs/website cleanup.
+
+- **Dynamic reasoning step-down & per-leg latch (`#346`, `#348`, `#349`):** steps `reasoning_effort` down `high → low → none` on thinking-budget truncation and restores after tool calls, latching at `"none"` per leg after repeat step-downs (`0/8` truncation across Terminal-Bench 4.0 long-horizon sweeps, down from `4/8`).
+- **Bounded hybrid escalation & stall detection (`#346`, `#351`):** adds `truncated`, `leg_wall`, and `no_change` triggers plus `[roles.<name>.escalate] max_steps_after` budget cap (`conformance/escalation_record.json`, `docs/CONTRACTS.md` §42); upgrades `bash` polling stall detection to be output-aware so legitimate progress polling is not falsely killed.
+- **Long-horizon context & verification (`#346`, `#347`):** adds opt-in `[context] leg_ledger = true` structured checkpoints, `[context] max_tool_output_bytes` spill-to-disk (`-16%` wall time on GX10), and `[verify] require_exec_after_last_write = true`.
+- **Closed-loop incident regression trials (`#350`):** extends `gnomon improve --incidents` to mine `turn_stall` and `turn_truncated` audit failures into regression trials (`conformance/incident_trials.json`, `conformance/proposals.json`, `docs/CONTRACTS.md` §60.2; `4/4` passed in live local `gnomon eval`).
+- **End-to-end runtime & stack audit (`#352`):** resets `cutOut = false` on escalation; excludes `.gnomon-out`/`.gnomon-proposals`/`.gnomon-skills` from `worktreeStampOf`; bounds `webfetchTool` (combined `AbortSignal.any`, redirect body cancellation, 2 MiB streaming cap) and `mcp__*` outputs; fixes `bashTool` abort/timer listener leaks; prevents `writeProposal` input mutation; normalizes `memoryRead` paths.
+- **Docs & website cleanup (`#353`):** strips diary notes and stale pre-release caveats across `README.md`, `GETTING_STARTED.md`, `docs/POSITIONING.md`, `docs/DESIGN.md`, `docs/ROADMAP.md`, `docs/RELEASING.md`, and `docs/EVIDENCE.md`; syncs `llms.txt` and `site/` to `v0.6.11`.
+
+`.gnomon/ci.sh` passes on the release commit (**5,572 tests**: 5,449 TypeScript + 123 Rust).
+
 ## [0.6.10] — 2026-12-12
 
 Hybrid escalation fixes, session-resume UX, Augur/Basalt local-engine ergonomics, and live `v0.6.9` evidence.

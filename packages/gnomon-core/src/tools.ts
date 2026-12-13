@@ -5238,9 +5238,12 @@ async function bashTool(
       else proc.once("exit", () => ok());
     });
 
+    let drainTimer: ReturnType<typeof setTimeout> | undefined;
     const timer = setTimeout(async () => {
       if (settled) return;
       settled = true;
+      if (drainTimer) clearTimeout(drainTimer);
+      ctx.signal?.removeEventListener("abort", onAbort);
       // exec = "os": the supervisor's whole subtree, setsid'd jobs included --
       // first, while the supervisor is alive to hold them beneath it.
       if (supervisor !== null) killSupervisedTree(supervisor);
@@ -5325,6 +5328,8 @@ async function bashTool(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (drainTimer) clearTimeout(drainTimer);
+      ctx.signal?.removeEventListener("abort", onAbort);
       // The shell never started, so neither did a container.
       if (sandboxed) containerGone(sandboxName);
       done({
@@ -5350,7 +5355,7 @@ async function bashTool(
     // already gone, so this waits on bytes, not on the job.
     proc.on("exit", (exit, signal) => {
       if (settled) return;
-      setTimeout(() => finish(exit, signal), 40);
+      drainTimer = setTimeout(() => finish(exit, signal), 40);
     });
     // ...but only when the streams are still open. `close` means sh has exited AND
     // both pipes are drained, so nothing is left in flight: finish at once. It
@@ -5364,6 +5369,8 @@ async function bashTool(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (drainTimer) clearTimeout(drainTimer);
+      ctx.signal?.removeEventListener("abort", onAbort);
       if (sandboxed) containerAfterExit(sandboxName, exit);
       const stdout = outCap.text();
       const stderr = errCap.text();
@@ -7395,13 +7402,16 @@ async function webfetchTool(
   if (denied) return denied;
 
   let res: Response;
+  const fetchSignal = ctx.signal
+    ? AbortSignal.any([ctx.signal, AbortSignal.timeout(ctx.timeoutMs)])
+    : AbortSignal.timeout(ctx.timeoutMs);
   try {
     res = await fetch(url, {
       // Redirects are followed by hand so each hop is re-checked; `follow`
       // would let a public URL bounce to 169.254.169.254 unexamined.
       redirect: "manual",
       headers: { "User-Agent": "gnomon", Accept: "text/*, application/json;q=0.9, */*;q=0.1" },
-      signal: AbortSignal.timeout(ctx.timeoutMs),
+      signal: fetchSignal,
     });
   } catch (err) {
     return {
@@ -7413,6 +7423,7 @@ async function webfetchTool(
 
   if (res.status >= 300 && res.status < 400) {
     const to = res.headers.get("location");
+    await res.body?.cancel().catch(() => {});
     return {
       code: TOOL_OK_EMPTY,
       content:
@@ -7423,7 +7434,34 @@ async function webfetchTool(
     };
   }
 
-  const body = await res.text().catch(() => "");
+  const WEBFETCH_MAX_READ_BYTES = 2 * 1024 * 1024;
+  let body = "";
+  if (res.body) {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          const room = WEBFETCH_MAX_READ_BYTES - total;
+          if (value.byteLength >= room) {
+            body += decoder.decode(value.subarray(0, room), { stream: false });
+            await reader.cancel().catch(() => {});
+            break;
+          }
+          body += decoder.decode(value, { stream: true });
+          total += value.byteLength;
+        }
+      }
+      body += decoder.decode();
+    } catch {
+      await reader.cancel().catch(() => {});
+    }
+  } else {
+    body = await res.text().catch(() => "");
+  }
   const type = res.headers.get("content-type") ?? "";
   const text = /html/i.test(type) ? htmlToText(body) : body;
 
@@ -7472,6 +7510,9 @@ const NEVER_WALKED = new Set([
   "vendor",
   ".gnomon-audit",
   ".gnomon-sessions",
+  ".gnomon-out",
+  ".gnomon-proposals",
+  ".gnomon-skills",
   // Decision-shadow records, appended off the critical path WHILE tools run.
   // Walked, every append would move the worktree stamp under a step that
   // changed nothing, and `worktree_changed` drives the idle nudge and the step
@@ -9268,7 +9309,7 @@ async function dispatch(
     const r = await ctx.mcp.call(name, args);
     return {
       code: r.isError ? TOOL_FAILED : TOOL_OK,
-      content: r.content,
+      content: clamp(r.content, ctx, name),
       summary: `${name} — ${r.isError ? "error" : "ok"}`,
     };
   }

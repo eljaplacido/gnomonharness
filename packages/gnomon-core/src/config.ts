@@ -644,7 +644,8 @@ export type EscalateTrigger =
   | "stuck"
   | "deadline_share"
   | "truncated"
-  | "leg_wall";
+  | "leg_wall"
+  | "no_change";
 export const ESCALATE_TRIGGERS: readonly EscalateTrigger[] = [
   "stall",
   "step_wall",
@@ -655,6 +656,7 @@ export const ESCALATE_TRIGGERS: readonly EscalateTrigger[] = [
   "deadline_share",
   "truncated",
   "leg_wall",
+  "no_change",
 ];
 
 /** `[roles.<name>.escalate] carry`: what the escalated model is given. */
@@ -688,6 +690,12 @@ export interface EscalateDef extends FallbackDef {
    * the role's max_steps (one leg). Time is never extended.
    */
   max_steps?: number;
+  /**
+   * Optional ceiling on tool calls the escalated model may take after handoff.
+   * When declared, caps max_steps_total to steps + max_steps_after so a
+   * frontier escalation cannot consume the entire remaining role budget.
+   */
+  max_steps_after?: number;
   /**
    * What the escalated model is given. "conversation" (default): the
    * conversation as it stands, plus a handover note (why, the files changed,
@@ -4715,6 +4723,9 @@ for (const [roleName, rawRole] of Object.entries(config.roles ?? {})) {
           problems.push({ where, problem: `${k} must be a whole number of at least 1.`, fix: `${k} = ${ESCALATE_DEFAULTS[k]}`, fatal: true });
         }
       }
+      if (e.max_steps_after !== undefined && !(typeof e.max_steps_after === "number" && Number.isInteger(e.max_steps_after) && e.max_steps_after >= 1)) {
+        problems.push({ where, problem: `max_steps_after must be a whole number of at least 1.`, fix: `max_steps_after = 64`, fatal: true });
+      }
       if (e.deadline_share !== undefined && !(typeof e.deadline_share === "number" && e.deadline_share > 0 && e.deadline_share < 1)) {
         problems.push({ where, problem: `deadline_share must be a number between 0 and 1.`, fix: `deadline_share = 0.5`, fatal: true });
       }
@@ -5763,6 +5774,7 @@ export function routeRole(
       ...knobsOf(roleDef, escEndpoint, escKind),
       on,
       ...(typeof esc.max_steps === "number" && esc.max_steps > 0 ? { max_steps: Math.floor(esc.max_steps) } : {}),
+      ...(posInt(esc.max_steps_after) ? { max_steps_after: posInt(esc.max_steps_after) } : {}),
       carry: esc.carry === "handover" ? "handover" : ESCALATE_DEFAULTS.carry,
       stuck_failures: posInt(esc.stuck_failures) ?? ESCALATE_DEFAULTS.stuck_failures,
       stuck_steps: posInt(esc.stuck_steps) ?? ESCALATE_DEFAULTS.stuck_steps,
@@ -5782,6 +5794,7 @@ export function routeRole(
 export interface EscalateRoute extends RouteTarget {
   on: EscalateTrigger[];
   max_steps?: number;
+  max_steps_after?: number;
   carry: EscalateCarry;
   stuck_failures: number;
   stuck_steps: number;
