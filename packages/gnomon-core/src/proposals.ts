@@ -34,7 +34,7 @@
  */
 
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, readdirSync, renameSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ensureDirIn, identityOf, readExactIn, removeIn, sameIdentity, writeFileIn } from "./root_fs.js";
 import { recomputeManifest, manifestHash, parseToml, type GnomonConfig } from "./config.js";
@@ -518,11 +518,14 @@ export function writeProposal(config: GnomonConfig, input: NewProposal, now: Dat
   if (!(PROPOSAL_SOURCES as readonly string[]).includes(input.source)) throw new ProposalError(`source is one of ${PROPOSAL_SOURCES.join(", ")}`);
   const id = input.id ?? newProposalId(now);
   if (!PROPOSAL_ID.test(id)) throw new ProposalError("a proposal id is YYYYMMDDTHHMMSSmmmZ-xxxx");
-  if (Array.isArray(input.diff)) {
-    for (const d of input.diff) if (d && typeof d === "object" && d.before_sha256 === undefined && typeof d.path === "string" && shapeProblem(d.path) === null) {
-      d.before_sha256 = currentSha(config, d.path);
-    }
-  }
+  const rawDiff = Array.isArray(input.diff) ? input.diff : [];
+  const resolvedDiff: ProposalDiffEntry[] = rawDiff.map((d) => {
+    const before =
+      d && typeof d === "object" && d.before_sha256 === undefined && typeof d.path === "string" && shapeProblem(d.path) === null
+        ? currentSha(config, d.path)
+        : (d?.before_sha256 as string | null);
+    return { path: d?.path, before_sha256: before, after: d?.after, ...(d?.delete ? { delete: true as const } : {}) };
+  });
   const p: Proposal = {
     v: 1,
     id,
@@ -531,7 +534,7 @@ export function writeProposal(config: GnomonConfig, input: NewProposal, now: Dat
     rationale: text(input.rationale, "rationale", PROPOSAL_LIMITS.rationale),
     created: now.toISOString(),
     source: input.source,
-    diff: (input.diff as ProposalDiffEntry[]).map((d) => ({ path: d?.path, before_sha256: d?.before_sha256 as string | null, after: d?.after, ...(d?.delete ? { delete: true as const } : {}) })),
+    diff: resolvedDiff,
     status: "pending",
   };
   if (input.improve !== undefined) {

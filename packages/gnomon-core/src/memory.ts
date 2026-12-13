@@ -235,7 +235,7 @@ export function memoryIndexBlock(entries: readonly MemoryEntry[], dirRel = ".gno
 /** The memory entry a `read` call opens, by id, or null. Mirrors skillRead (prompt_loop.ts). */
 export function memoryRead(call: { name: string; args: Record<string, unknown> }, gnomonDirName: string): string | null {
   if (call.name !== "read" || typeof call.args.path !== "string") return null;
-  const parts = call.args.path.replace(/\\/g, "/").replace(/^\.\//, "").split("/");
+  const parts = call.args.path.replace(/\\/g, "/").split("/").filter((s) => s.length > 0 && s !== ".");
   const at = parts.lastIndexOf(gnomonDirName);
   if (at < 0 || parts[at + 1] !== MEMORY_DIR || parts.length !== at + 3) return null;
   const file = parts[at + 2]!;
