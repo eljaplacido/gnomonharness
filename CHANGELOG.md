@@ -26,6 +26,16 @@
 
 ## [Unreleased]
 
+## [0.6.12] — 2026-12-13
+
+Generic engine telemetry persistence, local prefix-cache session forwarding, and opt-in KV-pressure compaction.
+
+- **Engine telemetry capture & audit persistence (`#355`):** captures engine-reported response headers (`x-augur-*` and generic engine telemetry) and end-of-stream telemetry payloads on both streaming SSE and JSON replies, persisting them into `volatile.model_calls` and `.gnomon-audit/` (`docs/CONTRACTS.md`).
+- **Local `x-session-id` forwarding (`#355`):** forwards a stable `x-session-id` header on loopback/local OpenAI-compatible endpoints so serving engines with radix/prefix KV caches can pin and reuse session prefixes across turns (`82% → 86%` prefix cache hit rate on live RTX 5090 FP8 runs).
+- **Opt-in KV-pressure compaction (`#355`):** adds `[context] compact_on_kv_pct` to trigger cache-aware compaction when an engine reports KV-cache pressure above the configured threshold (`-61.6%` peak KV pressure and `-50.0%` peak prompt tokens on live 16-cell `Qwen4-35B-A3B-FP8` RTX 5090 paired A/B; `-100%` KV saturation cliffs on 32-cell GX10 sweeps).
+
+`.gnomon/ci.sh` passes on the release commit (**5,578 tests**: 5,455 TypeScript + 123 Rust).
+
 ## [0.6.11] — 2026-12-13
 
 Long-horizon reliability (`H1b`–`H6`), bounded hybrid escalation, runtime robustness audit, and docs/website cleanup.
@@ -6397,7 +6407,9 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.10...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.12...HEAD
+[0.6.12]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.11...v0.6.12
+[0.6.11]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.10...v0.6.11
 [0.6.10]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.9...v0.6.10
 [0.6.9]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.8...v0.6.9
 [0.6.8]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.7...v0.6.8
