@@ -7051,6 +7051,7 @@ async function agenticTurn(
   let writeSinceLastExec = false;
   let unverifiedWriteHandedBack = false;
   let stepDownEffort: ReasoningEffort | undefined;
+  let noneStepsThisLeg = 0;
   let turnUsage: TokenUsage | undefined;
   let code = 0;
   let steps = 0;
@@ -8165,6 +8166,7 @@ async function agenticTurn(
     consecutiveCut = 0;
     truncationRetried = false;
     stepDownEffort = undefined;
+    noneStepsThisLeg = 0;
     verifyRounds = 0;
     deps.progress.start(`${escalateDecl.model} — escalated (${trigger})`);
     return true;
@@ -8632,7 +8634,7 @@ async function agenticTurn(
     if (result.code === 0 && result.toolCalls.length > 0 && cutCalls.length === 0) {
       truncationRetried = false;
       consecutiveCut = 0;
-      if (stepDownEffort === "none" && usedTarget.reasoningEffort !== "none") {
+      if (stepDownEffort === "none" && usedTarget.reasoningEffort !== "none" && noneStepsThisLeg < 2) {
         stepDownEffort = "low";
       }
     }
@@ -8715,6 +8717,7 @@ async function agenticTurn(
       let steppedTo: ReasoningEffort | undefined;
       if (nextStepDown) {
         stepDownEffort = nextStepDown;
+        if (nextStepDown === "none") noneStepsThisLeg++;
         steppedTo = nextStepDown;
         counters.reasoning_effort_stepdowns = (counters.reasoning_effort_stepdowns ?? 0) + 1;
       }
@@ -10095,6 +10098,10 @@ async function agenticTurn(
         escalateNow("leg_wall", { lastNote: result.content || lastRationale })
       ) {
         continue;
+      }
+      noneStepsThisLeg = 0;
+      if (stepDownEffort === "none" && usedTarget.reasoningEffort !== "none") {
+        stepDownEffort = "low";
       }
 
       // The window of the endpoint answering, when it declares one: a cloud

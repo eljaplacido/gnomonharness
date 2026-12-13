@@ -424,6 +424,54 @@ describe("review findings (2026-11-03)", () => {
     expect(rec.counters.reasoning_effort_stepdowns).toBe(2);
     expect(rec.output).toContain("done after recovery");
   });
+
+  it("latches reasoning_effort at none for the rest of the leg after a second none step-down, and reopens on the next leg", async () => {
+    const tool = (id: string, path: string, res: ServerResponse) =>
+      send(res, { tool_calls: [{ index: 0, id, type: "function", function: { name: "read", arguments: JSON.stringify({ path }) } }] }, "tool_calls");
+    const { url, bodies } = await stream((res, n) => {
+      if (n === 1) {
+        send(res, { reasoning_content: "first limit hit" });
+        send(res, {}, "length");
+      } else if (n === 2) {
+        send(res, { reasoning_content: "still truncated under low" });
+        send(res, {}, "length");
+      } else if (n === 3) {
+        tool("c3", "x1.txt", res);
+      } else if (n === 4) {
+        send(res, { reasoning_content: "truncated again after restore" });
+        send(res, {}, "length");
+      } else if (n === 5) {
+        tool("c5", "x2.txt", res);
+      } else if (n === 6) {
+        tool("c6", "x3.txt", res);
+      } else if (n === 7) {
+        tool("c7", "x4.txt", res);
+      } else {
+        send(res, { content: "done on leg 2" }, "stop");
+      }
+    });
+    const root = streamed(url);
+    for (const f of ["x1.txt", "x2.txt", "x3.txt", "x4.txt"]) writeFileSync(join(root, f), f + "\n");
+    const cfg = join(root, ".gnomon", "config.toml");
+    writeFileSync(cfg, readFileSync(cfg, "utf8").replace("stream = false\n", ""));
+    const roles = join(root, ".gnomon", "roles.toml");
+    writeFileSync(roles, readFileSync(roles, "utf8").replace("max_steps = 6\n", "max_steps = 3\nmax_steps_total = 10\n"));
+    const rec = await runTask(loadConfig(root), "read x1..x4", { role: "smol", yes: true });
+    expect(bodies).toHaveLength(8);
+    expect(bodies.map((b) => b.reasoning_effort)).toEqual([
+      undefined,
+      "low",
+      "none",
+      "low",
+      "none",
+      "none",
+      "none",
+      "low",
+    ]);
+    expect(rec.stop_reason).toBe("answered");
+    expect(rec.counters.reasoning_effort_stepdowns).toBe(3);
+    expect(rec.output).toContain("done on leg 2");
+  });
 });
 
 describe("the context window", () => {
