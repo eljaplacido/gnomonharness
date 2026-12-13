@@ -724,11 +724,10 @@ describe("local first, cloud rescue v2: stuck, deadline_share, carry, handoffs",
     const poll = () => ({
       tool: {
         name: "bash",
-        args: { command: "node -e \"const fs=require('fs');const n=(+fs.readFileSync('tick.txt','utf8')||0)+1;fs.writeFileSync('tick.txt',String(n));console.log('iter='+n)\"" },
+        args: { command: "node -e \"console.log('iter=' + process.hrtime.bigint())\"" },
       },
     });
     const c1 = fresh({ max_steps: 10, max_steps_total: 10, tools: ["read", "bash"] });
-    writeFileSync(join(c1.gnomonDir, "..", "tick.txt"), "0");
     const r1 = await run(c1, {
       local: (n) => (n <= 4 ? poll() : { text: "finished polling" }),
       cloud: () => ({ text: "unused" }),
