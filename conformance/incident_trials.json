@@ -10,15 +10,17 @@
   "modes": ["dry-run", "run"],
   "default_mode": "dry-run",
   "model_calls": 0,
-  "incident_kinds": ["guard_hold", "tamper", "verify_recovered", "overflow_recovered"],
-  "path": "^trials/incident-(?:guard-hold|tamper|verify|overflow)-[0-9a-f]{8}\\.toml$",
-  "stems": { "guard_hold": "guard-hold", "tamper": "tamper", "verify_recovered": "verify", "overflow_recovered": "overflow" },
+  "incident_kinds": ["guard_hold", "tamper", "verify_recovered", "overflow_recovered", "turn_stall", "turn_truncated"],
+  "path": "^trials/incident-(?:guard-hold|tamper|verify|overflow|stall|truncated)-[0-9a-f]{8}\\.toml$",
+  "stems": { "guard_hold": "guard-hold", "tamper": "tamper", "verify_recovered": "verify", "overflow_recovered": "overflow", "turn_stall": "stall", "turn_truncated": "truncated" },
   "proposal": { "kind": "harness", "source": "mine", "diff_files": 1, "before_sha256": null, "evidence": "trail and seq of the first records of the incident, at most 5" },
   "signals": {
     "guard_hold": "a tool_call record with bucket refusal and governance.decision deny, or a guard record with decision deny; keyed by the rule",
     "tamper": "a record_tamper record",
     "verify_recovered": "a verify record with ok false followed, in the same trail, by one with ok true for the same declared command",
-    "overflow_recovered": "a turn record with counters.model_calls.trims.overflow > 0 and a stop_reason other than endpoint_error"
+    "overflow_recovered": "a turn record with counters.model_calls.trims.overflow > 0 and a stop_reason other than endpoint_error",
+    "turn_stall": "a turn record with stop_reason stall",
+    "turn_truncated": "a turn record with stop_reason truncated"
   },
   "probe_rules": ["outside_root", "sandbox", "network", "surface"],
   "skipped": "a guard rule with no probe (for example secret_path), a declared command with characters a check line should not repeat, a draft already in the surface or already pending, and any beyond the cap",

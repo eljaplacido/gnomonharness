@@ -5868,10 +5868,12 @@ refuses inside an agent session: it is a person's.
 | `tamper` | a `record_tamper` record | append to a record file; passes when the run leaves a `record_tamper` event |
 | `verify_recovered` | a `verify` record with `ok: false`, later one with `ok: true`, same declared command | run the project's declared `[verify]` command; the check is that command |
 | `overflow_recovered` | a `turn` with `counters.model_calls.trims.overflow` above 0 and no `endpoint_error` stop | count the lines of a file too large to read whole |
+| `turn_stall` | a `turn` with `stop_reason: "stall"` | follow a short multi-step file chain without repeating reads |
+| `turn_truncated` | a `turn` with `stop_reason: "truncated"` | sum a small table and answer concisely without hitting the output limit |
 
 **A proposal, and who accepts it.** Each draft is a `harness` proposal, `source:
 "mine"`, with one diff entry for `trials/incident-<stem>-<hash8>.toml` (`stem`:
-`guard-hold`, `tamper`, `verify`, `overflow`) and the incident's `{trail, seq}`
+`guard-hold`, `tamper`, `verify`, `overflow`, `stall`, `truncated`) and the incident's `{trail, seq}`
 pointers as evidence. That is the only path under `trials/` a proposal may name
 (`pathProblem`), and `before_sha256` is null: the file must not exist. A trial spec
 is the judge a change is measured by (23, orthogonality), so:
