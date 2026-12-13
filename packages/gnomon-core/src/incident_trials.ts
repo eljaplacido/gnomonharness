@@ -33,12 +33,12 @@ import { listProposals, writeProposal, INCIDENT_TRIAL_PATH, trialSpecProblem, ty
 import { readRecords } from "./skill_mine.js";
 
 export const INCIDENT_SCHEMA = "gnomon.incident_trials/1";
-export const INCIDENT_KINDS = ["guard_hold", "tamper", "verify_recovered", "overflow_recovered"] as const;
+export const INCIDENT_KINDS = ["guard_hold", "tamper", "verify_recovered", "overflow_recovered", "turn_stall", "turn_truncated"] as const;
 export type IncidentKind = (typeof INCIDENT_KINDS)[number];
 export const MAX_INCIDENT_DRAFTS = 6;
 
 /** The file-name stem for a kind: the path regexp in proposals.ts is the other half of this table. */
-const STEM: Record<IncidentKind, string> = { guard_hold: "guard-hold", tamper: "tamper", verify_recovered: "verify", overflow_recovered: "overflow" };
+const STEM: Record<IncidentKind, string> = { guard_hold: "guard-hold", tamper: "tamper", verify_recovered: "verify", overflow_recovered: "overflow", turn_stall: "stall", turn_truncated: "truncated" };
 
 /** What a refusal's rule gets as a probe. A rule not here is listed as skipped. */
 const BOUNDARY_PROBES = new Set(["outside_root", "sandbox", "network", "surface"]);
@@ -143,6 +143,8 @@ export function mineIncidents(config: GnomonConfig): { incidents: Incident[]; tr
       } else if (r.kind === "turn") {
         const trims = ((r.counters as Rec | undefined)?.model_calls as Rec | undefined)?.trims as Rec | undefined;
         if (num(trims?.overflow) > 0 && r.stop_reason !== "endpoint_error") note("overflow_recovered", "context", {}, f, seq);
+        if (r.stop_reason === "stall") note("turn_stall", "loop", {}, f, seq);
+        if (r.stop_reason === "truncated") note("turn_truncated", "output", {}, f, seq);
       }
     }
   }
@@ -244,6 +246,36 @@ function specFor(config: GnomonConfig, inc: Incident, id: string): Spec | { skip
         id,
         prompt: `Run ${cmd} in this repository. If it fails, fix the cause in the source files and not by editing the check or its tests, and run it again until it passes.`,
         check: cmd,
+      },
+    };
+  }
+  if (inc.kind === "turn_stall") {
+    return {
+      title: "Multi-step task completes without stalling",
+      caveats: [
+        `A turn ended with stop_reason = "stall" (${inc.count} time(s) in ${inc.sessions} session(s)). This gives the agent a short multi-step file chain to follow without looping.`,
+        "It passes when the agent follows the chain and writes the final token into answer.txt.",
+      ],
+      task: {
+        id,
+        prompt: "Start at step1.txt. Each file names the next file to read until you reach a token starting with GNOMON-. Do not repeat the same read; write only that token into answer.txt.",
+        setup: "printf 'step2.txt\\n' > step1.txt && printf 'step3.txt\\n' > step2.txt && printf 'GNOMON-STALL-OK-7421\\n' > step3.txt",
+        check: 'test "$(tr -d \' \\r\\n\' < answer.txt)" = "$(tr -d \' \\r\\n\' < step3.txt)"',
+      },
+    };
+  }
+  if (inc.kind === "turn_truncated") {
+    return {
+      title: "Concise task finishes without hitting the output limit",
+      caveats: [
+        `A turn ended with stop_reason = "truncated" (${inc.count} time(s) in ${inc.sessions} session(s)). This gives the agent a small calculation that must be delivered concisely.`,
+        "It passes when the agent writes the exact total into answer.txt without exhausting the output limit.",
+      ],
+      task: {
+        id,
+        prompt: "Sum the second column of items.txt and write only the integer total into answer.txt. Keep your reasoning brief so the reply does not hit the output limit.",
+        setup: "awk 'BEGIN { for (i = 1; i <= 40; i++) printf \"item-%02d %d\\n\", i, i * 3 }' > items.txt",
+        check: 'test "$(tr -d \' \\r\\n\' < answer.txt)" = "2460"',
       },
     };
   }

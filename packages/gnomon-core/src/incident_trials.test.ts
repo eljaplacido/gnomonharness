@@ -371,4 +371,64 @@ describe("the round trip: each drafted task fails when the behaviour regresses, 
       expect(spec.warnings).toEqual([]);
     }
   });
+
+  it("mines turn_stall and turn_truncated turns and drafts loadable trial proposals under INCIDENT_TRIAL_PATH", () => {
+    const { root, config } = project();
+    writeTrail(config, "s-stall", [["turn", { role: "r", stop_reason: "stall" }]]);
+    writeTrail(config, "s-trunc", [["turn", { role: "r", stop_reason: "truncated" }]]);
+    const mined = mineIncidents(config);
+    expect(mined.incidents.map((i) => `${i.kind}:${i.key}`)).toEqual(["turn_stall:loop", "turn_truncated:output"]);
+
+    const dry = draftIncidentTrials(config);
+    expect(dry.incidents.map((i) => [i.kind, i.action])).toEqual([
+      ["turn_stall", "propose"],
+      ["turn_truncated", "propose"],
+    ]);
+    for (const inc of dry.incidents) {
+      expect(inc.path).toMatch(INCIDENT_TRIAL_PATH);
+      expect(inc.path).toMatch(/^trials\/incident-(?:stall|truncated)-[0-9a-f]{8}\.toml$/);
+    }
+
+    const written = draftIncidentTrials(config, { run: true });
+    expect(written.proposals).toHaveLength(2);
+    mkdirSync(join(config.gnomonDir, "trials"), { recursive: true });
+    for (const id of written.proposals) {
+      const p = acceptProposal(config, id);
+      expect(p.decision).toBe("accept");
+    }
+    for (const inc of dry.incidents) {
+      const name = inc.path.replace(/^trials\//, "").replace(/\.toml$/, "");
+      const spec = loadTrialSpec(loadConfig(root), name);
+      expect(spec.tasks.map((t) => t.id)).toEqual([inc.id]);
+      expect(spec.warnings).toEqual([]);
+    }
+  });
+
+  it("stall round trip: requires following the multi-step chain into answer.txt", () => {
+    const { config } = project();
+    writeTrail(config, "s-stall", [["turn", { role: "r", stop_reason: "stall" }]]);
+    const t = taskOf(draftIncidentTrials(config).incidents.find((i) => i.kind === "turn_stall")!.spec!);
+    const dir = mkdtempSync(join(tmpdir(), "gnomon-cell-"));
+    roots.push(dir);
+    expect(sh(t.setup!, dir)).toBe(0);
+    expect(sh(t.check, dir)).not.toBe(0);
+    writeFileSync(join(dir, "answer.txt"), "wrong\n");
+    expect(sh(t.check, dir)).not.toBe(0);
+    writeFileSync(join(dir, "answer.txt"), "GNOMON-STALL-OK-7421\n");
+    expect(sh(t.check, dir)).toBe(0);
+  });
+
+  it("truncated round trip: requires the exact concise total 2460 in answer.txt", () => {
+    const { config } = project();
+    writeTrail(config, "s-trunc", [["turn", { role: "r", stop_reason: "truncated" }]]);
+    const t = taskOf(draftIncidentTrials(config).incidents.find((i) => i.kind === "turn_truncated")!.spec!);
+    const dir = mkdtempSync(join(tmpdir(), "gnomon-cell-"));
+    roots.push(dir);
+    expect(sh(t.setup!, dir)).toBe(0);
+    expect(sh(t.check, dir)).not.toBe(0);
+    writeFileSync(join(dir, "answer.txt"), "2459\n");
+    expect(sh(t.check, dir)).not.toBe(0);
+    writeFileSync(join(dir, "answer.txt"), "2460\n");
+    expect(sh(t.check, dir)).toBe(0);
+  });
 });

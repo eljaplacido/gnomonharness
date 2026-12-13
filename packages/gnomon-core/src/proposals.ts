@@ -233,7 +233,7 @@ const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
  * judge, so this path is a person's to accept: policy never accepts it
  * (improve_policy.ts, acceptProposal) and the agent never proposes it (writeProposal).
  */
-export const INCIDENT_TRIAL_PATH = /^trials\/incident-(?:guard-hold|tamper|verify|overflow)-[0-9a-f]{8}\.toml$/;
+export const INCIDENT_TRIAL_PATH = /^trials\/incident-(?:guard-hold|tamper|verify|overflow|stall|truncated)-[0-9a-f]{8}\.toml$/;
 
 /** Whether a proposal touches a trial spec: the judge. */
 export const touchesTrials = (p: Pick<Proposal, "diff">): boolean => p.diff.some((d) => d.path.startsWith("trials/"));
