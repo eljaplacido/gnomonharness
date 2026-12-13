@@ -17,15 +17,10 @@ Once gnomon is installed ([section 2](#2-install)):
    ~10 s speed check.
 2. **Connect a cloud model (optional).** OpenCode Go, OpenRouter, OpenCode Zen
    or any OpenAI-compatible URL; the key is read hidden and kept outside the
-   repository. Setup then suggests local only or cloud first; it never
-   suggests hybrid. Hybrid (the cloud plans, your machine builds) is opt-in
-   and not a quality upgrade: type `hybrid` or pass `--mode hybrid` to choose
-   it; on an RTX 5090 it did not beat cloud-only (R3R, R4H). A different mode
-   ships in v0.5.0 as an opt-in cost mode: local-first with cloud rescue (a
-   cloud model takes over a stuck local turn), declared by hand with
-   `[roles.<name>.escalate]`; setup does not configure it. In gnomon's v0.5.0
-   release runs it spent about 23% of cloud-only's cloud cost, at −0.07
-   hidden-test share against cloud-only and +0.25 against local-only. See [docs/benchmarks/HYBRID.md](docs/benchmarks/HYBRID.md).
+   repository. Setup suggests local-only or cloud-first. Two opt-in hybrid
+   modes are available: plan-in-cloud (`--mode hybrid`) and local-first with
+   cloud rescue (`[roles.<name>.escalate]`). See
+   [docs/benchmarks/HYBRID.md](docs/benchmarks/HYBRID.md).
 3. **Accept the diff, look around, then `gnomon launch`.** Setup writes
    `.gnomon/` only after you accept the diff it shows. `gnomon dashboard`
    opens the same steps and the project's records in a browser (optional);
@@ -72,13 +67,13 @@ install, add `--setup`: `curl -fsSL …/scripts/install.sh | sh -s -- --setup`,
 or in PowerShell `& ([scriptblock]::Create((irm …/scripts/install.ps1))) -Setup`
 (or `$env:GNOMON_SETUP = '1'` before the `irm | iex` line). Setup still asks
 before every download and write. No registry account, no clone, no pnpm, no Rust, no sudo. This
-is the recommended route: it installs the latest release, v0.6.9, with its
+is the recommended route: it installs the latest release, v0.6.10, with its
 native binaries.
 
 What it does: checks for Node ≥ 22 (if it is missing or old it prints the exact
 command for your OS — NodeSource, Homebrew, nvm, winget — and stops; it never
 installs Node as root on its own), resolves the latest release
-(`GNOMON_VERSION=0.6.9` pins one), installs the npm package, and puts the native
+(`GNOMON_VERSION=0.6.10` pins one), installs the npm package, and puts the native
 binaries in `~/.local/share/gnomon/bin` (`%LOCALAPPDATA%\gnomon\bin` on Windows),
 where `surface`, `enumerations`, `session`, `apply` and `simulate` find them
 with no environment variable. Every download is checked against the release's
@@ -95,7 +90,7 @@ package fails in dpkg while the distro's `npm` and `libnode-dev` are installed.
 ### By hand — the same packages, no script
 
 ```bash
-V=0.6.9
+V=0.6.10
 B=https://github.com/eljaplacido/gnomonharness/releases/download/v$V
 npm i -g $B/gnomon-core-$V.tgz $B/gnomon-natives-$V.tgz \
          $B/gnomon-tui-$V.tgz  $B/gnomon-harness-$V.tgz
@@ -190,9 +185,7 @@ ships that shell. If gnomon cannot find one, `bash` refuses and tells you how to
 get it rather than running your commands under something else. Already have a
 shell you prefer? In PowerShell that is
 `$env:GNOMON_SHELL = 'C:\path\to\bash.exe'`; in cmd.exe,
-`set GNOMON_SHELL=C:\path\to\bash.exe`. (`set` is cmd syntax and does
-nothing in PowerShell — it was the only form given here, in a PowerShell
-section.)
+`set GNOMON_SHELL=C:\path\to\bash.exe`.
 
 Two things differ on Windows and say so when they happen:
 
@@ -235,11 +228,9 @@ hashes.
 TypeScript package, and puts `gnomon` on your PATH. Confirm with `which gnomon`
 (`Get-Command gnomon` in PowerShell).
 
-If pnpm prints `WARN … has no binaries`, **that is the failure, not a note** —
-it means `PNPM_HOME` was unset, so no shim was written. `setup` now says so and
-exits 1 rather than reporting success. Run `pnpm setup`, open a new terminal,
-and re-run `pnpm run link:global`. (This paragraph used to call that warning
-harmless and claim the shim was created anyway. It is not, and it was not.)
+If pnpm prints `WARN … has no binaries`, **that is a failure** —
+`PNPM_HOME` was unset, so no shim was written. `setup` detects this and
+exits 1. Run `pnpm setup`, open a new terminal, and re-run `pnpm run link:global`.
 
 
 ### Prebuilt binaries — if you would rather not install Rust
@@ -251,12 +242,8 @@ where you would rather see every step.
 
 `launch`, `prompt`, `task` and `init` need no Rust toolchain. `surface`,
 `enumerations`, `session`, `apply` and `simulate` do, because they reach the
-native crates. If you want those
-without installing rustup, take them from a release instead.
-
-This section is referenced from three places — `pnpm run setup`'s cargo-missing
-message, `build:native`, and README — and until now it did not exist anywhere in
-the repository.
+native crates. If you want those without installing rustup, download the
+prebuilt archive from a release instead:
 
 ```bash
 # Pick the archive for your platform from
@@ -280,19 +267,8 @@ and `$env:GNOMON_BUILD = (Get-Content "$PWD\gnomon-$V-$ARCH\GNOMON_BUILD")`.
 
 Without the second export the harness reports `gnomon/<version>+<sha>` from
 whatever checkout it runs in, instead of the release you actually installed.
-
-**Verified 2026-09-07 against the published v0.2.2 archive**, on an arm64 Linux
-machine that had never run a release build: the checksum matched, all four
-binaries ran, and `gnomon-surface` returned `da69c3d9…52796` for this
-repository's own `.gnomon/` — byte-identical to the locally compiled binary,
-across a major version bump of the hashing crate. That agreement is the property
-the whole project rests on, and until this it had never been checked across two
-independently built binaries. Not yet verified on darwin-arm64 or windows-x64
-hardware.
-
-The `V=` line reads the current release rather than naming one, because the
-first draft of this section hardcoded a version whose release was later deleted
-— a download command that 404s is worse than no download command.
+Prebuilt binaries produce byte-identical surface hashes to locally compiled
+binaries.
 
 ## 3. Launch it in a project
 

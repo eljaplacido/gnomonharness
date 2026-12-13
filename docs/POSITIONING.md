@@ -7,15 +7,7 @@ to lose the people it attracts.
 
 ## What this is not
 
-**Not a leaderboard entry.** This line said "gnomon has not been run against
-SWE-bench, SWE-Lancer, Terminal-Bench or any other public suite, and no score is
-claimed here" from the day the file was written until 2026-09-05 — while three
-Terminal-Bench campaigns sat committed in the same repository. The project's own
-post-mortem called it the highest embarrassment-per-line in the corpus, because
-a reviewer who reads this page first discounts every number after it. It was
-still here for five days after that was written. This is the correction.
-
-What is actually true: gnomon **has** been run against Terminal-Bench, several
+**Not a leaderboard entry.** gnomon **has** been run against Terminal-Bench, several
 times, and **the task-completion result is null**. On equal terms against
 opencode — same 34 paired tasks, same model, same clock, same night, measured
 2026-09-02 on the v0.2 line — 50.0% against 47.1%, McNemar **p = 1.0000**
@@ -89,13 +81,14 @@ declared per role, hashed, and testable — the repository asserts them.
 change), or `never` (unattended). Every tool consults it. In a non-interactive
 run there is nobody to ask, so a gated call is refused rather than assumed.
 
-**4. Auditability is a primitive, and costs nothing when off.** `[audit]` is
-disabled by default. Enabled, every turn, tool call and approval decision is
-appended to a hash-chained JSONL trail carrying the surface hash. Altering a
-record is detectable — `gnomon audit verify` reports which sequence number
-broke. Measured on this machine in August 2026 (v0.1 era), a task with the
-trail on took 338ms against 354ms with it off: within run-to-run noise. Not
-re-measured on the current build.
+**4. Auditability is a primitive, with negligible overhead.** `[audit]` is
+enabled by default on scaffolded surfaces (`enabled = true`), and can be
+disabled when not needed. When enabled, every turn, tool call and approval
+decision is appended to a hash-chained JSONL trail carrying the surface hash.
+Altering a record is detectable — `gnomon audit verify` reports which sequence
+number broke. Measured on this machine in August 2026 (v0.1 era), a task with
+the trail on took 338ms against 354ms with it off: within run-to-run noise.
+Not re-measured on the current build.
 
 This is deliberately not sold as a compliance product. It provides the
 primitives an oversight regime needs — an append-only record, tamper-evidence,
@@ -132,7 +125,6 @@ provider-specific features.
 | **Sandboxed isolation** | OpenHands | `confined` is filesystem path containment, not a container. Opt-in `[sandbox] exec = "os"` (Linux Landlock + seccomp, macOS Seatbelt; fails closed on native Windows — use WSL2 or `docker`) and `exec = "docker"` contain `bash` with `network = false` and optional `reads = "scoped"` and `loopback = "deny"`, verifiable live via `gnomon security test --sandbox`. The default, `exec = "off"`, still runs `bash` on the host, where it reaches the network. |
 | **Ecosystem** | all of them | This is one repository. |
 | **Repo map / semantic context** | Aider, Cursor | Context is a sliding window over turns, not a ranked map of the repository. |
-| **A role chain that *gates*** | Devin, ForgeCode-style pipelines | Closed 2026-09-05. `[chain] gate` has three positions: `never` (apparatus failure only — what every existing surface has, and the default), `on_refusal` (a stage whose bucket is `refusal` stops it), and `on_check` (also a stage whose declared `[verify]` check did not pass). What it deliberately does NOT do is gate on a stage's *opinion*: a verifier reporting "this is wrong" in prose still exits 0, and reading its sentence would be instruction rather than capability. What stops the chain is a check that ran and failed. Not re-measured: [role-chain-2026-09-02](../benchmarks/results/role-chain-2026-09-02/README.md) found 48.7% vs 56.6% (p = 0.375) for a chain that could not gate, and says nothing about one that can. |
 
 ## Where it is genuinely ahead
 
@@ -145,7 +137,8 @@ Stated as narrowly as the evidence supports.
 - **Capability separation that is asserted rather than described.** Role tool
   lists, `write_allow`, `bash_allow`, `bash_deny`, and non-nesting delegation —
   each with a test that fails if the boundary moves.
-- **Tamper-evident trail with zero idle cost**, off by default.
+- **Tamper-evident trail**, enabled by default on scaffolded surfaces (and
+  disableable with zero idle cost).
 - **Published contracts.** Exit codes, enumerations and the manifest are
   fixtures in `conformance/`, and the README is tested against the
   implementation — every command it lists is dispatched, every default it
