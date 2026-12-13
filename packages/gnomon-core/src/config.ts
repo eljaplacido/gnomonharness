@@ -400,6 +400,14 @@ export interface ContextConfig {
    * returning a bounded excerpt with a `grep` pointer (default 32000, min 1024).
    */
   max_tool_output_bytes?: number;
+  /**
+   * Opt-in KV-cache pressure compaction threshold (integer 1..99, percent).
+   * When an inference server reports KV-cache utilization (e.g.
+   * `x-augur-kv-used-pct`, `x-kv-cache-used-pct`, or telemetry `kv_used_pct`)
+   * at or above this percentage, gnomon compacts working context proactively
+   * before the server hits 100% KV saturation. Absent by default (inert).
+   */
+  compact_on_kv_pct?: number;
 }
 
 /** config.toml [context.mask_observations] */
@@ -2038,6 +2046,12 @@ export function resolveMaxToolOutputBytes(config: GnomonConfig): number {
     : DEFAULT_MAX_TOOL_OUTPUT_BYTES;
 }
 
+/** `[context] compact_on_kv_pct`: declared integer 1..99, else undefined (off). */
+export function resolveCompactOnKvPct(config: GnomonConfig): number | undefined {
+  const v = (config.config.context as { compact_on_kv_pct?: unknown } | undefined)?.compact_on_kv_pct;
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 99 ? v : undefined;
+}
+
 /** Observation masking, fully resolved. */
 export interface ResolvedMasking {
   /** The newest tool results always kept verbatim. */
@@ -2341,6 +2355,8 @@ export interface RouteTarget {
   thinkCapTokens?: number;
   /** The output limit sent with each call; 0 or absent sends none. */
   maxTokens?: number;
+  /** Optional server-issued session-affinity header echoed back per session. */
+  engineSessionHeader?: { header: string; value: string };
   /**
    * The field the limit is sent as on an OpenAI-shaped endpoint. `max_tokens`
    * unless the endpoint refused it by name for `max_completion_tokens`.
@@ -3117,6 +3133,7 @@ const KEY_OWNER: Record<string, string> = {
   digest: "context",
   leg_ledger: "context",
   max_tool_output_bytes: "context",
+  compact_on_kv_pct: "context",
   todo_gate: "turn",
   allow_package_index: "sandbox",
 };
@@ -4156,6 +4173,23 @@ problems.push(...auditSandboxProfile(config));
       where: `${where} max_tool_output_bytes`,
       problem: `max_tool_output_bytes must be a whole number >= ${MIN_MAX_TOOL_OUTPUT_BYTES}; got ${JSON.stringify(ctx.max_tool_output_bytes)}.`,
       fix: `max_tool_output_bytes = 12000`,
+      fatal: true,
+    });
+  }
+
+  if (
+    ctx.compact_on_kv_pct !== undefined &&
+    !(
+      typeof ctx.compact_on_kv_pct === "number" &&
+      Number.isInteger(ctx.compact_on_kv_pct) &&
+      ctx.compact_on_kv_pct >= 1 &&
+      ctx.compact_on_kv_pct <= 99
+    )
+  ) {
+    problems.push({
+      where: `${where} compact_on_kv_pct`,
+      problem: `compact_on_kv_pct must be a whole number between 1 and 99; got ${JSON.stringify(ctx.compact_on_kv_pct)}.`,
+      fix: `compact_on_kv_pct = 80`,
       fatal: true,
     });
   }

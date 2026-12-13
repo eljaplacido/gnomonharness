@@ -32,6 +32,7 @@ import {
   resolveMasking,
   resolveDigest,
   resolveLegLedger,
+  resolveCompactOnKvPct,
   resolveMaxToolOutputBytes,
   OLLAMA_NUM_CTX_DEFAULT,
   resolveBootstrap,
@@ -479,6 +480,12 @@ export interface PromptState {
    * reads (CallLedger.knownTrim). Never consulted for an unresolved window.
    */
   tokenMeasured?: TokenCalibration;
+  /**
+   * Server-issued session-affinity headers (e.g. `x-augur-session-id` or
+   * `x-session-id`) keyed by endpoint URL, echoed back on subsequent turns of
+   * this session only. Absent when no server emitted one.
+   */
+  engineSessionIds?: Map<string, { header: string; value: string }>;
   /**
    * The session checklist, as the `todo` tool last left it.
    *
@@ -2141,6 +2148,7 @@ async function callEndpointObserved(
         detail: trace.detail,
         reasoningChars: trace.reasoningChars,
         finishReason: r.finishReason,
+        ...(r.engineTelemetry ? { engineTelemetry: r.engineTelemetry } : {}),
       });
     } catch {
       // A record that cannot be kept must not cost the call it describes.
@@ -2194,6 +2202,8 @@ async function callEndpointOnce(
     "Content-Type": "application/json",
     "User-Agent": harnessBuild(),
     "x-opencode-session": session ?? PROCESS_SESSION,
+    ...(isLocalEndpoint(target.url) ? { "x-session-id": session ?? PROCESS_SESSION } : {}),
+    ...(target.engineSessionHeader ? { [target.engineSessionHeader.header]: target.engineSessionHeader.value } : {}),
   };
   const apiKey = target.apiKeyEnv ? process.env[target.apiKeyEnv] : undefined;
 
@@ -2677,6 +2687,7 @@ async function callEndpointOnce(
       // reply with no text and no tool call -- the case it exists for.
       const promoted = !(s.content !== "" || raw.length > 0 || isEmptyReasoning(s.reasoning));
       const content = promoted ? s.reasoning : s.content;
+      const engineTelemetry = extractEngineTelemetry(res.headers, s.engineTelemetry);
       return {
         content,
         ...(promoted && content ? { reasoningOnly: true } : {}),
@@ -2686,6 +2697,7 @@ async function callEndpointOnce(
         rawToolCalls: raw,
         usage: s.usage,
         finishReason: s.finishReason,
+        ...(engineTelemetry ? { engineTelemetry } : {}),
         ...(!promoted && s.reasoning && !isEmptyReasoning(s.reasoning) ? { reasoning: s.reasoning } : {}),
         ...(s.reasoningFromParts ? { reasoningFromParts: true } : {}),
         ...streamedReplay(s, promoted, target),
@@ -2993,6 +3005,8 @@ export interface StreamedReply {
   usage?: TokenUsage;
   /** Cached and reasoning tokens, when the usage chunk carried them */
   usageDetail?: UsageDetail;
+  /** Optional engine telemetry payload carried in an SSE chunk (augur_telemetry / engine_telemetry / timings) */
+  engineTelemetry?: Record<string, unknown>;
   /** An `error` the server sent in place of a chunk */
   error?: { message: string; status?: number; type?: string };
   /** A finish_reason or [DONE] arrived, so the reply is whole */
@@ -3128,6 +3142,11 @@ export async function readChatStream(
     if (usage && (usage.input !== undefined || usage.output !== undefined)) out.usage = usage;
     const detail = readUsageDetail(chunk);
     if (detail) out.usageDetail = detail;
+    for (const tk of ["augur_telemetry", "engine_telemetry", "timings"] as const) {
+      if (chunk?.[tk] && typeof chunk[tk] === "object" && chunk[tk] !== null) {
+        (out.engineTelemetry ??= {})[tk] = chunk[tk];
+      }
+    }
     const choice = chunk?.choices?.[0];
     if (!choice) return;
     const delta = choice.delta ?? choice.message ?? {};
@@ -7665,9 +7684,23 @@ async function agenticTurn(
   const call = async (declared: typeof route.target) => {
     const effectiveTarget = (): RouteTarget => {
       const adapted = adaptTarget(state, declared);
-      return stepDownEffort && (adapted.kind ?? "ollama") !== "ollama"
-        ? { ...adapted, reasoningEffort: stepDownEffort }
-        : adapted;
+      const sessHdr = state.engineSessionIds?.get(adapted.url);
+      const withSess = sessHdr ? { ...adapted, engineSessionHeader: sessHdr } : adapted;
+      return stepDownEffort && (withSess.kind ?? "ollama") !== "ollama"
+        ? { ...withSess, reasoningEffort: stepDownEffort }
+        : withSess;
+    };
+    const recordEngineSignals = (url: string, tele?: Record<string, string | number>): void => {
+      if (!tele) return;
+      for (const h of ["x-augur-session-id", "x-session-id"] as const) {
+        const v = tele[h];
+        if (typeof v === "string" && v.trim() !== "") {
+          (state.engineSessionIds ??= new Map()).set(url, { header: h, value: v.trim() });
+          break;
+        }
+      }
+      const kv = readKvUsedPct(tele);
+      if (kv !== undefined) pendingKvPct = kv;
     };
     let target = effectiveTarget();
     if (thinkCap !== undefined && consecutiveThinkCuts < loop.max_consecutive_malformed) {
@@ -7688,6 +7721,7 @@ async function agenticTurn(
     );
     turnUsage = addUsage(turnUsage, r.usage);
     countUnmetered(r);
+    recordEngineSignals(target.url, r.engineTelemetry);
 
     // The template refused a system message after the first. Resent once with
     // gnomon's messages as user messages; see learnSteerRole. Checked again
@@ -7890,6 +7924,8 @@ async function agenticTurn(
   // Dropped-step digest (`[context] digest = true`): the counter exists only when armed.
   const digestOn = resolveDigest(config);
   const legLedgerOn = resolveLegLedger(config);
+  const compactOnKvPct = resolveCompactOnKvPct(config);
+  let pendingKvPct: number | undefined;
   if (digestOn) counters.digest = { trims: 0, steps: 0, chars: 0 };
   const noteDigest = (t: { digest?: { steps: number; chars: number } }): void => {
     if (!t.digest || !counters.digest) return;
@@ -8284,6 +8320,57 @@ async function agenticTurn(
               : deadlineNoteText(style, formatSpan(left), formatSpan(d.total_ms)) +
                 (missing.length > 0 ? ` ${deliverableNote(missing, style)}` : ""),
         });
+      }
+    }
+
+    if (compactOnKvPct !== undefined && pendingKvPct !== undefined && pendingKvPct >= compactOnKvPct) {
+      const kvPct = pendingKvPct;
+      pendingKvPct = undefined;
+      const next = escalation ? active : onFallback && route.fallback ? route.fallback : route.target;
+      const estBefore = estOf(working, next);
+      const legB = legBudget(resolveContext(config, next).max_context_tokens);
+      const budget = Math.max(512, Math.min(legB, Math.floor(estBefore * 0.6)));
+      const before = working.length;
+      const trimmed = trimWorking(working, budget, tokOptsFor(next), digestOn);
+      if (trimmed.dropped > 0) {
+        working.length = 0;
+        working.push(...trimmed.messages);
+        noteDigest(trimmed);
+        ledger.trimmed(working, {
+          why: "kv_pressure",
+          dropped: trimmed.dropped,
+          before: estBefore,
+          after: estOf(working, next),
+          budget,
+        });
+        if (legLedgerOn) {
+          for (let k = working.length - 1; k >= 0; k--) {
+            if (isLegLedger(working[k]!)) working.splice(k, 1);
+          }
+          working.push({
+            role: "system",
+            content: buildLegLedger({
+              leg,
+              stepsUsed: steps,
+              stepsLeft: Math.max(0, maxTotal - steps),
+              ...handoffChangedNow(),
+              checks: handoffChecks,
+              todos: state.todos ?? [],
+              ...(grindState.cp
+                ? { checkpoint: `A checkpoint of an earlier answer was saved (phase ${grindState.phase}).` }
+                : {}),
+            }),
+          });
+          counters.leg_ledger_updates = (counters.leg_ledger_updates ?? 0) + 1;
+        }
+        say(
+          paint(
+            deps.ui,
+            "gray",
+            `  [context] KV cache at ${kvPct}% (>= ${compactOnKvPct}%) — compacted ${trimmed.dropped} ` +
+              `of ${before} steps of working context`
+          )
+        );
       }
     }
 
@@ -12999,7 +13086,12 @@ export function extractEngineTelemetry(
   const out: Record<string, string | number> = {};
   const takeHeader = (key: string, value: string): void => {
     const k = key.toLowerCase();
-    if (k.startsWith("x-augur-") || k.startsWith("x-kv-cache-") || k === "x-cache-hit-rate") {
+    if (
+      k.startsWith("x-augur-") ||
+      k.startsWith("x-kv-cache-") ||
+      k === "x-cache-hit-rate" ||
+      k === "x-session-id"
+    ) {
       const n = Number(value);
       out[k] = Number.isFinite(n) && value.trim() !== "" ? n : value.slice(0, 120);
     }
@@ -13022,7 +13114,51 @@ export function extractEngineTelemetry(
       if (typeof v === "number" && Number.isFinite(v)) out[`timings.${k}`] = Math.round(v * 100) / 100;
     }
   }
+  for (const prefix of ["augur_telemetry", "engine_telemetry"] as const) {
+    const obj = json && typeof json[prefix] === "object" && json[prefix] !== null
+      ? (json[prefix] as Record<string, unknown>)
+      : undefined;
+    if (!obj) continue;
+    let kept = 0;
+    for (const [k, v] of Object.entries(obj)) {
+      if (kept >= 24 || k.length > 64) break;
+      if (typeof v === "number" && Number.isFinite(v)) {
+        out[`${prefix}.${k}`] = Math.round(v * 1000) / 1000;
+        kept++;
+      } else if (typeof v === "string" && v.trim() !== "") {
+        out[`${prefix}.${k}`] = v.slice(0, 120);
+        kept++;
+      }
+    }
+  }
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * Read a 0..100 KV-cache utilization percentage from generic engine telemetry
+ * headers or payloads (`x-augur-kv-used-pct`, `x-kv-cache-used-pct`,
+ * `augur_telemetry.kv_used_pct`, `engine_telemetry.kv_used_pct`).
+ */
+export function readKvUsedPct(telemetry?: Record<string, string | number>): number | undefined {
+  if (!telemetry) return undefined;
+  // Prefer post-turn pre-free batch occupancy from SSE/JSON telemetry over
+  // start-of-stream headers, which can be stale or 0.00 before the first batch.
+  const keys = [
+    "augur_telemetry.kv_used_pct",
+    "engine_telemetry.kv_used_pct",
+    "kv_used_pct",
+    "x-augur-kv-used-pct",
+    "x-kv-cache-used-pct",
+  ];
+  for (const k of keys) {
+    const raw = telemetry[k];
+    if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0 && raw <= 100) return raw;
+    if (typeof raw === "string") {
+      const n = Number(raw.trim().replace(/%$/, ""));
+      if (Number.isFinite(n) && n >= 0 && n <= 100) return n;
+    }
+  }
+  return undefined;
 }
 
 export function setEndpointBlock(

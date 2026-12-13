@@ -1,0 +1,223 @@
+import { describe, it, expect, afterEach } from "vitest";
+import http from "node:http";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  auditSurface,
+  loadConfig,
+  resolveCompactOnKvPct,
+} from "./config.js";
+import {
+  extractEngineTelemetry,
+  readKvUsedPct,
+  readChatStream,
+  runTask,
+} from "./prompt_loop.js";
+
+describe("generic engine telemetry & KV-pressure compaction", () => {
+  const dirs: string[] = [];
+  const servers: http.Server[] = [];
+
+  afterEach(async () => {
+    for (const s of servers.splice(0)) {
+      await new Promise<void>((resolve) => s.close(() => resolve()));
+    }
+    for (const d of dirs.splice(0)) {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it("extractEngineTelemetry returns undefined when no engine telemetry is present", () => {
+    expect(extractEngineTelemetry({ "content-type": "application/json" }, { id: "1" })).toBeUndefined();
+    expect(extractEngineTelemetry(undefined, undefined)).toBeUndefined();
+  });
+
+  it("extractEngineTelemetry captures generic headers and SSE/JSON telemetry payloads", () => {
+    const t = extractEngineTelemetry(
+      {
+        "X-Augur-Session-Id": "aug-99",
+        "X-Augur-Kv-Used-Pct": "82.5",
+        "X-Augur-Moe-Slots": "768",
+        "X-KV-Cache-Hit": "0.91",
+      },
+      {
+        augur_telemetry: { decode_tps: 41.72, dc_per_step: 209.32, mode: "v5_gnomon" },
+        timings: { predicted_per_second: 41.7 },
+      }
+    );
+    expect(t).toEqual({
+      "x-augur-session-id": "aug-99",
+      "x-augur-kv-used-pct": 82.5,
+      "x-augur-moe-slots": 768,
+      "x-kv-cache-hit": 0.91,
+      "timings.predicted_per_second": 41.7,
+      "augur_telemetry.decode_tps": 41.72,
+      "augur_telemetry.dc_per_step": 209.32,
+      "augur_telemetry.mode": "v5_gnomon",
+    });
+  });
+
+  it("readKvUsedPct reads numeric and percent-formatted KV metrics across header and payload keys", () => {
+    expect(readKvUsedPct(undefined)).toBeUndefined();
+    expect(readKvUsedPct({ "x-augur-kv-used-pct": 84.2 })).toBe(84.2);
+    expect(readKvUsedPct({ "x-kv-cache-used-pct": "91.5%" })).toBe(91.5);
+    expect(readKvUsedPct({ "engine_telemetry.kv_used_pct": 77 })).toBe(77);
+    expect(readKvUsedPct({ "x-augur-kv-used-pct": 12.0, "augur_telemetry.kv_used_pct": 88.5 })).toBe(88.5);
+    expect(readKvUsedPct({ "x-augur-kv-used-pct": 150 })).toBeUndefined();
+  });
+
+  it("readChatStream consumes keep-alive comments and extracts augur_telemetry chunks", async () => {
+    const encoder = new TextEncoder();
+    const sse = [
+      ": keep-alive\n\n",
+      `data: ${JSON.stringify({ choices: [{ delta: { content: "ok" } }] })}\n\n`,
+      `data: ${JSON.stringify({ choices: [], augur_telemetry: { kv_used_pct: 88.5, decode_tps: 42.1 } })}\n\n`,
+      `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}\n\n`,
+      "data: [DONE]\n\n",
+    ];
+    async function* gen() {
+      for (const s of sse) yield encoder.encode(s);
+    }
+    const res = await readChatStream(gen());
+    expect(res.complete).toBe(true);
+    expect(res.content).toBe("ok");
+    expect(res.engineTelemetry).toEqual({
+      augur_telemetry: { kv_used_pct: 88.5, decode_tps: 42.1 },
+    });
+  });
+
+  it("validates [context] compact_on_kv_pct in config.ts", () => {
+    const make = (ctxBlock: string) => {
+      const root = mkdtempSync(join(tmpdir(), "gnomon-kv-cfg-"));
+      dirs.push(root);
+      mkdirSync(join(root, ".gnomon"), { recursive: true });
+      writeFileSync(
+        join(root, ".gnomon", "config.toml"),
+        `[defaults]\nmodel = "m"\n\n[context]\n${ctxBlock}\n`
+      );
+      writeFileSync(
+        join(root, ".gnomon", "roles.toml"),
+        `[roles.implement]\nmodel = "m"\ntools = ["read"]\nmax_steps = 4\n`
+      );
+      writeFileSync(join(root, ".gnomon", "tools.toml"), `[[tools]]\nname = "read"\ndescription = "read"\n`);
+      writeFileSync(join(root, ".gnomon", "policy.toml"), `[approval]\ngate = "never"\n`);
+      writeFileSync(join(root, ".gnomon", "system.md"), "You are helpful.\n");
+      return loadConfig(root);
+    };
+
+    const good = make("compact_on_kv_pct = 80");
+    expect(resolveCompactOnKvPct(good)).toBe(80);
+    expect(auditSurface(good).filter((p) => p.where.includes("compact_on_kv_pct"))).toEqual([]);
+
+    const bad = make("compact_on_kv_pct = 100");
+    expect(resolveCompactOnKvPct(bad)).toBeUndefined();
+    expect(auditSurface(bad).some((p) => p.where.includes("compact_on_kv_pct") && p.fatal)).toBe(true);
+  });
+
+  it("captures SSE engine telemetry into model_calls/audit, sends x-session-id on local endpoints, and compacts on KV pressure", async () => {
+    const seenSessionHeaders: Array<string | undefined> = [];
+    const seenClientSessionIds: Array<string | undefined> = [];
+    let callIdx = 0;
+
+    const server = http.createServer((req, res) => {
+      seenSessionHeaders.push(req.headers["x-augur-session-id"] as string | undefined);
+      seenClientSessionIds.push(req.headers["x-session-id"] as string | undefined);
+      req.resume();
+      req.on("end", () => {
+        callIdx++;
+        const isLast = callIdx >= 3;
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream",
+          "x-augur-session-id": "aug-sess-77",
+          "x-augur-kv-used-pct": callIdx === 2 ? "86.0" : "42.0",
+          "x-augur-moe-slots": "768",
+        });
+        res.write(": keep-alive\n\n");
+        if (!isLast) {
+          res.write(
+            `data: ${JSON.stringify({
+              choices: [
+                {
+                  delta: {
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: `call_${callIdx}`,
+                        type: "function",
+                        function: { name: "read", arguments: JSON.stringify({ path: "big.txt" }) },
+                      },
+                    ],
+                  },
+                },
+              ],
+            })}\n\n`
+          );
+          res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] })}\n\n`);
+        } else {
+          res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "All done." } }] })}\n\n`);
+          res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}\n\n`);
+        }
+        res.write(
+          `data: ${JSON.stringify({
+            choices: [],
+            usage: { prompt_tokens: 1000 * callIdx, completion_tokens: 50 },
+            augur_telemetry: { decode_tps: 41.5, dc_per_step: 209.3 },
+          })}\n\n`
+        );
+        res.write("data: [DONE]\n\n");
+        res.end();
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const port = (server.address() as { port: number }).port;
+
+    const root = mkdtempSync(join(tmpdir(), "gnomon-kv-live-"));
+    dirs.push(root);
+    writeFileSync(join(root, "big.txt"), "line of context ".repeat(400) + "\n");
+    mkdirSync(join(root, ".gnomon"), { recursive: true });
+    writeFileSync(
+      join(root, ".gnomon", "config.toml"),
+      [
+        `[endpoints.local]`,
+        `url = "http://127.0.0.1:${port}/v1/chat/completions"`,
+        `kind = "openai"`,
+        `stream = true`,
+        `[context]`,
+        `max_context_tokens = 16000`,
+        `compact_on_kv_pct = 80`,
+        `[audit]`,
+        `enabled = true`,
+      ].join("\n") + "\n"
+    );
+    writeFileSync(
+      join(root, ".gnomon", "roles.toml"),
+      `[roles.implement]\nendpoint = "local"\nmodel = "qwen4"\ntools = ["read"]\nmax_steps = 8\nmax_steps_total = 8\n`
+    );
+    writeFileSync(join(root, ".gnomon", "tools.toml"), `[[tools]]\nname = "read"\ndescription = "read file"\n`);
+    writeFileSync(join(root, ".gnomon", "policy.toml"), `[approval]\ngate = "never"\n`);
+    writeFileSync(join(root, ".gnomon", "system.md"), "You are helpful.\n");
+
+    const config = loadConfig(root);
+    const rec = await runTask(config, "read big.txt twice then finish", {
+      role: "implement",
+      trust: true,
+      yes: true,
+    });
+    expect(rec.code).toBe(0);
+    expect(rec.output).toContain("All done.");
+    // Local endpoints send a consistent x-session-id from call 1; calls 2 and 3 also echo x-augur-session-id.
+    expect(seenClientSessionIds[0]).toBeTruthy();
+    expect(seenClientSessionIds).toEqual([seenClientSessionIds[0], seenClientSessionIds[0], seenClientSessionIds[0]]);
+    expect(seenSessionHeaders).toEqual([undefined, "aug-sess-77", "aug-sess-77"]);
+    // Telemetry persisted on model_calls received records.
+    const recv = rec.volatile?.model_calls;
+    expect(recv?.calls[0]?.engine_telemetry?.["x-augur-session-id"]).toBe("aug-sess-77");
+    expect(recv?.calls[1]?.engine_telemetry?.["x-augur-kv-used-pct"]).toBe(86);
+    expect(recv?.calls[0]?.engine_telemetry?.["augur_telemetry.decode_tps"]).toBe(41.5);
+    // KV-pressure compaction fired before call 3 (after call 2 reported 86% >= 80%).
+    expect(rec.counters?.model_calls?.trims.kv_pressure).toBe(1);
+    expect(rec.counters?.model_calls?.calls[2]?.trim?.why).toBe("kv_pressure");
+  });
+});
