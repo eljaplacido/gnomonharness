@@ -47,7 +47,7 @@ export type SteerKind = "nudge" | "converge" | "other";
  * still no per-request check: between two checkpoints a request can grow past
  * it, and `prompt_tokens` against `window` in this record is where that shows.
  */
-export type TrimWhy = "leg" | "overflow" | "pre_call";
+export type TrimWhy = "leg" | "overflow" | "pre_call" | "kv_pressure";
 
 /** A trim, recorded on the first request after it. Tokens are gnomon's estimate. */
 export interface TrimRecord {
@@ -131,6 +131,8 @@ export interface CallReceived {
   /** Characters of reasoning the reply carried (reasoning_content or reasoning) */
   reasoning_chars?: number;
   finish?: string;
+  /** Optional inference-engine telemetry headers/payloads; absent when none sent */
+  engine_telemetry?: Record<string, string | number>;
 }
 
 /** One of gnomon's mid-turn messages, as it first went out. */
@@ -176,7 +178,7 @@ export interface ModelCallsRecord {
    * last MAX_CALL_ENTRIES are kept.
    */
   steer_messages?: SteerMessageRecord[];
-  trims: { leg: number; overflow: number; dropped: number; pre_call?: number };
+  trims: { leg: number; overflow: number; dropped: number; pre_call?: number; kv_pressure?: number };
   /** `i` of `calls[0]`, when the oldest entries were let go */
   first?: number;
   /** The last 512 requests */
@@ -218,6 +220,7 @@ export interface CallObservation {
   detail?: UsageDetail;
   reasoningChars?: number;
   finishReason?: string;
+  engineTelemetry?: Record<string, string | number>;
 }
 
 /** Told about each request callEndpoint makes. Must not throw; its result is ignored. */
@@ -515,6 +518,7 @@ export class CallLedger {
       ...(o.detail?.reasoning !== undefined ? { reasoning_tokens: o.detail.reasoning } : {}),
       ...(o.reasoningChars ? { reasoning_chars: o.reasoningChars } : {}),
       ...(o.finishReason ? { finish: o.finishReason } : {}),
+      ...(o.engineTelemetry ? { engine_telemetry: o.engineTelemetry } : {}),
     };
     if (o.usage && (o.usage.input !== undefined || o.usage.output !== undefined)) r.metered++;
     const add = (
