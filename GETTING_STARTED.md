@@ -67,13 +67,13 @@ install, add `--setup`: `curl -fsSL …/scripts/install.sh | sh -s -- --setup`,
 or in PowerShell `& ([scriptblock]::Create((irm …/scripts/install.ps1))) -Setup`
 (or `$env:GNOMON_SETUP = '1'` before the `irm | iex` line). Setup still asks
 before every download and write. No registry account, no clone, no pnpm, no Rust, no sudo. This
-is the recommended route: it installs the latest release, v0.6.10, with its
+is the recommended route: it installs the latest release, v0.6.11, with its
 native binaries.
 
 What it does: checks for Node ≥ 22 (if it is missing or old it prints the exact
 command for your OS — NodeSource, Homebrew, nvm, winget — and stops; it never
 installs Node as root on its own), resolves the latest release
-(`GNOMON_VERSION=0.6.10` pins one), installs the npm package, and puts the native
+(`GNOMON_VERSION=0.6.11` pins one), installs the npm package, and puts the native
 binaries in `~/.local/share/gnomon/bin` (`%LOCALAPPDATA%\gnomon\bin` on Windows),
 where `surface`, `enumerations`, `session`, `apply` and `simulate` find them
 with no environment variable. Every download is checked against the release's
@@ -90,7 +90,7 @@ package fails in dpkg while the distro's `npm` and `libnode-dev` are installed.
 ### By hand — the same packages, no script
 
 ```bash
-V=0.6.10
+V=0.6.11
 B=https://github.com/eljaplacido/gnomonharness/releases/download/v$V
 npm i -g $B/gnomon-core-$V.tgz $B/gnomon-natives-$V.tgz \
          $B/gnomon-tui-$V.tgz  $B/gnomon-harness-$V.tgz
