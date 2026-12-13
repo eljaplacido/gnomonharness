@@ -19,16 +19,11 @@ If behaviour changed, the hash changed, and the diff says which file moved.
 **Skills are proposed, never self-applied.** A skill is a note the repository
 keeps about itself, and it lives in the surface. An agent rewriting its own
 skills mid-session would change the hash underneath the run that changed it —
-so the `skill` tool writes to `skills/proposed/`, which is not loaded, and a
-human moves it. Learning stays deliberate and reviewable.
-
-For a while only half of that was true. A proposal was correctly inert, but it
-sat inside `.gnomon/` and both surface walks hashed it, so proposing *did* move
-the hash underneath the run — measured, a turn ended at `aa71d075c48e` with its
-own audit record stamped `d715443b4af3`. Staging is now excluded from the hash
-in both the TypeScript and Rust walks; accepting a proposal moves the file into
-`skills/`, which is hashed, so the moment it can affect behaviour is the moment
-it starts counting.
+so the `skill` tool writes to `skills/proposed/`, which is neither loaded nor
+included in the surface hash (in both TypeScript and Rust walks). Accepting a
+proposal moves the file into `skills/`, which is hashed, so the moment a skill
+can affect behaviour is the moment it starts counting. Learning stays deliberate
+and reviewable.
 
 **Sessions and audit trails live outside the surface.** A log written inside a
 content-hashed directory would change the hash on every turn and make drift
@@ -71,18 +66,11 @@ the same hash independently with a test holding the two together. They
 disagreed once; that test is why they no longer can.
 
 `gnomon-edit` and `gnomon-enums` back CLI commands — `apply`, `simulate`,
-`enumerations`. `gnomon-exec` backs **no command**, and one tool: `bash` under
-`[sandbox] exec = "os"` runs every command through `gnomon-exec sandbox`
-(2026-11-01; see docs/SANDBOX-DESIGN.md). This line named it behind
-`session` for months, and `gnomon session` does not call it. `session` uses
-`gnomon-surface` for its manifest and then runs each command through
-`SessionManager.run` in `session.ts`, which is `node:child_process.spawn` with
-`shell: true`; `runSessionStep`, the only function that would spawn
-`gnomon-exec`, has zero call sites in this repository. Verified by stubbing:
-with a `gnomon-exec` on the binary path that exits 42 and announces itself,
-`gnomon session "echo …"` still succeeded — and the same trick on
-`gnomon-surface` failed the command at once, so the probe could have seen a
-call had there been one.
+`enumerations`. `gnomon-exec` backs **no CLI command**, and one tool: `bash`
+under `[sandbox] exec = "os"` runs every command through `gnomon-exec sandbox`
+(see [SANDBOX-DESIGN.md](SANDBOX-DESIGN.md)). `gnomon session` uses
+`gnomon-surface` for its manifest and runs each command through Node's
+`child_process.spawn`.
 
 Those crates are otherwise outside the agent loop, which reaches files
 through a TypeScript exact-string `edit` tool and processes through `spawn`.
@@ -114,25 +102,22 @@ private and unreleased) is *one* such gate — a verification plane any shell ca
 drive — which the author's own surface uses; gnomon does not require it. A
 second gate built into gnomon would be duplicated mechanism.
 
-**An orchestrator that gates.** This section claimed "nothing runs coordinator →
-implementor → verifier in sequence" for six commits after `[chain]` shipped.
-Something does. `[chain] stages = ["plan", "implement", "critique"]` is
-scaffolded by `gnomon init`, validated by `auditSurface` (a stage naming a
-role that does not exist is fatal), and run by both `gnomon task` and the
+**An orchestrator that gates on prose.** `[chain] stages = ["plan", "implement",
+"critique"]` is scaffolded by `gnomon init`, validated by `auditSurface` (a
+stage naming a nonexistent role is fatal), and run by both `gnomon task` and the
 interactive loop; each stage receives the original request plus what the
-previous stage *reported*, never its transcript, and each writes its own
+previous stage *reported*, never its transcript, and writes its own
 `chain_stage` audit record.
 
-What is genuinely absent is the **gate**. In both chain loops in
-`prompt_loop.ts` the only early exit is on codes 10, 12 and 13 — apparatus
-failure, dead endpoint, unusable surface. A stage's own outcome does not stop
-the stage after it. That follows from the rule above rather than contradicting
-it: folding three outcomes into one pass/fail verdict is the composite verdict
-Rule 4 forbids, so the chain sequences and records, and the decision about what
-a bad stage means stays with the operator reading the trail. The cost of that
-choice is stated where it can be checked: a declared chain did not improve task
+`[chain] gate` has three positions: `never` (default — stops only on apparatus
+failure, exit codes 10/12/13), `on_refusal` (also stops when a stage lands in
+`refusal`), and `on_check` (also stops when a stage's declared `[verify]` check
+fails). What it deliberately does **not** do is gate on a stage's *opinion* in
+prose: a verifier writing "this is wrong" still exits 0, because parsing prose
+as a composite pass/fail verdict would violate Rule 4. Only a check that ran
+and failed stops the chain. Note: an ungated chain did not improve task
 completion in [role-chain-2026-09-02](../benchmarks/results/role-chain-2026-09-02/README.md)
-(48.7% vs 56.6%, a difference equal to the within-arm spread).
+(48.7% vs 56.6%, within arm spread).
 
 See [CONTRACTS.md](CONTRACTS.md) for the versioned interfaces and
 [ROADMAP.md](ROADMAP.md) for what is built and what is not.

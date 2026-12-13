@@ -27,42 +27,29 @@ gnomon dashboard   # optional: the same steps and the project's records, in a br
 gnomon launch      # start working
 ```
 
-The installer installs v0.6.9, the latest release. v0.6.9 is also published
+The installer installs v0.6.10, the latest release. v0.6.10 is also published
 to npm as `gnomon-harness` (`npm i -g gnomon-harness`). The installer also
 brings the native binaries; see [Install](#install). Update with `gnomon update`;
 `gnomon uninstall` prints how to remove it.
 
 ## Get started in 3 steps
 
-1. **Scan your machine and plug in a local model it can run.** In your
-   project, run `gnomon setup`. It shows your OS, RAM and GPU and which model
-   servers are running, then recommends a model from a dated catalog and says
-   why. With 24 GB of GPU memory or 64 GB of unified memory that is
-   `qwen3.6:35b`, which solved about two thirds of a 32-task Terminal-Bench
-   set alone on an RTX 5090 in gnomon's own runs (24/32 in R1H; 22/29 and
-   18/32 in later runs of the same lane, R3R and LG1). Smaller machines get a smaller model, marked "not
-   measured by gnomon". It downloads only if you say yes, and offers a ~10 s
-   speed check.
+1. **Scan your machine and plug in a local model.** In your project, run
+   `gnomon setup`. It inspects your OS, RAM, GPU and running model servers,
+   recommends a model from a dated catalog (`qwen3.6:35b` on 24 GB+ VRAM or
+   64 GB+ unified memory; smaller models below that), downloads only on your
+   yes, and offers a ~10 s speed check.
 2. **Connect a cloud model (optional).** Pick OpenCode Go, OpenRouter,
-   OpenCode Zen or any OpenAI-compatible URL. The key is read hidden and kept
-   outside the repository, as `gnomon key set` does. Setup then suggests local
-   only or cloud first; it never suggests hybrid. **Hybrid is opt-in, not a
-   quality upgrade**: type `hybrid` (or pass `--mode hybrid`) and the cloud
-   plans while your machine builds. On an RTX 5090 that did not beat
-   cloud-only (R3R, R4H); on an NVIDIA GB10 it solved 22/32 against
-   local-only's 16/31 (p = 0.07). A different mode ships in v0.5.0 as an
-   opt-in cost mode: local-first with cloud rescue, where a cloud model takes
-   over a stuck local turn. You declare it with `[roles.<name>.escalate]`
-   ([Local first, cloud rescue](#local-first-cloud-rescue--rolesnameescalate)); setup
-   does not configure it. In gnomon's v0.5.0
-   release runs it spent about 23% of the cloud-only arm's cloud cost, at
-   −0.07 hidden-test share against cloud-only and +0.25 against local-only.
-   Choose cloud-only for the best results. See
-   [docs/benchmarks/HYBRID.md](docs/benchmarks/HYBRID.md).
+   OpenCode Zen or any OpenAI-compatible URL. API keys are read hidden and
+   stored outside the repository (`gnomon key set`). Setup suggests local-only
+   or cloud-first. Two hybrid modes are opt-in: plan-in-cloud (`--mode hybrid`)
+   and local-first with cloud rescue (`[roles.<name>.escalate]`,
+   [details](#local-first-cloud-rescue--rolesnameescalate) and
+   [docs/benchmarks/HYBRID.md](docs/benchmarks/HYBRID.md)).
 3. **Accept the diff, then `gnomon launch`.** Setup shows its change to
    `.gnomon/` as a diff and writes it only on your yes; `gnomon dashboard`
-   shows the same steps and the project's records in a browser. `gnomon doctor`
-   re-checks the machine any time and never changes anything.
+   walks the same steps and shows project records in a browser. `gnomon doctor`
+   re-checks the machine any time without modifying anything.
 
 Scripted, with nothing asked: `gnomon setup --json` prints the proposal and
 exits 4; add `--yes` to write it, and `--expect-proposal <proposal.digest>` to
@@ -110,19 +97,11 @@ does not. Behaviour is readable because something is holding still.
 </p>
 
 > **Status: working, pre-1.0.** 5449 TypeScript tests (4457 core, 966 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5572 total**, the number `.gnomon/ci.sh`
-> reads back out of the runners on every run rather than a total asserted here
-> — and now compares against this line, so it cannot drift again unnoticed.
-> (This line said 954 and 46, counted 2026-09-02 with `vitest list`. That method
-> silently stopped collecting two of the four packages, which is why the count
-> is now taken from the runners that actually executed them — a count nothing
-> checks is the failure mode this repository exists to make impossible.)
-> CI runs the TypeScript suite on **Linux, macOS and Windows**, and the Rust
-> tests plus clippy on Linux — see [.github/workflows/ci.yml](.github/workflows/ci.yml).
-> (This said "Linux only … green on macOS means it compiles there", which was
-> true until 2026-09-05 and was still here afterwards; the macOS and Windows
-> jobs run the same four packages the Linux one does.) Interfaces may still move. [Known Limits](#known-limits) is
-> deliberately specific — read it before depending on this.
+> natives, 8 tui) and 123 Rust tests — **5572 total**, verified against the
+> test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
+> on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
+> ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
+> move; read [Known Limits](#known-limits) before depending on this.
 
 ---
 
@@ -218,15 +197,11 @@ guarantees live.
 others — they are absent from the schema list it receives. A `verifier` has no
 `write` tool to call.
 
-**Under the default gate, nothing that changes your repository runs before you
-see it.** Writes and edits show a real diff; commands show the command. `bash` is
-gated too, because a command can write anything.
-
-The qualifier is load-bearing and was missing: `approval.gate = "never"`, a
-standing `[s]ession` consent, and `gnomon task --yes` each mean changes run
-without being shown. Those are choices a surface or an operator makes
-deliberately — but the sentence above claimed a guarantee the harness does not
-give in three of its own supported configurations.
+**Under the default gate (`approval.gate = "on_write"`), nothing that changes
+your repository runs before you see it.** Writes and edits show a real diff;
+commands show the command. `bash` is gated too, because a command can write
+anything. Setting `approval.gate = "never"`, granting `[s]ession` consent, or
+passing `gnomon task --yes` explicitly opts out of per-action prompts.
 
 **Every step lands in one of three buckets** — `result`, `refusal`,
 `apparatus_failure` — with no composite verdict. A declined approval is a
@@ -551,27 +526,17 @@ cd ~/gnomon && pnpm run setup
 ```
 
 `setup` installs dependencies, builds all four Rust binaries, and puts `gnomon`
-on your PATH. Three of the four are load-bearing: `surface`, `enumerations` and
-`session` use `gnomon-surface`/`gnomon-enums`, and `apply` and `simulate` use
-`gnomon-edit`. **`gnomon-exec` is called by no command, only by `bash` when a
-surface declares `[sandbox] exec = "os"`** — `gnomon session` uses
-`gnomon-surface` for its manifest and then spawns each command through Node
-(see [Architecture](#architecture)). Measured, with a stub binary
-in `GNOMON_BIN_OVERRIDE` that exits 42 and prints to stderr: a poisoned
-`gnomon-exec` left `gnomon session "echo …"` succeeding untouched, and a
-poisoned `gnomon-surface` failed it immediately — so the probe could detect a
-call, and there was none. (`launch`, `prompt`, `task` and `init` use no native
-binary and work without a Rust toolchain — except that under `exec = "os"`,
-`bash` needs `gnomon-exec`, and refuses every command without it.)
+on your PATH. `surface`, `enumerations` and `session` use
+`gnomon-surface`/`gnomon-enums`, and `apply` and `simulate` use `gnomon-edit`.
+`gnomon-exec` is used only by the `bash` tool when `[sandbox] exec = "os"` is
+configured (`gnomon session` runs commands via Node). `launch`, `prompt`,
+`task` and `init` need no native binaries unless `exec = "os"` is enabled.
 
-If it prints `WARN ... has no binaries`, **that is the failure, not a note**:
-with `PNPM_HOME` unset — the default after `corepack enable pnpm` — pnpm links
-the package, writes no shim onto PATH, warns, and exits 0. `link:global` now
-detects that and exits 1 rather than reporting success. Run `pnpm setup` once
-(pnpm's own command, which configures the global bin directory), reopen the
-shell, and re-run `pnpm run link:global`. Confirm with `which gnomon`
-(`Get-Command gnomon` in PowerShell). This paragraph used to say pnpm "creates
-the shim anyway"; it does not.
+If pnpm prints `WARN ... has no binaries`, **that is a failure**: with
+`PNPM_HOME` unset (the default after `corepack enable pnpm`), pnpm writes no
+shim onto PATH. `link:global` detects this and exits 1. Run `pnpm setup`,
+reopen your shell, re-run `pnpm run link:global`, and confirm with
+`which gnomon` (`Get-Command gnomon` in PowerShell).
 
 `pnpm run unlink:global` removes it.
 
