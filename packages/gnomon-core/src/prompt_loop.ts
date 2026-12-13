@@ -2202,6 +2202,7 @@ async function callEndpointOnce(
     "Content-Type": "application/json",
     "User-Agent": harnessBuild(),
     "x-opencode-session": session ?? PROCESS_SESSION,
+    ...(isLocalEndpoint(target.url) ? { "x-session-id": session ?? PROCESS_SESSION } : {}),
     ...(target.engineSessionHeader ? { [target.engineSessionHeader.header]: target.engineSessionHeader.value } : {}),
   };
   const apiKey = target.apiKeyEnv ? process.env[target.apiKeyEnv] : undefined;
@@ -13140,12 +13141,14 @@ export function extractEngineTelemetry(
  */
 export function readKvUsedPct(telemetry?: Record<string, string | number>): number | undefined {
   if (!telemetry) return undefined;
+  // Prefer post-turn pre-free batch occupancy from SSE/JSON telemetry over
+  // start-of-stream headers, which can be stale or 0.00 before the first batch.
   const keys = [
-    "x-augur-kv-used-pct",
-    "x-kv-cache-used-pct",
     "augur_telemetry.kv_used_pct",
     "engine_telemetry.kv_used_pct",
     "kv_used_pct",
+    "x-augur-kv-used-pct",
+    "x-kv-cache-used-pct",
   ];
   for (const k of keys) {
     const raw = telemetry[k];

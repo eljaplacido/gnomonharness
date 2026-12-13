@@ -63,6 +63,7 @@ describe("generic engine telemetry & KV-pressure compaction", () => {
     expect(readKvUsedPct({ "x-augur-kv-used-pct": 84.2 })).toBe(84.2);
     expect(readKvUsedPct({ "x-kv-cache-used-pct": "91.5%" })).toBe(91.5);
     expect(readKvUsedPct({ "engine_telemetry.kv_used_pct": 77 })).toBe(77);
+    expect(readKvUsedPct({ "x-augur-kv-used-pct": 12.0, "augur_telemetry.kv_used_pct": 88.5 })).toBe(88.5);
     expect(readKvUsedPct({ "x-augur-kv-used-pct": 150 })).toBeUndefined();
   });
 
@@ -114,12 +115,14 @@ describe("generic engine telemetry & KV-pressure compaction", () => {
     expect(auditSurface(bad).some((p) => p.where.includes("compact_on_kv_pct") && p.fatal)).toBe(true);
   });
 
-  it("captures SSE engine telemetry into model_calls/audit, echoes session header, and compacts on KV pressure", async () => {
+  it("captures SSE engine telemetry into model_calls/audit, sends x-session-id on local endpoints, and compacts on KV pressure", async () => {
     const seenSessionHeaders: Array<string | undefined> = [];
+    const seenClientSessionIds: Array<string | undefined> = [];
     let callIdx = 0;
 
     const server = http.createServer((req, res) => {
       seenSessionHeaders.push(req.headers["x-augur-session-id"] as string | undefined);
+      seenClientSessionIds.push(req.headers["x-session-id"] as string | undefined);
       req.resume();
       req.on("end", () => {
         callIdx++;
@@ -204,7 +207,9 @@ describe("generic engine telemetry & KV-pressure compaction", () => {
     });
     expect(rec.code).toBe(0);
     expect(rec.output).toContain("All done.");
-    // Call 1 had no session header yet; calls 2 and 3 echoed x-augur-session-id back.
+    // Local endpoints send a consistent x-session-id from call 1; calls 2 and 3 also echo x-augur-session-id.
+    expect(seenClientSessionIds[0]).toBeTruthy();
+    expect(seenClientSessionIds).toEqual([seenClientSessionIds[0], seenClientSessionIds[0], seenClientSessionIds[0]]);
     expect(seenSessionHeaders).toEqual([undefined, "aug-sess-77", "aug-sess-77"]);
     // Telemetry persisted on model_calls received records.
     const recv = rec.volatile?.model_calls;
