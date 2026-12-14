@@ -26,6 +26,15 @@
 
 ## [Unreleased]
 
+## [0.6.13] — 2026-12-14
+
+Queue-aware hybrid escalation and enriched clean-slate handover (`H7`) for long-horizon reliability.
+
+- **Queue-aware hybrid escalation (`#357`):** adds `readQueueDepth()` and `[roles.<name>.escalate] on = ["queue_depth"]` + `queue_depth_threshold` (default `2`), reading `x-augur-queue-depth`, `augur_telemetry.queue_depth`, or `engine_telemetry.queue_depth` (`conformance/escalation_record.json`, `docs/CONTRACTS.md` §42) so multi-workspace local setups can deterministically burst turns to fallback/cloud when a local GPU queue saturates.
+- **Enriched clean-slate handover (`#358`, `H7`):** passes `handoffChecks` (recent verification/test command exit codes) and the latest `[context] leg_ledger` checkpoint snapshot into `buildHandover()` within `HANDOVER_MAX_CHARS = 8000` under `carry = "handover"`. In paired Terminal-Bench 4.0 validation (`E-TB-H7` vs `E-TB-H2-V2`), clean-slate handover doubled the 3-task paired solve rate (`1/3 → 2/3`), flipping `06-payments-pipeline-fix` from `0.0` (refusal) to `1.0` PASS at `1.87×` faster wall time than Opus 5.5 solo (`850s` vs `1,591s`).
+
+`.gnomon/ci.sh` passes on the release commit (**5,580 tests**: 5,457 TypeScript + 123 Rust).
+
 ## [0.6.12] — 2026-12-13
 
 Generic engine telemetry persistence, local prefix-cache session forwarding, and opt-in KV-pressure compaction.
@@ -6407,7 +6416,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.12...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.13...HEAD
+[0.6.13]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.12...v0.6.13
 [0.6.12]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.11...v0.6.12
 [0.6.11]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.10...v0.6.11
 [0.6.10]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.9...v0.6.10
