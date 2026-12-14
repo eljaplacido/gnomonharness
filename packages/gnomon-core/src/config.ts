@@ -653,7 +653,8 @@ export type EscalateTrigger =
   | "deadline_share"
   | "truncated"
   | "leg_wall"
-  | "no_change";
+  | "no_change"
+  | "queue_depth";
 export const ESCALATE_TRIGGERS: readonly EscalateTrigger[] = [
   "stall",
   "step_wall",
@@ -665,19 +666,21 @@ export const ESCALATE_TRIGGERS: readonly EscalateTrigger[] = [
   "truncated",
   "leg_wall",
   "no_change",
+  "queue_depth",
 ];
 
 /** `[roles.<name>.escalate] carry`: what the escalated model is given. */
 export type EscalateCarry = "conversation" | "handover";
 export const ESCALATE_CARRY: readonly EscalateCarry[] = ["conversation", "handover"];
 
-/** Defaults for the `stuck`, `deadline_share` and `leg_wall` triggers' knobs. */
+/** Defaults for the `stuck`, `deadline_share`, `leg_wall` and `queue_depth` triggers' knobs. */
 export const ESCALATE_DEFAULTS = {
   stuck_failures: 4,
   stuck_steps: 12,
   deadline_share: 0.5,
   max_handoffs: 1,
   max_legs: 3,
+  queue_depth_threshold: 2,
   carry: "conversation" as EscalateCarry,
 } as const;
 
@@ -726,6 +729,8 @@ export interface EscalateDef extends FallbackDef {
   max_handoffs?: number;
   /** `leg_wall`: fires once the turn advances past this many compaction legs. Default 3. */
   max_legs?: number;
+  /** `queue_depth`: fires when an engine reports waiting queue depth >= this integer. Default 2. */
+  queue_depth_threshold?: number;
 }
 
 export interface RoleDef {
@@ -4751,7 +4756,7 @@ for (const [roleName, rawRole] of Object.entries(config.roles ?? {})) {
           fatal: true,
         });
       }
-      for (const k of ["stuck_failures", "stuck_steps", "max_handoffs", "max_legs"] as const) {
+      for (const k of ["stuck_failures", "stuck_steps", "max_handoffs", "max_legs", "queue_depth_threshold"] as const) {
         const v = e[k];
         if (v !== undefined && !(typeof v === "number" && Number.isInteger(v) && v >= 1)) {
           problems.push({ where, problem: `${k} must be a whole number of at least 1.`, fix: `${k} = ${ESCALATE_DEFAULTS[k]}`, fatal: true });
@@ -5818,6 +5823,7 @@ export function routeRole(
           : ESCALATE_DEFAULTS.deadline_share,
       max_handoffs: posInt(esc.max_handoffs) ?? ESCALATE_DEFAULTS.max_handoffs,
       max_legs: posInt(esc.max_legs) ?? ESCALATE_DEFAULTS.max_legs,
+      queue_depth_threshold: posInt(esc.queue_depth_threshold) ?? ESCALATE_DEFAULTS.queue_depth_threshold,
     };
   }
 
@@ -5835,6 +5841,7 @@ export interface EscalateRoute extends RouteTarget {
   deadline_share: number;
   max_handoffs: number;
   max_legs: number;
+  queue_depth_threshold: number;
 }
 
 function posInt(v: unknown): number | undefined {

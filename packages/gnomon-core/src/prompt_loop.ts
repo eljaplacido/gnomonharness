@@ -4864,6 +4864,7 @@ const HANDOVER_WHY: Record<EscalateTrigger, string> = {
   truncated: "the previous model repeatedly hit the output token limit before completing an answer or tool call",
   leg_wall: "the previous model spent multiple compaction legs without finishing",
   no_change: "the previous model answered without changing any file in the worktree",
+  queue_depth: "the local inference engine reported high waiting queue depth",
 };
 
 export interface TakeoverInput {
@@ -7701,6 +7702,8 @@ async function agenticTurn(
       }
       const kv = readKvUsedPct(tele);
       if (kv !== undefined) pendingKvPct = kv;
+      const qd = readQueueDepth(tele);
+      if (qd !== undefined) pendingQueueDepth = qd;
     };
     let target = effectiveTarget();
     if (thinkCap !== undefined && consecutiveThinkCuts < loop.max_consecutive_malformed) {
@@ -7926,6 +7929,7 @@ async function agenticTurn(
   const legLedgerOn = resolveLegLedger(config);
   const compactOnKvPct = resolveCompactOnKvPct(config);
   let pendingKvPct: number | undefined;
+  let pendingQueueDepth: number | undefined;
   if (digestOn) counters.digest = { trims: 0, steps: 0, chars: 0 };
   const noteDigest = (t: { digest?: { steps: number; chars: number } }): void => {
     if (!t.digest || !counters.digest) return;
@@ -8321,6 +8325,15 @@ async function agenticTurn(
                 (missing.length > 0 ? ` ${deliverableNote(missing, style)}` : ""),
         });
       }
+    }
+
+    if (
+      pendingQueueDepth !== undefined &&
+      escalateDecl?.on.includes("queue_depth") &&
+      pendingQueueDepth >= escalateDecl.queue_depth_threshold
+    ) {
+      pendingQueueDepth = undefined;
+      escalateNow("queue_depth");
     }
 
     if (compactOnKvPct !== undefined && pendingKvPct !== undefined && pendingKvPct >= compactOnKvPct) {
@@ -13156,6 +13169,30 @@ export function readKvUsedPct(telemetry?: Record<string, string | number>): numb
     if (typeof raw === "string") {
       const n = Number(raw.trim().replace(/%$/, ""));
       if (Number.isFinite(n) && n >= 0 && n <= 100) return n;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Read a non-negative integer waiting queue depth from generic engine telemetry
+ * headers or payloads (`augur_telemetry.queue_depth`, `engine_telemetry.queue_depth`,
+ * `x-augur-queue-depth`).
+ */
+export function readQueueDepth(telemetry?: Record<string, string | number>): number | undefined {
+  if (!telemetry) return undefined;
+  const keys = [
+    "augur_telemetry.queue_depth",
+    "engine_telemetry.queue_depth",
+    "queue_depth",
+    "x-augur-queue-depth",
+  ];
+  for (const k of keys) {
+    const raw = telemetry[k];
+    if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) return Math.floor(raw);
+    if (typeof raw === "string") {
+      const n = Number(raw.trim());
+      if (Number.isFinite(n) && n >= 0) return Math.floor(n);
     }
   }
   return undefined;
