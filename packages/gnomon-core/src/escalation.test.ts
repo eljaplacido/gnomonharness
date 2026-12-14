@@ -720,6 +720,26 @@ describe("local first, cloud rescue v2: stuck, deadline_share, carry, handoffs",
     expect(turn.content).toContain("applied the fix on cloud");
   });
 
+  it("buildHandover includes recent command exit codes and leg_ledger snapshot within HANDOVER_MAX_CHARS", () => {
+    const out = promptLoop.buildHandover({
+      request: "fix payments pipeline",
+      trigger: "leg_wall",
+      stepsUsed: 24,
+      stepsLeft: 40,
+      changed: ["src/payments.py"],
+      checks: [{ command: "pytest -q tests/test_payments.py", exit: 1 }],
+      legLedger: "[gnomon leg ledger] Leg 2: isolated idempotency bug in payments.py",
+      recent: ["edit src/payments.py -> ok"],
+      todos: [{ content: "fix retry guard", status: "in_progress" }],
+    });
+    expect(out).toContain("## Its last commands and how they exited");
+    expect(out).toContain("pytest -q tests/test_payments.py");
+    expect(out).toContain("exit 1");
+    expect(out).toContain("## Progress ledger");
+    expect(out).toContain("isolated idempotency bug");
+    expect(out.length).toBeLessThanOrEqual(promptLoop.HANDOVER_MAX_CHARS);
+  });
+
   it("output-aware stall: repeated bash polling with advancing output does not stall, while identical output does", async () => {
     const poll = () => ({
       tool: {

@@ -4851,6 +4851,10 @@ export interface HandoverInput {
   lastNote?: string;
   /** Output of a declared check that failed */
   verifyOutput?: string;
+  /** Recent verification/test commands and their exit codes */
+  checks?: HandoffCheck[];
+  /** Latest cross-leg progress ledger snapshot when `[context] leg_ledger = true` */
+  legLedger?: string;
 }
 
 const HANDOVER_WHY: Record<EscalateTrigger, string> = {
@@ -4991,6 +4995,8 @@ export function buildHandover(h: HandoverInput, maxChars: number = HANDOVER_MAX_
       `state: inspect them rather than trusting this summary, then finish the task.`,
     `## The task\n${clip(h.request.trim(), 3000)}`,
     renderChanged(h.changed, h.changedVia),
+    h.checks && h.checks.length > 0 ? renderChecks(h.checks) : "",
+    h.legLedger && h.legLedger.trim() ? `## Progress ledger\n${clip(h.legLedger.trim(), 1600)}` : "",
     h.recent.length > 0
       ? `## Its last actions and their outcomes\n${h.recent.slice(-12).map((r) => `- ${clip(r, 300)}`).join("\n")}`
       : "",
@@ -8125,12 +8131,15 @@ async function agenticTurn(
       });
     } else if (!keepContext) {
       const lastUser = [...messages].reverse().find((m) => m.role === "user");
+      const latestLedger = [...working].reverse().find(isLegLedger)?.content;
       handover = buildHandover({
         request: typeof lastUser?.content === "string" ? lastUser.content : "",
         trigger,
         stepsUsed: steps,
         stepsLeft: Math.max(0, maxTotal - steps),
         ...handoffChangedNow(),
+        checks: handoffChecks,
+        ...(latestLedger ? { legLedger: latestLedger } : {}),
         recent: recentActions,
         todos: state.todos ?? [],
         lastNote: opts.lastNote,
