@@ -11,6 +11,7 @@ import {
 import {
   extractEngineTelemetry,
   readKvUsedPct,
+  readQueueDepth,
   readChatStream,
   runTask,
 } from "./prompt_loop.js";
@@ -63,6 +64,9 @@ describe("generic engine telemetry & KV-pressure compaction", () => {
     expect(readKvUsedPct({ "x-augur-kv-used-pct": 84.2 })).toBe(84.2);
     expect(readKvUsedPct({ "x-kv-cache-used-pct": "91.5%" })).toBe(91.5);
     expect(readKvUsedPct({ "engine_telemetry.kv_used_pct": 77 })).toBe(77);
+    expect(readQueueDepth({ "x-augur-queue-depth": 3 })).toBe(3);
+    expect(readQueueDepth({ "augur_telemetry.queue_depth": 4, "x-augur-queue-depth": 1 })).toBe(4);
+    expect(readQueueDepth({})).toBeUndefined();
     expect(readKvUsedPct({ "x-augur-kv-used-pct": 12.0, "augur_telemetry.kv_used_pct": 88.5 })).toBe(88.5);
     expect(readKvUsedPct({ "x-augur-kv-used-pct": 150 })).toBeUndefined();
   });

@@ -4216,6 +4216,7 @@ none of the fields below, and its records are byte-for-byte what they were.
 | `truncated` | the reply or a tool call hit the output token limit after truncation retries were exhausted | per `carry` |
 | `leg_wall` | a compaction leg boundary would advance past `max_legs` (default 3) without finishing | per `carry` |
 | `no_change` | a write-capable role answers without changing any file in the worktree (or stops on `[verify] require_change`) | per `carry` |
+| `queue_depth` | the local inference engine reports waiting queue depth `>= queue_depth_threshold` (default 2) via `x-augur-queue-depth` or `augur_telemetry.queue_depth` / `engine_telemetry.queue_depth` | per `carry` |
 
 **What is carried** — `carry = "conversation"` (the default since v2): the
 conversation as it stands, with a takeover note appended on the steering

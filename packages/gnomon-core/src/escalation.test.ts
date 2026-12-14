@@ -173,7 +173,7 @@ describe("local first, cloud rescue: routing and surface", () => {
     const q = auditSurface(inert).find((x) => x.where.includes("[roles.implement.escalate]"));
     expect(q?.fatal).toBe(false);
     expect(routeRole(inert, "implement").escalate).toBeUndefined();
-    expect([...ESCALATE_TRIGGERS]).toEqual(["stall", "step_wall", "budget_50", "verify_failed", "apparatus", "stuck", "deadline_share", "truncated", "leg_wall", "no_change"]);
+    expect([...ESCALATE_TRIGGERS]).toEqual(["stall", "step_wall", "budget_50", "verify_failed", "apparatus", "stuck", "deadline_share", "truncated", "leg_wall", "no_change", "queue_depth"]);
   });
 
   it("a profile can declare the block, over a role that has none", () => {
@@ -718,6 +718,55 @@ describe("local first, cloud rescue v2: stuck, deadline_share, carry, handoffs",
     expect(calls.cloud).toBe(1);
     expect(turn.stop_reason).toBe("answered");
     expect(turn.content).toContain("applied the fix on cloud");
+  });
+
+  it("queue_depth: validates queue_depth_threshold and escalates when local engine reports waiting queue >= threshold", async () => {
+    const bad = fresh({}, ESC2(["queue_depth"], { queue_depth_threshold: 0 }));
+    expect(auditSurface(bad).some((x) => x.fatal && x.where.includes("[roles.implement.escalate]"))).toBe(true);
+
+    const cfg = fresh({ max_steps: 6, max_steps_total: 12 }, ESC2(["queue_depth"], { queue_depth_threshold: 2 }));
+    const origFetch = globalThis.fetch;
+    let localCalls = 0;
+    let cloudCalls = 0;
+    globalThis.fetch = (async (input: any) => {
+      const url = typeof input === "string" ? input : input?.url ?? "";
+      if (url.includes("cloud.invalid")) {
+        cloudCalls++;
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: "burst to cloud cleanly" }, finish_reason: "stop" }] }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      localCalls++;
+      return new Response(
+        JSON.stringify({
+          message: {
+            content: "",
+            tool_calls: [{ id: `q${localCalls}`, function: { name: "read", arguments: { path: "a.txt" } } }],
+          },
+          augur_telemetry: { queue_depth: 3, queue_ms: 85.0 },
+        }),
+        { status: 200, headers: { "content-type": "application/json", "x-augur-queue-depth": "3" } }
+      );
+    }) as typeof fetch;
+    try {
+      const state: any = { config: cfg, exchanges: [], currentRole: "implement", sessionId: "q-sess" };
+      const turn = await promptLoop.runAgenticTurn(state, "implement", routeRole(cfg, "implement"), [{ role: "user", content: "do work" }], {
+        ui: UI,
+        say: () => {},
+        write: () => {},
+        prompt: async () => "y",
+        progress: { start() {}, update() {}, stop() {} },
+        emit: () => {},
+        audit: { write() {}, text: (s: string) => s },
+      } as any);
+      expect(turn.escalation).toMatchObject({ trigger: "queue_depth", final_model: "cloud-m" });
+      expect(localCalls).toBe(1);
+      expect(cloudCalls).toBe(1);
+      expect(turn.content).toContain("burst to cloud cleanly");
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 
   it("output-aware stall: repeated bash polling with advancing output does not stall, while identical output does", async () => {
