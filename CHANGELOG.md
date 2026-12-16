@@ -26,14 +26,15 @@
 
 ## [Unreleased]
 
-## [0.6.13] — 2026-12-14
+## [0.6.13] — 2026-12-16
 
-Queue-aware hybrid escalation and enriched clean-slate handover (`H7`) for long-horizon reliability.
+Queue-aware hybrid escalation, enriched clean-slate handover (`H7`), and Augur KV/queue/handover hardening.
 
-- **Queue-aware hybrid escalation (`#357`):** adds `readQueueDepth()` and `[roles.<name>.escalate] on = ["queue_depth"]` + `queue_depth_threshold` (default `2`), reading `x-augur-queue-depth`, `augur_telemetry.queue_depth`, or `engine_telemetry.queue_depth` (`conformance/escalation_record.json`, `docs/CONTRACTS.md` §42) so multi-workspace local setups can deterministically burst turns to fallback/cloud when a local GPU queue saturates.
-- **Enriched clean-slate handover (`#358`, `H7`):** passes `handoffChecks` (recent verification/test command exit codes) and the latest `[context] leg_ledger` checkpoint snapshot into `buildHandover()` within `HANDOVER_MAX_CHARS = 8000` under `carry = "handover"`. In paired Terminal-Bench 4.0 validation (`E-TB-H7` vs `E-TB-H2-V2`), clean-slate handover doubled the 3-task paired solve rate (`1/3 → 2/3`), flipping `06-payments-pipeline-fix` from `0.0` (refusal) to `1.0` PASS at `1.87×` faster wall time than Opus 5.5 solo (`850s` vs `1,591s`).
+- **Queue-aware hybrid escalation (`#357`, `#360`):** adds `readQueueDepth()` and `[roles.<name>.escalate] on = ["queue_depth"]` + `queue_depth_threshold` (default `2`), reading `x-augur-queue-depth`, `augur_telemetry.queue_depth`, or `engine_telemetry.queue_depth` (`conformance/escalation_record.json`, `docs/CONTRACTS.md` §42). `#360` requires two consecutive high readings (`QUEUE_DEPTH_STREAK = 2`) before firing so brief spikes do not spend the run's escalation budget.
+- **Enriched clean-slate handover (`#358`, `#360`, `H7`):** passes `handoffChecks` (recent verification/test command exit codes) and the latest `[context] leg_ledger` checkpoint snapshot into `buildHandover()` within `HANDOVER_MAX_CHARS = 8000` under `carry = "handover"`. `#360` moves `## The failing check` ahead of history/ledger sections and strips duplicate ledger blocks so failing check output is never truncated first. In a 3-task Terminal-Bench 4.0 pilot (`E-TB-H7` vs `E-TB-H2-V2`, raw summary in `benchmarks/results/v0613-augur-rtx5090/e_tb_h7_handover_summary.json`), `2/3` tasks passed vs `1/3` previously, with `06-payments-pipeline-fix` flipping from refusal to PASS (`850s` vs `1,591s` Opus 5.5 solo; pilot `n=3`, not a statistically powered claim).
+- **KV-pressure compaction cooldown & `kv_status` preference (`#360`):** adds a 4-step cooldown (`KV_COMPACT_COOLDOWN_STEPS = 4`), post-trim growth guard, and `readKvStatus()` preference (`"warn"` / `"critical"`) to `[context] compact_on_kv_pct`, preventing step-by-step re-compaction under multi-session shared KV contention. Live RTX 5090 Augur `Qwen4-35B-A3B-FP8` Phase 1 gate (`20/20` pass, `0` live disconnects, `100%` telemetry) and 2-session contention A/B (`0/4 → 4/4` pass, `-36.7%` wall) raw cells are committed under `benchmarks/results/v0613-augur-rtx5090/`.
 
-`.gnomon/ci.sh` passes on the release commit (**5,580 tests**: 5,457 TypeScript + 123 Rust).
+`.gnomon/ci.sh` passes on the release commit (**5,582 tests**: 5,459 TypeScript + 123 Rust).
 
 ## [0.6.12] — 2026-12-13
 
