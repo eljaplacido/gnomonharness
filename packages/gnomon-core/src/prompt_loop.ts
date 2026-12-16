@@ -4833,6 +4833,10 @@ export interface EscalationRecord {
 export const HANDOVER_MAX_CHARS = 8000;
 export const LEG_LEDGER_MAX_CHARS = 2400;
 const LEG_LEDGER_PREFIX = "[gnomon leg ledger]";
+/** Minimum tool steps between consecutive KV-pressure compactions (prevents thrashing on shared GPU KV pools). */
+const KV_COMPACT_COOLDOWN_STEPS = 4;
+/** Consecutive high queue-depth readings required before firing queue_depth escalation. */
+const QUEUE_DEPTH_STREAK = 2;
 
 export interface HandoverInput {
   /** The request the turn was answering */
@@ -4989,6 +4993,15 @@ export function buildHandover(h: HandoverInput, maxChars: number = HANDOVER_MAX_
     text.length > n ? `${text.slice(0, n)}…[cut]` : text;
   const tail = (text: string, n: number): string =>
     text.length > n ? `[cut]…${text.slice(-n)}` : text;
+  // Strip duplicated changed-files / commands sections from legLedger since
+  // buildHandover already renders renderChanged() and renderChecks() above.
+  const dedupLedger = (raw: string): string =>
+    raw
+      .split(/\n\n(?=## )/)
+      .filter((sec) => !sec.startsWith("## Files ") && !sec.startsWith("## Its last commands"))
+      .join("\n\n")
+      .trim();
+  const ledgerBody = h.legLedger && h.legLedger.trim() ? dedupLedger(h.legLedger.trim()) : "";
   const parts = [
     `You are taking over a task another model started. It stopped because ` +
       `${HANDOVER_WHY[h.trigger]}, after ${h.stepsUsed} tool call(s). You have ` +
@@ -4996,8 +5009,11 @@ export function buildHandover(h: HandoverInput, maxChars: number = HANDOVER_MAX_
       `state: inspect them rather than trusting this summary, then finish the task.`,
     `## The task\n${clip(h.request.trim(), 3000)}`,
     renderChanged(h.changed, h.changedVia),
+    // Keep failing-check output near the top so HANDOVER_MAX_CHARS clipping
+    // from the tail never drops the concrete test/verify failure.
+    h.verifyOutput ? `## The failing check\n${tail(h.verifyOutput, 1500)}` : "",
     h.checks && h.checks.length > 0 ? renderChecks(h.checks) : "",
-    h.legLedger && h.legLedger.trim() ? `## Progress ledger\n${clip(h.legLedger.trim(), 1600)}` : "",
+    ledgerBody ? `## Progress ledger\n${clip(ledgerBody, 1200)}` : "",
     h.recent.length > 0
       ? `## Its last actions and their outcomes\n${h.recent.slice(-12).map((r) => `- ${clip(r, 300)}`).join("\n")}`
       : "",
@@ -5005,7 +5021,6 @@ export function buildHandover(h: HandoverInput, maxChars: number = HANDOVER_MAX_
       ? `## Its checklist\n${h.todos.slice(0, 20).map((t) => `- [${t.status === "completed" ? "x" : " "}] ${clip(t.content, 200)}`).join("\n")}`
       : "",
     h.lastNote && h.lastNote.trim() ? `## What it last said\n${clip(h.lastNote.trim(), 800)}` : "",
-    h.verifyOutput ? `## The failing check\n${tail(h.verifyOutput, 1500)}` : "",
   ].filter((p) => p.length > 0);
   const out = parts.join("\n\n");
   return out.length > maxChars ? `${out.slice(0, maxChars - 20)}\n…[handover cut]` : out;
@@ -7708,6 +7723,8 @@ async function agenticTurn(
       }
       const kv = readKvUsedPct(tele);
       if (kv !== undefined) pendingKvPct = kv;
+      const kvSt = readKvStatus(tele);
+      if (kvSt !== undefined) pendingKvStatus = kvSt;
       const qd = readQueueDepth(tele);
       if (qd !== undefined) pendingQueueDepth = qd;
     };
@@ -7935,7 +7952,11 @@ async function agenticTurn(
   const legLedgerOn = resolveLegLedger(config);
   const compactOnKvPct = resolveCompactOnKvPct(config);
   let pendingKvPct: number | undefined;
+  let pendingKvStatus: "ok" | "pressure" | "critical" | undefined;
+  let lastKvTrimStep = -KV_COMPACT_COOLDOWN_STEPS;
+  let lastKvTrimMsgs = 0;
   let pendingQueueDepth: number | undefined;
+  let consecutiveHighQueue = 0;
   if (digestOn) counters.digest = { trims: 0, steps: 0, chars: 0 };
   const noteDigest = (t: { digest?: { steps: number; chars: number } }): void => {
     if (!t.digest || !counters.digest) return;
@@ -8336,18 +8357,35 @@ async function agenticTurn(
       }
     }
 
-    if (
-      pendingQueueDepth !== undefined &&
-      escalateDecl?.on.includes("queue_depth") &&
-      pendingQueueDepth >= escalateDecl.queue_depth_threshold
-    ) {
+    if (pendingQueueDepth !== undefined) {
+      const qd = pendingQueueDepth;
       pendingQueueDepth = undefined;
-      escalateNow("queue_depth");
+      if (escalateDecl?.on.includes("queue_depth") && qd >= escalateDecl.queue_depth_threshold) {
+        consecutiveHighQueue++;
+        if (consecutiveHighQueue >= QUEUE_DEPTH_STREAK) {
+          consecutiveHighQueue = 0;
+          escalateNow("queue_depth");
+        }
+      } else {
+        consecutiveHighQueue = 0;
+      }
     }
 
-    if (compactOnKvPct !== undefined && pendingKvPct !== undefined && pendingKvPct >= compactOnKvPct) {
-      const kvPct = pendingKvPct;
-      pendingKvPct = undefined;
+    const kvPressureHit =
+      compactOnKvPct !== undefined &&
+      (pendingKvStatus === "critical" ||
+        pendingKvStatus === "pressure" ||
+        (pendingKvPct !== undefined && pendingKvPct >= compactOnKvPct));
+    const kvPctSnapshot = pendingKvPct;
+    const kvStatusSnapshot = pendingKvStatus;
+    pendingKvPct = undefined;
+    pendingKvStatus = undefined;
+    const kvCooldownOk =
+      steps - lastKvTrimStep >= KV_COMPACT_COOLDOWN_STEPS ||
+      (kvStatusSnapshot === "critical" && steps > lastKvTrimStep);
+    const kvGrowthOk = working.length >= Math.max(6, lastKvTrimMsgs + 2);
+    if (kvPressureHit && kvCooldownOk && kvGrowthOk) {
+      const kvPct = kvPctSnapshot ?? (kvStatusSnapshot === "critical" ? 95 : compactOnKvPct);
       const next = escalation ? active : onFallback && route.fallback ? route.fallback : route.target;
       const estBefore = estOf(working, next);
       const legB = legBudget(resolveContext(config, next).max_context_tokens);
@@ -8357,6 +8395,8 @@ async function agenticTurn(
       if (trimmed.dropped > 0) {
         working.length = 0;
         working.push(...trimmed.messages);
+        lastKvTrimStep = steps;
+        lastKvTrimMsgs = working.length;
         noteDigest(trimmed);
         ledger.trimmed(working, {
           why: "kv_pressure",
@@ -13202,6 +13242,29 @@ export function readQueueDepth(telemetry?: Record<string, string | number>): num
     if (typeof raw === "string") {
       const n = Number(raw.trim());
       if (Number.isFinite(n) && n >= 0) return Math.floor(n);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Read a normalized KV-cache pressure tier (`"ok" | "pressure" | "critical"`)
+ * from Augur or generic engine telemetry (`augur_telemetry.kv_status`,
+ * `engine_telemetry.kv_status`, `x-augur-kv-status`).
+ */
+export function readKvStatus(telemetry?: Record<string, string | number>): "ok" | "pressure" | "critical" | undefined {
+  if (!telemetry) return undefined;
+  const keys = [
+    "augur_telemetry.kv_status",
+    "engine_telemetry.kv_status",
+    "kv_status",
+    "x-augur-kv-status",
+  ];
+  for (const k of keys) {
+    const raw = telemetry[k];
+    if (typeof raw === "string") {
+      const v = raw.trim().toLowerCase();
+      if (v === "ok" || v === "pressure" || v === "critical") return v;
     }
   }
   return undefined;
