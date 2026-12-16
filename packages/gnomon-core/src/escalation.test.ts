@@ -861,6 +861,84 @@ describe("local first, cloud rescue v2: stuck, deadline_share, carry, handoffs",
     }
   });
 
+  it("queue_burst_max + queue_ms_threshold: bursts a single turn to cloud, returns to local, and preserves max_handoffs", async () => {
+    const badMs = fresh({}, ESC2(["queue_depth"], { queue_ms_threshold: 0 }));
+    expect(auditSurface(badMs).some((p) => p.fatal && p.problem.includes("queue_ms_threshold"))).toBe(true);
+    const badBurst = fresh({}, ESC2(["queue_depth"], { queue_burst_max: -1 }));
+    expect(auditSurface(badBurst).some((p) => p.fatal && p.problem.includes("queue_burst_max"))).toBe(true);
+
+    expect(promptLoop.readQueueMs({ "x-augur-queue-ms": "1250.5" })).toBe(1250.5);
+    expect(promptLoop.readQueueMs({ "augur_telemetry.queue_ms": 420 })).toBe(420);
+    expect(promptLoop.readQueueMs({ "x-augur-queue-ms": "-5" })).toBeUndefined();
+
+    const cfg = fresh(
+      { max_steps: 8, max_steps_total: 12 },
+      ESC2(["queue_depth", "stall"], { queue_depth_threshold: 5, queue_ms_threshold: 500, queue_burst_max: 1, max_handoffs: 1 })
+    );
+    const auditEvents: Array<{ kind: string; data: any }> = [];
+    let localCalls = 0;
+    let cloudCalls = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any) => {
+      const url = String(input);
+      if (url.includes("cloud.invalid")) {
+        cloudCalls++;
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  role: "assistant",
+                  content: "",
+                  tool_calls: [{ id: `c${cloudCalls}`, type: "function", function: { name: "read", arguments: JSON.stringify({ path: "f3.txt" }) } }],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      localCalls++;
+      if (localCalls <= 2) {
+        return new Response(
+          JSON.stringify({
+            message: {
+              content: "",
+              tool_calls: [{ id: `l${localCalls}`, function: { name: "read", arguments: { path: `f${localCalls}.txt` } } }],
+            },
+            augur_telemetry: { queue_depth: 1, queue_ms: 850 },
+          }),
+          { status: 200, headers: { "content-type": "application/json", "x-augur-queue-ms": "850" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ message: { content: "finished back on local" } }),
+        { status: 200, headers: { "content-type": "application/json", "x-augur-queue-ms": "20" } }
+      );
+    }) as typeof fetch;
+    try {
+      const state: any = { config: cfg, exchanges: [], currentRole: "implement", sessionId: "q-burst-sess" };
+      const turn = await promptLoop.runAgenticTurn(state, "implement", routeRole(cfg, "implement"), [{ role: "user", content: "do work" }], {
+        ui: UI,
+        say: () => {},
+        write: () => {},
+        prompt: async () => "y",
+        progress: { start() {}, update() {}, stop() {} },
+        emit: () => {},
+        audit: { write(kind: string, data: any) { auditEvents.push({ kind, data }); }, text: (s: string) => s },
+      } as any);
+      expect(localCalls).toBe(3);
+      expect(cloudCalls).toBe(1);
+      expect(turn.escalation).toBeUndefined();
+      expect(state.escalations ?? 0).toBe(0);
+      expect(turn.counters.queue_bursts).toBe(1);
+      expect(turn.content).toContain("finished back on local");
+      expect(auditEvents.some((e) => e.kind === "escalation" && e.data?.mode === "burst" && e.data?.burst === 1)).toBe(true);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
   it("output-aware stall: repeated bash polling with advancing output does not stall, while identical output does", async () => {
     const poll = () => ({
       tool: {

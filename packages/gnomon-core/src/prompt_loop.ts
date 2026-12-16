@@ -5887,6 +5887,8 @@ export interface TurnCounters {
    * under `[context] leg_ledger = true`. Absent unless updated.
    */
   leg_ledger_updates?: number;
+  /** Single-turn cloud bursts routed on `queue_depth` when `queue_burst_max > 0`. */
+  queue_bursts?: number;
   /**
    * The environment bootstrap, on the turn that ran it (the first of the
    * session; `[context] bootstrap`). `outcome` is a published enumeration
@@ -7727,6 +7729,8 @@ async function agenticTurn(
       if (kvSt !== undefined) pendingKvStatus = kvSt;
       const qd = readQueueDepth(tele);
       if (qd !== undefined) pendingQueueDepth = qd;
+      const qm = readQueueMs(tele);
+      if (qm !== undefined) pendingQueueMs = qm;
     };
     let target = effectiveTarget();
     if (thinkCap !== undefined && consecutiveThinkCuts < loop.max_consecutive_malformed) {
@@ -7956,7 +7960,9 @@ async function agenticTurn(
   let lastKvTrimStep = -KV_COMPACT_COOLDOWN_STEPS;
   let lastKvTrimMsgs = 0;
   let pendingQueueDepth: number | undefined;
+  let pendingQueueMs: number | undefined;
   let consecutiveHighQueue = 0;
+  let queueBurstsUsed = 0;
   if (digestOn) counters.digest = { trims: 0, steps: 0, chars: 0 };
   const noteDigest = (t: { digest?: { steps: number; chars: number } }): void => {
     if (!t.digest || !counters.digest) return;
@@ -8357,14 +8363,49 @@ async function agenticTurn(
       }
     }
 
-    if (pendingQueueDepth !== undefined) {
+    let burstTarget: RouteTarget | undefined;
+    if (pendingQueueDepth !== undefined || pendingQueueMs !== undefined) {
       const qd = pendingQueueDepth;
+      const qm = pendingQueueMs;
       pendingQueueDepth = undefined;
-      if (escalateDecl?.on.includes("queue_depth") && qd >= escalateDecl.queue_depth_threshold) {
+      pendingQueueMs = undefined;
+      const depthHigh = qd !== undefined && escalateDecl !== undefined && qd >= escalateDecl.queue_depth_threshold;
+      const msHigh =
+        qm !== undefined &&
+        escalateDecl?.queue_ms_threshold !== undefined &&
+        qm >= escalateDecl.queue_ms_threshold;
+      if (escalateDecl?.on.includes("queue_depth") && (depthHigh || msHigh)) {
         consecutiveHighQueue++;
         if (consecutiveHighQueue >= QUEUE_DEPTH_STREAK) {
           consecutiveHighQueue = 0;
-          escalateNow("queue_depth");
+          if (escalateDecl.queue_burst_max > 0) {
+            if (!escalation && queueBurstsUsed < escalateDecl.queue_burst_max) {
+              queueBurstsUsed++;
+              counters.queue_bursts = queueBurstsUsed;
+              burstTarget = escalateDecl;
+              say(
+                paint(
+                  deps.ui,
+                  "gray",
+                  `  [escalate] queue pressure (${qd !== undefined ? `depth=${qd}` : ""}${qd !== undefined && qm !== undefined ? ", " : ""}${qm !== undefined ? `queue_ms=${Math.round(qm)}` : ""}) — single-turn burst ${queueBurstsUsed}/${escalateDecl.queue_burst_max} to ${escalateDecl.model}`
+                )
+              );
+              deps.audit?.write("escalation", {
+                role,
+                trigger: "queue_depth",
+                mode: "burst",
+                burst: queueBurstsUsed,
+                max_bursts: escalateDecl.queue_burst_max,
+                from_model: route.model,
+                to_model: escalateDecl.model,
+                step: steps,
+                ...(qd !== undefined ? { queue_depth: qd } : {}),
+                ...(qm !== undefined ? { queue_ms: qm } : {}),
+              });
+            }
+          } else {
+            escalateNow("queue_depth");
+          }
         }
       } else {
         consecutiveHighQueue = 0;
@@ -8523,6 +8564,11 @@ async function agenticTurn(
       usedModel = active.model;
       usedTarget = active;
       result = await call(active);
+    } else if (burstTarget) {
+      // Single-turn queue burst: route this call only without spending max_handoffs.
+      usedModel = burstTarget.model;
+      usedTarget = burstTarget;
+      result = await call(burstTarget);
     } else if (onFallback && route.fallback) {
       usedModel = route.fallback.model;
       usedTarget = route.fallback;
@@ -13242,6 +13288,30 @@ export function readQueueDepth(telemetry?: Record<string, string | number>): num
     if (typeof raw === "string") {
       const n = Number(raw.trim());
       if (Number.isFinite(n) && n >= 0) return Math.floor(n);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Read a non-negative waiting queue latency in milliseconds from generic engine
+ * telemetry headers or payloads (`augur_telemetry.queue_ms`,
+ * `engine_telemetry.queue_ms`, `queue_ms`, `x-augur-queue-ms`).
+ */
+export function readQueueMs(telemetry?: Record<string, string | number>): number | undefined {
+  if (!telemetry) return undefined;
+  const keys = [
+    "augur_telemetry.queue_ms",
+    "engine_telemetry.queue_ms",
+    "queue_ms",
+    "x-augur-queue-ms",
+  ];
+  for (const k of keys) {
+    const raw = telemetry[k];
+    if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) return raw;
+    if (typeof raw === "string") {
+      const n = Number(raw.trim());
+      if (Number.isFinite(n) && n >= 0) return n;
     }
   }
   return undefined;
