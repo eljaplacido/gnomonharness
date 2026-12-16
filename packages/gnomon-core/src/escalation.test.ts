@@ -740,12 +740,84 @@ describe("local first, cloud rescue v2: stuck, deadline_share, carry, handoffs",
     expect(out.length).toBeLessThanOrEqual(promptLoop.HANDOVER_MAX_CHARS);
   });
 
-  it("queue_depth: validates queue_depth_threshold and escalates when local engine reports waiting queue >= threshold", async () => {
+  it("buildHandover preserves failing check output ahead of verbose recent actions and strips duplicated ledger sections", () => {
+    const out = promptLoop.buildHandover({
+      request: "R".repeat(3000),
+      trigger: "verify_failed",
+      stepsUsed: 24,
+      stepsLeft: 40,
+      changed: ["src/payments.py"],
+      checks: [{ command: "pytest -q", exit: 1 }],
+      legLedger:
+        "[gnomon leg ledger] Leg 2 progress note.\n\n## Files changed\n- src/payments.py\n\n## Its last commands and how they exited\n- `pytest -q` -> exit 1\n\n## Checklist\n- [ ] fix retry",
+      recent: Array.from({ length: 12 }, (_, i) => `step ${i}: ${"x".repeat(280)}`),
+      todos: [{ content: "fix retry guard", status: "in_progress" }],
+      verifyOutput: "AssertionError: expected status 200 got 500 in test_idempotency",
+    });
+    expect(out.length).toBeLessThanOrEqual(promptLoop.HANDOVER_MAX_CHARS);
+    expect(out).toContain("AssertionError: expected status 200 got 500 in test_idempotency");
+    // Failing check appears before recent actions so tail clipping never drops it.
+    expect(out.indexOf("## The failing check")).toBeLessThan(out.indexOf("## Its last actions"));
+    // Duplicated "## Files changed" inside legLedger was stripped (only one "## Files" section).
+    expect((out.match(/## Files /g) ?? []).length).toBe(1);
+  });
+
+  it("queue_depth: ignores a single transient spike and escalates only on consecutive high queue readings", async () => {
     const bad = fresh({}, ESC2(["queue_depth"], { queue_depth_threshold: 0 }));
     expect(auditSurface(bad).some((x) => x.fatal && x.where.includes("[roles.implement.escalate]"))).toBe(true);
 
-    const cfg = fresh({ max_steps: 6, max_steps_total: 12 }, ESC2(["queue_depth"], { queue_depth_threshold: 2 }));
+    // Case 1: Brief 1-step spike (3 -> 0) must NOT burn the run's escalation handoff.
+    const cfg1 = fresh({ max_steps: 6, max_steps_total: 12 }, ESC2(["queue_depth"], { queue_depth_threshold: 2 }));
     const origFetch = globalThis.fetch;
+    let spikeCalls = 0;
+    let spikeCloud = 0;
+    globalThis.fetch = (async (input: any) => {
+      const url = typeof input === "string" ? input : input?.url ?? "";
+      if (url.includes("cloud.invalid")) {
+        spikeCloud++;
+        return new Response(JSON.stringify({ choices: [{ message: { content: "cloud" }, finish_reason: "stop" }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      spikeCalls++;
+      if (spikeCalls === 1) {
+        return new Response(
+          JSON.stringify({
+            message: { content: "", tool_calls: [{ id: "s1", function: { name: "read", arguments: { path: "a.txt" } } }] },
+            augur_telemetry: { queue_depth: 3 },
+          }),
+          { status: 200, headers: { "content-type": "application/json", "x-augur-queue-depth": "3" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          message: { content: "finished locally after brief spike" },
+          augur_telemetry: { queue_depth: 0 },
+        }),
+        { status: 200, headers: { "content-type": "application/json", "x-augur-queue-depth": "0" } }
+      );
+    }) as typeof fetch;
+    try {
+      const st1: any = { config: cfg1, exchanges: [], currentRole: "implement", sessionId: "q-spike" };
+      const t1 = await promptLoop.runAgenticTurn(st1, "implement", routeRole(cfg1, "implement"), [{ role: "user", content: "do work" }], {
+        ui: UI,
+        say: () => {},
+        write: () => {},
+        prompt: async () => "y",
+        progress: { start() {}, update() {}, stop() {} },
+        emit: () => {},
+        audit: { write() {}, text: (s: string) => s },
+      } as any);
+      expect(t1.escalation).toBeUndefined();
+      expect(spikeCloud).toBe(0);
+      expect(t1.content).toContain("finished locally");
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    // Case 2: Two consecutive high readings (3 -> 3) escalate cleanly on queue_depth.
+    const cfg = fresh({ max_steps: 6, max_steps_total: 12 }, ESC2(["queue_depth"], { queue_depth_threshold: 2 }));
     let localCalls = 0;
     let cloudCalls = 0;
     globalThis.fetch = (async (input: any) => {
@@ -762,7 +834,7 @@ describe("local first, cloud rescue v2: stuck, deadline_share, carry, handoffs",
         JSON.stringify({
           message: {
             content: "",
-            tool_calls: [{ id: `q${localCalls}`, function: { name: "read", arguments: { path: "a.txt" } } }],
+            tool_calls: [{ id: `q${localCalls}`, function: { name: "read", arguments: { path: `f${localCalls}.txt` } } }],
           },
           augur_telemetry: { queue_depth: 3, queue_ms: 85.0 },
         }),
@@ -781,7 +853,7 @@ describe("local first, cloud rescue v2: stuck, deadline_share, carry, handoffs",
         audit: { write() {}, text: (s: string) => s },
       } as any);
       expect(turn.escalation).toMatchObject({ trigger: "queue_depth", final_model: "cloud-m" });
-      expect(localCalls).toBe(1);
+      expect(localCalls).toBe(2);
       expect(cloudCalls).toBe(1);
       expect(turn.content).toContain("burst to cloud cleanly");
     } finally {
