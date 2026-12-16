@@ -11,6 +11,7 @@ import {
 import {
   extractEngineTelemetry,
   readKvUsedPct,
+  readKvStatus,
   readQueueDepth,
   readChatStream,
   runTask,
@@ -67,6 +68,9 @@ describe("generic engine telemetry & KV-pressure compaction", () => {
     expect(readQueueDepth({ "x-augur-queue-depth": 3 })).toBe(3);
     expect(readQueueDepth({ "augur_telemetry.queue_depth": 4, "x-augur-queue-depth": 1 })).toBe(4);
     expect(readQueueDepth({})).toBeUndefined();
+    expect(readKvStatus({ "x-augur-kv-status": "pressure" })).toBe("pressure");
+    expect(readKvStatus({ "augur_telemetry.kv_status": "critical", "x-augur-kv-status": "ok" })).toBe("critical");
+    expect(readKvStatus({})).toBeUndefined();
     expect(readKvUsedPct({ "x-augur-kv-used-pct": 12.0, "augur_telemetry.kv_used_pct": 88.5 })).toBe(88.5);
     expect(readKvUsedPct({ "x-augur-kv-used-pct": 150 })).toBeUndefined();
   });
@@ -223,5 +227,83 @@ describe("generic engine telemetry & KV-pressure compaction", () => {
     // KV-pressure compaction fired before call 3 (after call 2 reported 86% >= 80%).
     expect(rec.counters?.model_calls?.trims.kv_pressure).toBe(1);
     expect(rec.counters?.model_calls?.calls[2]?.trim?.why).toBe("kv_pressure");
+  });
+
+  it("enforces KV-pressure compaction cooldown so sustained 90% KV on a shared GPU does not trim every step", async () => {
+    let call = 0;
+    const msgCounts: number[] = [];
+    const server = http.createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        call++;
+        try {
+          const parsed = JSON.parse(body);
+          if (Array.isArray(parsed.messages)) msgCounts.push(parsed.messages.length);
+        } catch {}
+        res.writeHead(200, {
+          "content-type": "text/event-stream",
+          "x-augur-kv-used-pct": "90.00",
+          "x-augur-kv-status": "pressure",
+        });
+        if (call <= 9) {
+          res.write(
+            `data: ${JSON.stringify({
+              choices: [
+                {
+                  delta: {
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: `c${call}`,
+                        type: "function",
+                        function: { name: "read", arguments: JSON.stringify({ path: `f${call}.txt` }) },
+                      },
+                    ],
+                  },
+                  finish_reason: "tool_calls",
+                },
+              ],
+            })}\n\n`
+          );
+        } else {
+          res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "Done." }, finish_reason: "stop" }] })}\n\n`);
+        }
+        res.write(
+          `data: ${JSON.stringify({
+            choices: [],
+            augur_telemetry: { kv_used_pct: 90.0, kv_status: "pressure" },
+            usage: { prompt_tokens: 1500, completion_tokens: 20 },
+          })}\n\n`
+        );
+        res.write("data: [DONE]\n\n");
+        res.end();
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const port = (server.address() as { port: number }).port;
+
+    const root = mkdtempSync(join(tmpdir(), "gnomon-kv-cool-"));
+    dirs.push(root);
+    for (let i = 1; i <= 9; i++) writeFileSync(join(root, `f${i}.txt`), `file ${i}\n`.repeat(120));
+    mkdirSync(join(root, ".gnomon"), { recursive: true });
+    writeFileSync(
+      join(root, ".gnomon", "config.toml"),
+      `[endpoints.local]\nurl = "http://127.0.0.1:${port}/v1/chat/completions"\nkind = "openai"\nstream = true\n[context]\nmax_context_tokens = 16000\ncompact_on_kv_pct = 80\n[audit]\nenabled = true\n`
+    );
+    writeFileSync(
+      join(root, ".gnomon", "roles.toml"),
+      `[roles.implement]\nendpoint = "local"\nmodel = "qwen4"\ntools = ["read"]\nmax_steps = 12\nmax_steps_total = 12\n`
+    );
+    writeFileSync(join(root, ".gnomon", "tools.toml"), `[[tools]]\nname = "read"\ndescription = "read file"\n`);
+    writeFileSync(join(root, ".gnomon", "policy.toml"), `[approval]\ngate = "never"\n`);
+    writeFileSync(join(root, ".gnomon", "system.md"), "You are helpful.\n");
+
+    const rec = await runTask(loadConfig(root), "read f1..f9 then finish", { role: "implement", trust: true, yes: true });
+    expect(rec.code).toBe(0);
+    // With 4-step cooldown + growth guard, 10 calls at sustained 90% KV compact at most twice (never 9/10).
+    expect(rec.counters?.model_calls?.trims.kv_pressure ?? 0).toBeLessThanOrEqual(2);
+    expect(Math.max(...msgCounts)).toBeGreaterThanOrEqual(8);
   });
 });
