@@ -7095,6 +7095,8 @@ async function agenticTurn(
   let writeSinceLastExec = false;
   let unverifiedWriteHandedBack = false;
   let stepDownEffort: ReasoningEffort | undefined;
+  const adaptiveEffortOn = state.config.config.defaults?.adaptive_effort === true;
+  let lastStepTools: Array<{ name: string; failed: boolean }> = [];
   let noneStepsThisLeg = 0;
   let turnUsage: TokenUsage | undefined;
   let code = 0;
@@ -7710,8 +7712,13 @@ async function agenticTurn(
       const adapted = adaptTarget(state, declared);
       const sessHdr = state.engineSessionIds?.get(adapted.url);
       const withSess = sessHdr ? { ...adapted, engineSessionHeader: sessHdr } : adapted;
-      return stepDownEffort && (withSess.kind ?? "ollama") !== "ollama"
-        ? { ...withSess, reasoningEffort: stepDownEffort }
+      const proactive =
+        !stepDownEffort && adaptiveEffortOn
+          ? chooseAdaptiveEffort(withSess.reasoningEffort, lastStepTools)
+          : undefined;
+      const chosenEffort = stepDownEffort ?? proactive;
+      return chosenEffort && (withSess.kind ?? "ollama") !== "ollama"
+        ? { ...withSess, reasoningEffort: chosenEffort }
         : withSess;
     };
     const recordEngineSignals = (url: string, tele?: Record<string, string | number>): void => {
@@ -10708,6 +10715,10 @@ async function agenticTurn(
           outcome.code !== 0 || (call.name === "bash" && outcome.shell_exit !== undefined && outcome.shell_exit !== 0);
         failStreak = failed ? failStreak + 1 : 0;
       }
+      const stepFailed =
+        outcome.code !== 0 || (call.name === "bash" && outcome.shell_exit !== undefined && outcome.shell_exit !== 0);
+      lastStepTools.push({ name: call.name, failed: stepFailed });
+      if (lastStepTools.length > 8) lastStepTools.shift();
       tally(call.name, "calls");
       const outcomeBucket = mapBucket(outcome.code);
       if (outcomeBucket === "refusal") {
@@ -13448,6 +13459,26 @@ export function readMeanEntropy(telemetry?: Record<string, string | number>): nu
     if (Number.isFinite(n) && n >= 0) return n;
   }
   return undefined;
+}
+
+const READ_ONLY_ADAPTIVE_TOOLS = new Set(["read", "glob", "grep", "ls", "list_dir", "find"]);
+
+/**
+ * Proactive operation-aware reasoning allocation (`TACT`-style):
+ * lowers effort to `"low"` after clean read-only exploration steps so routine
+ * file reads do not burn deep thinking tokens, and restores the declared effort
+ * immediately on failures, edits, or shell/test execution.
+ */
+export function chooseAdaptiveEffort(
+  declared: ReasoningEffort | undefined,
+  recentTools: ReadonlyArray<{ name: string; failed: boolean }>
+): ReasoningEffort | undefined {
+  if (!declared || declared === "none" || declared === "low") return declared;
+  if (recentTools.length === 0) return declared;
+  const tail = recentTools.slice(-2);
+  if (tail.some((t) => t.failed)) return declared;
+  if (tail.every((t) => READ_ONLY_ADAPTIVE_TOOLS.has(t.name))) return "low";
+  return declared;
 }
 
 export function setEndpointBlock(
