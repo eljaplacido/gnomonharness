@@ -101,19 +101,25 @@ function cliCard(s) {
         h("div", { class: "dim small mono", text: c.path }))),
       h("div", { class: "row" }, again, locate));
   }
+  const installNow = h("button", {
+    class: "primary",
+    text: "Install gnomon (1-click)",
+    disabled: !!busy,
+    onclick: () => act("Installing gnomon (downloading & verifying SHA256SUMS)…", async () => {
+      state = await invoke("install_gnomon");
+      if (state.cli.found) message = { kind: "info", text: `Installed ${state.cli.version}. Pick a project folder below to start.` };
+    }),
+  });
   return h("section", { class: "card" },
     h("h2", { text: "Install gnomon" }),
     h("div", { class: "status" }, h("span", { class: "dot bad" }), h("p", null,
       "This app runs the gnomon installed on this machine, and could not use one: ", c.problem, ".")),
-    h("p", { class: "muted" }, `gnomon needs Node 22 or newer. Run its installer in ${s.install.script_shell}:`),
+    h("div", { class: "row" }, installNow, again, locate,
+      h("button", { class: "link", text: "Install guide", disabled: !!busy, onclick: () => act(null, () => invoke("open_install_guide")) })),
+    h("p", { class: "muted small" }, `Or run the installer manually in ${s.install.script_shell}:`),
     copyable(s.install.script),
-    h("p", { class: "muted" }, "or, with Node already installed:"),
-    copyable(s.install.npm),
-    h("p", { class: "muted small" }, "Then come back and check again. If gnomon is installed somewhere this app does not look, locate it."),
-    h("div", { class: "row" },
-      again,
-      locate,
-      h("button", { class: "link", text: "Install guide", disabled: !!busy, onclick: () => act(null, () => invoke("open_install_guide")) })));
+    h("p", { class: "muted small" }, "or, with Node 22+ already installed:"),
+    copyable(s.install.npm));
 }
 
 function setupButton(s, primary) {
@@ -169,6 +175,28 @@ function welcomeCard(s) {
     h("div", { class: "row" }, setupButton(s, true)));
 }
 
+function remoteCard() {
+  const input = h("input", {
+    type: "text",
+    class: "remote-input",
+    placeholder: "http://127.0.0.1:PORT/#k=...",
+    "aria-label": "Forwarded 127.0.0.1 sign-in link",
+  });
+  const go = h("button", {
+    text: "Connect",
+    disabled: !!busy,
+    onclick: () => act("Connecting to forwarded dashboard…", async () => {
+      const link = input.value.trim();
+      if (!link) throw new Error("Paste a 127.0.0.1 sign-in link first.");
+      await invoke("connect_remote", { link });
+    }),
+  });
+  return h("section", { class: "card" },
+    h("h2", { text: "Remote session (SSH / Tailscale tunnel)" }),
+    h("p", { class: "muted small" }, "Drive a remote gnomon dashboard (e.g. GX10 or RTX 5090) by forwarding its port to 127.0.0.1 and pasting its one-use sign-in link here:"),
+    h("div", { class: "row" }, input, go));
+}
+
 function render() {
   const brand = root.querySelector(".brand");
   root.replaceChildren(brand);
@@ -182,6 +210,7 @@ function render() {
   root.append(cliCard(state));
   if (state.first_run && state.cli.found) root.append(welcomeCard(state));
   root.append(projectsCard(state));
+  root.append(remoteCard());
   root.append(h("footer", null,
     h("p", null, "The dashboard is served by your installed gnomon on 127.0.0.1 only, and this window shows nothing else. No telemetry; no automatic updates."),
     h("p", null, "File ▸ Close Project comes back here. File ▸ Reconnect starts the dashboard again with a fresh sign-in.")));
