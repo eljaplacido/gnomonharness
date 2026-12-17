@@ -8388,51 +8388,81 @@ async function agenticTurn(
       const kvPct = kvPctSnapshot ?? (kvStatusSnapshot === "critical" ? 95 : compactOnKvPct);
       const next = escalation ? active : onFallback && route.fallback ? route.fallback : route.target;
       const estBefore = estOf(working, next);
-      const legB = legBudget(resolveContext(config, next).max_context_tokens);
-      const budget = Math.max(512, Math.min(legB, Math.floor(estBefore * 0.6)));
-      const before = working.length;
-      const trimmed = trimWorking(working, budget, tokOptsFor(next), digestOn);
-      if (trimmed.dropped > 0) {
-        working.length = 0;
-        working.push(...trimmed.messages);
-        lastKvTrimStep = steps;
-        lastKvTrimMsgs = working.length;
-        noteDigest(trimmed);
-        ledger.trimmed(working, {
-          why: "kv_pressure",
-          dropped: trimmed.dropped,
-          before: estBefore,
-          after: estOf(working, next),
-          budget,
-        });
-        if (legLedgerOn) {
-          for (let k = working.length - 1; k >= 0; k--) {
-            if (isLegLedger(working[k]!)) working.splice(k, 1);
+      let prefixSpilled = false;
+      if (kvStatusSnapshot !== "critical") {
+        const spill = spillTailToolOutputsForKv(working);
+        if (spill.spilled > 0) {
+          const estAfterSpill = estOf(working, next);
+          const savedTok = Math.max(0, estBefore - estAfterSpill);
+          if (savedTok >= Math.max(128, Math.floor(estBefore * 0.2))) {
+            prefixSpilled = true;
+            lastKvTrimStep = steps;
+            lastKvTrimMsgs = working.length;
+            ledger.trimmed(working, {
+              why: "kv_pressure",
+              dropped: 0,
+              before: estBefore,
+              after: estAfterSpill,
+              budget: estAfterSpill,
+            });
+            say(
+              paint(
+                deps.ui,
+                "gray",
+                `  [context] KV cache at ${kvPct}% (>= ${compactOnKvPct}%) — prefix-preserving spill compacted ` +
+                  `${spill.spilled} tail tool result(s) (~${savedTok} tok, prefix preserved)`
+              )
+            );
           }
-          working.push({
-            role: "system",
-            content: buildLegLedger({
-              leg,
-              stepsUsed: steps,
-              stepsLeft: Math.max(0, maxTotal - steps),
-              ...handoffChangedNow(),
-              checks: handoffChecks,
-              todos: state.todos ?? [],
-              ...(grindState.cp
-                ? { checkpoint: `A checkpoint of an earlier answer was saved (phase ${grindState.phase}).` }
-                : {}),
-            }),
-          });
-          counters.leg_ledger_updates = (counters.leg_ledger_updates ?? 0) + 1;
         }
-        say(
-          paint(
-            deps.ui,
-            "gray",
-            `  [context] KV cache at ${kvPct}% (>= ${compactOnKvPct}%) — compacted ${trimmed.dropped} ` +
-              `of ${before} steps of working context`
-          )
-        );
+      }
+      if (!prefixSpilled) {
+        const legB = legBudget(resolveContext(config, next).max_context_tokens);
+        const budget = Math.max(512, Math.min(legB, Math.floor(estBefore * 0.6)));
+        const before = working.length;
+        const trimmed = trimWorking(working, budget, tokOptsFor(next), digestOn);
+        if (trimmed.dropped > 0) {
+          working.length = 0;
+          working.push(...trimmed.messages);
+          lastKvTrimStep = steps;
+          lastKvTrimMsgs = working.length;
+          noteDigest(trimmed);
+          ledger.trimmed(working, {
+            why: "kv_pressure",
+            dropped: trimmed.dropped,
+            before: estBefore,
+            after: estOf(working, next),
+            budget,
+          });
+          if (legLedgerOn) {
+            for (let k = working.length - 1; k >= 0; k--) {
+              if (isLegLedger(working[k]!)) working.splice(k, 1);
+            }
+            working.push({
+              role: "system",
+              content: buildLegLedger({
+                leg,
+                stepsUsed: steps,
+                stepsLeft: Math.max(0, maxTotal - steps),
+                ...handoffChangedNow(),
+                checks: handoffChecks,
+                todos: state.todos ?? [],
+                ...(grindState.cp
+                  ? { checkpoint: `A checkpoint of an earlier answer was saved (phase ${grindState.phase}).` }
+                  : {}),
+              }),
+            });
+            counters.leg_ledger_updates = (counters.leg_ledger_updates ?? 0) + 1;
+          }
+          say(
+            paint(
+              deps.ui,
+              "gray",
+              `  [context] KV cache at ${kvPct}% (>= ${compactOnKvPct}%) — compacted ${trimmed.dropped} ` +
+                `of ${before} steps of working context`
+            )
+          );
+        }
       }
     }
 
@@ -13265,7 +13295,87 @@ export function readKvStatus(telemetry?: Record<string, string | number>): "ok" 
     if (typeof raw === "string") {
       const v = raw.trim().toLowerCase();
       if (v === "ok" || v === "pressure" || v === "critical") return v;
+      if (v === "warn" || v === "warning") return "pressure";
     }
+  }
+  return undefined;
+}
+
+/**
+ * Prefix-preserving Stage-1 KV relief: compact oversized `tool` outputs in the
+ * tail half of `working` (leaving the first half byte-for-byte intact so radix
+ * prefix caches stay hot, and leaving the very latest message untouched).
+ */
+export function spillTailToolOutputsForKv(
+  working: ChatMessage[],
+  minChars = 1200,
+  keepHeadChars = 180,
+  keepTailChars = 120
+): { spilled: number; charsSaved: number; firstModifiedIndex: number } {
+  if (working.length < 4) return { spilled: 0, charsSaved: 0, firstModifiedIndex: -1 };
+  const startIdx = Math.max(2, Math.floor(working.length / 2));
+  const endIdx = working.length - 2; // never touch the latest message
+  let spilled = 0;
+  let charsSaved = 0;
+  let firstModifiedIndex = -1;
+  for (let i = startIdx; i <= endIdx; i++) {
+    const m = working[i];
+    if (!m || m.role !== "tool" || typeof m.content !== "string") continue;
+    if (m.content.length < minChars) continue;
+    if (m.content.includes("[gnomon: compacted ")) continue;
+    const origLen = m.content.length;
+    const head = m.content.slice(0, keepHeadChars).trimEnd();
+    const tail = m.content.slice(origLen - keepTailChars).trimStart();
+    const replacement = `${head}\n[gnomon: compacted ${origLen} chars on KV pressure — prefix preserved]\n${tail}`;
+    if (replacement.length < origLen) {
+      working[i] = { ...m, content: replacement };
+      if (firstModifiedIndex === -1) firstModifiedIndex = i;
+      spilled++;
+      charsSaved += origLen - replacement.length;
+    }
+  }
+  return { spilled, charsSaved, firstModifiedIndex };
+}
+
+/**
+ * Read speculative-decoding acceptance rate (0..1) from Augur or generic engine
+ * telemetry (`augur_telemetry.spec_accept_rate`, `engine_telemetry.spec_accept_rate`,
+ * `x-augur-spec-accept`). Low acceptance is a zero-VRAM uncertainty signal.
+ */
+export function readSpecAcceptRate(telemetry?: Record<string, string | number>): number | undefined {
+  if (!telemetry) return undefined;
+  const keys = [
+    "augur_telemetry.spec_accept_rate",
+    "engine_telemetry.spec_accept_rate",
+    "spec_accept_rate",
+    "x-augur-spec-accept",
+    "x-augur-spec-accept-rate",
+  ];
+  for (const k of keys) {
+    const raw = telemetry[k];
+    const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw.trim()) : NaN;
+    if (Number.isFinite(n) && n >= 0 && n <= 1) return n;
+  }
+  return undefined;
+}
+
+/**
+ * Read mean decode token entropy (non-negative float) from Augur or generic
+ * engine telemetry (`augur_telemetry.mean_entropy`, `engine_telemetry.mean_entropy`,
+ * `x-augur-mean-entropy`). High entropy signals model uncertainty.
+ */
+export function readMeanEntropy(telemetry?: Record<string, string | number>): number | undefined {
+  if (!telemetry) return undefined;
+  const keys = [
+    "augur_telemetry.mean_entropy",
+    "engine_telemetry.mean_entropy",
+    "mean_entropy",
+    "x-augur-mean-entropy",
+  ];
+  for (const k of keys) {
+    const raw = telemetry[k];
+    const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw.trim()) : NaN;
+    if (Number.isFinite(n) && n >= 0) return n;
   }
   return undefined;
 }
