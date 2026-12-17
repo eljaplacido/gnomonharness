@@ -681,6 +681,7 @@ export const ESCALATE_DEFAULTS = {
   max_handoffs: 1,
   max_legs: 3,
   queue_depth_threshold: 2,
+  queue_burst_max: 0,
   carry: "conversation" as EscalateCarry,
 } as const;
 
@@ -731,6 +732,14 @@ export interface EscalateDef extends FallbackDef {
   max_legs?: number;
   /** `queue_depth`: fires when an engine reports waiting queue depth >= this integer. Default 2. */
   queue_depth_threshold?: number;
+  /** `queue_depth`: optional wait-time threshold in milliseconds (`x-augur-queue-ms` / `queue_ms`). */
+  queue_ms_threshold?: number;
+  /**
+   * `queue_depth`: when > 0, route up to this many busy turns as single-turn bursts
+   * to the escalation target without consuming `max_handoffs` or leaving the primary
+   * model permanently. Default 0 (legacy permanent escalation).
+   */
+  queue_burst_max?: number;
 }
 
 export interface RoleDef {
@@ -4762,6 +4771,12 @@ for (const [roleName, rawRole] of Object.entries(config.roles ?? {})) {
           problems.push({ where, problem: `${k} must be a whole number of at least 1.`, fix: `${k} = ${ESCALATE_DEFAULTS[k]}`, fatal: true });
         }
       }
+      if (e.queue_ms_threshold !== undefined && !(typeof e.queue_ms_threshold === "number" && Number.isFinite(e.queue_ms_threshold) && e.queue_ms_threshold > 0)) {
+        problems.push({ where, problem: `queue_ms_threshold must be a positive number (milliseconds).`, fix: `queue_ms_threshold = 2000`, fatal: true });
+      }
+      if (e.queue_burst_max !== undefined && !(typeof e.queue_burst_max === "number" && Number.isInteger(e.queue_burst_max) && e.queue_burst_max >= 0)) {
+        problems.push({ where, problem: `queue_burst_max must be a whole number of at least 0.`, fix: `queue_burst_max = 2`, fatal: true });
+      }
       if (e.max_steps_after !== undefined && !(typeof e.max_steps_after === "number" && Number.isInteger(e.max_steps_after) && e.max_steps_after >= 1)) {
         problems.push({ where, problem: `max_steps_after must be a whole number of at least 1.`, fix: `max_steps_after = 64`, fatal: true });
       }
@@ -5824,6 +5839,13 @@ export function routeRole(
       max_handoffs: posInt(esc.max_handoffs) ?? ESCALATE_DEFAULTS.max_handoffs,
       max_legs: posInt(esc.max_legs) ?? ESCALATE_DEFAULTS.max_legs,
       queue_depth_threshold: posInt(esc.queue_depth_threshold) ?? ESCALATE_DEFAULTS.queue_depth_threshold,
+      ...(typeof esc.queue_ms_threshold === "number" && Number.isFinite(esc.queue_ms_threshold) && esc.queue_ms_threshold > 0
+        ? { queue_ms_threshold: esc.queue_ms_threshold }
+        : {}),
+      queue_burst_max:
+        typeof esc.queue_burst_max === "number" && Number.isInteger(esc.queue_burst_max) && esc.queue_burst_max >= 0
+          ? esc.queue_burst_max
+          : ESCALATE_DEFAULTS.queue_burst_max,
     };
   }
 
@@ -5842,6 +5864,8 @@ export interface EscalateRoute extends RouteTarget {
   max_handoffs: number;
   max_legs: number;
   queue_depth_threshold: number;
+  queue_ms_threshold?: number;
+  queue_burst_max: number;
 }
 
 function posInt(v: unknown): number | undefined {
