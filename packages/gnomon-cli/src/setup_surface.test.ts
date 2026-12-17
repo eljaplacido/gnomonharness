@@ -197,5 +197,7 @@ describe("line edits keep what a person wrote", () => {
     expect(augurCfg).toContain('steer_role = "user"');
     expect(augurCfg).toContain('reasoning_effort = "low"');
     expect(augurCfg).toMatch(/\[context\][\s\S]*digest = true/);
+    expect(augurCfg).toMatch(/\[context\][\s\S]*leg_ledger = true/);
+    expect(augurCfg).toMatch(/\[context\][\s\S]*max_tool_output_bytes = 12000/);
   });
 });
