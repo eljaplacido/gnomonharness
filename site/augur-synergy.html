@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gnomon × Augur Synergy — Closed-Loop Engine &amp; Harness Architecture</title>
+  <meta name="description" content="How Gnomon (v0.6.13+) and Augur close the loop between a local inference engine and a coding-agent harness: prefix-preserving KV spill, cooldown-gated KV defense, conformal escalation routing, and verified RTX 5090 benchmarks.">
+  <link rel="canonical" href="https://gnomonharness.com/augur-synergy.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://gnomonharness.com/augur-synergy.html">
+  <meta property="og:title" content="Gnomon × Augur Synergy — Closed-Loop Engine &amp; Harness Architecture">
+  <meta property="og:description" content="Verified RTX 5090 benchmarks, closed-loop KV telemetry, conformal cloud escalation, and the architectural potential of pairing Gnomon with Augur.">
+  <meta name="twitter:card" content="summary">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --paper: #FAFAF6;
+      --bg: #F4F1EA;
+      --code-bg: #EBE7DE;
+      --text: #171717;
+      --muted: #5C5C58;
+      --accent: #A83B0B;
+      --accent-soft: #EDE0D4;
+      --rule: #D8D3C8;
+      --diagram-stroke: #9A9488;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--text);
+      font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 16px;
+      line-height: 1.68;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover, a:focus-visible { text-decoration: underline; }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 0;
+      background: var(--accent);
+      color: #fff;
+      padding: 0.5rem 0.9rem;
+      z-index: 100;
+    }
+    .skip-link:focus { left: 1rem; top: 1rem; }
+
+    nav.top {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(250, 250, 246, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--rule);
+      padding: 0.8rem clamp(1rem, 4vw, 3rem);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .nav-brand {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.82rem;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text);
+    }
+
+    .nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 1.15rem;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.75rem;
+    }
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--accent); }
+    .nav-cta {
+      color: #fff !important;
+      background: var(--accent);
+      padding: 0.35rem 0.72rem;
+      font-weight: 500;
+    }
+
+    main {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: clamp(2rem, 5vw, 4rem) clamp(1rem, 4vw, 2rem) 5rem;
+    }
+
+    .kicker {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.72rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin: 0 0 0.75rem;
+    }
+
+    h1 {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-weight: 400;
+      font-size: clamp(2.2rem, 5vw, 3.35rem);
+      line-height: 1.12;
+      margin: 0 0 1.1rem;
+      letter-spacing: -0.01em;
+    }
+
+    .lead {
+      font-size: 1.12rem;
+      color: var(--muted);
+      margin: 0 0 1.5rem;
+      max-width: 72ch;
+    }
+
+    .meta-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem 1.4rem;
+      padding: 0.85rem 0;
+      border-top: 1px solid var(--rule);
+      border-bottom: 1px solid var(--rule);
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-bottom: 2.25rem;
+    }
+
+    h2 {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-weight: 400;
+      font-size: clamp(1.65rem, 3vw, 2.2rem);
+      line-height: 1.2;
+      margin: 2.75rem 0 0.85rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--rule);
+    }
+
+    h3 {
+      font-family: "IBM Plex Sans", sans-serif;
+      font-size: 1.02rem;
+      font-weight: 600;
+      margin: 1.75rem 0 0.5rem;
+    }
+
+    p { margin: 0 0 1rem; }
+
+    code {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.86em;
+      background: var(--code-bg);
+      padding: 0.1rem 0.34rem;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 1px;
+      background: var(--rule);
+      border: 1px solid var(--rule);
+      margin: 1.75rem 0 2rem;
+    }
+
+    .kpi {
+      background: #fff;
+      padding: 1.1rem 1.15rem;
+    }
+
+    .kpi-val {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-size: 2.05rem;
+      line-height: 1.08;
+      color: var(--accent);
+      margin-bottom: 0.3rem;
+    }
+
+    .kpi-label {
+      font-size: 0.82rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .figure {
+      background: #fff;
+      border: 1px solid var(--rule);
+      padding: 1.25rem;
+      margin: 1.75rem 0 2rem;
+    }
+
+    .figure svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .figure-cap {
+      margin-top: 0.75rem;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1.25rem 0 1.75rem;
+      font-size: 0.88rem;
+      background: #fff;
+      border: 1px solid var(--rule);
+    }
+
+    th, td {
+      text-align: left;
+      padding: 0.65rem 0.8rem;
+      border-bottom: 1px solid var(--rule);
+      vertical-align: top;
+    }
+
+    th {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      background: var(--bg);
+    }
+
+    .num {
+      font-family: "IBM Plex Mono", monospace;
+      white-space: nowrap;
+    }
+
+    .callout {
+      background: var(--bg);
+      border: 1px solid var(--rule);
+      border-left: 3px solid var(--accent);
+      padding: 1rem 1.2rem;
+      margin: 1.5rem 0;
+    }
+
+    .callout strong { color: var(--text); }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1rem;
+      margin: 1.25rem 0 1.75rem;
+    }
+
+    .card {
+      background: #fff;
+      border: 1px solid var(--rule);
+      padding: 1.1rem 1.2rem;
+    }
+
+    .card h3 { margin-top: 0; }
+
+    ul.clean {
+      padding-left: 1.25rem;
+      margin: 0.5rem 0 1.25rem;
+    }
+
+    ul.clean li { margin-bottom: 0.55rem; }
+
+    footer {
+      border-top: 1px solid var(--rule);
+      padding: 1.75rem clamp(1rem, 4vw, 3rem);
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.75rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.8rem;
+    }
+  </style>
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to content</a>
+
+  <nav class="top" aria-label="Primary">
+    <a href="index.html" class="nav-brand">← Gnomon</a>
+    <div class="nav-links">
+      <a href="#why">Why closed-loop</a>
+      <a href="#benchmarks">Verified benchmarks</a>
+      <a href="#routing">Statistical routing</a>
+      <a href="#potential">Potential</a>
+      <a href="index.html#whitepaper">Download</a>
+      <a href="https://github.com/eljaplacido/gnomonharness" class="nav-cta">GitHub</a>
+    </div>
+  </nav>
+
+  <main id="main" tabindex="-1">
+    <p class="kicker">Architecture &amp; Verified Evidence · v0.6.13+</p>
+    <h1>Gnomon × Augur: Closing the Loop Between Inference Engine and Coding Harness.</h1>
+    <p class="lead">Almost every coding agent treats its inference server as an opaque HTTP pipe, and almost every inference engine treats the agent as stateless text. Pairing <strong>Gnomon</strong> with <strong>Augur</strong> breaks that wall: live engine telemetry drives harness-side KV defense, prefix-preserving memory spill, and statistically calibrated cloud escalation — all on a single consumer 32&nbsp;GB GPU.</p>
+
+    <div class="meta-bar">
+      <span>Published: 2026-12-17</span>
+      <span>Harness: gnomon v0.6.13+ (5,585 tests)</span>
+      <span>Engine: Augur FP8 / NVFP4 (RTX 5090 32 GB)</span>
+      <span>Raw data: <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0613-augur-rtx5090">benchmarks/results/v0613-augur-rtx5090/</a></span>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-val">83.9% → 87.1%</div>
+        <div class="kpi-label">62-task coding suite (<code>v068-qwen4</code>): 52/62 solo on Augur FP8 ($0) → 54/62 with hybrid cloud rescue</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val">−44.8% U<sub>t</sub></div>
+        <div class="kpi-label">Causal KV pool experiment: −44.8% uncached prefill tokens and −42.9% wall time under tight 96-page KV</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val">−52% to −68%</div>
+        <div class="kpi-label">Fewer frontier cloud tokens on Terminal-Bench 4.0 hybrid vs Opus solo, at 5/9 (55.6%) valid solves</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val">100% / 3.8%</div>
+        <div class="kpi-label">Shadow router (72 real runs, 5-fold CV): 100% learned precision; 3.8% conformal FPR vs 54.5% length-only</div>
+      </div>
+    </div>
+
+    <h2 id="why">1. Why the Industry Has an Open-Loop Bottleneck</h2>
+    <p>In a standard coding-agent setup, the harness and inference server are blind to each other:</p>
+    <ul class="clean">
+      <li><strong>Blind compaction destroys prefix caches.</strong> When a harness rewrites or summarizes the middle of a conversation, the engine's radix KV cache misses from the first edited token onward, forcing full re-prefill (<code>U<sub>t</sub></code>) on every subsequent turn.</li>
+      <li><strong>Multi-session contention causes thrashing.</strong> When two workspaces share one GPU, a naive KV-pressure trigger compacts on every single turn because the other session keeps pool occupancy high.</li>
+      <li><strong>Naive escalation wastes frontier budget.</strong> Escalating to a cloud model based solely on turn count or wall-clock time fires on over half of healthy local trajectories that would have solved cleanly at $0.</li>
+      <li><strong>Long reasoning turns look like dead sockets.</strong> Without SSE keep-alives during queued prefill or long thinking legs, HTTP clients disconnect mid-trajectory.</li>
+    </ul>
+
+    <div class="figure">
+      <svg viewBox="0 0 820 230" role="img" aria-label="Closed-loop architecture diagram between Gnomon harness and Augur inference engine">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#A83B0B"/>
+          </marker>
+          <marker id="arr-m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#5C5C58"/>
+          </marker>
+        </defs>
+        <rect x="18" y="34" width="240" height="156" fill="#FAFAF6" stroke="#171717" stroke-width="1.4"/>
+        <text x="34" y="60" font-family="IBM Plex Mono, monospace" font-size="12" font-weight="600" fill="#A83B0B">GNOMON HARNESS</text>
+        <text x="34" y="84" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#171717">• Content-hashed .gnomon/ surface</text>
+        <text x="34" y="104" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#171717">• Prefix-preserving tail KV spill</text>
+        <text x="34" y="124" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#171717">• Cooldown + kv_status defense</text>
+        <text x="34" y="144" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#171717">• Conformal / e-process router</text>
+        <text x="34" y="164" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#171717">• Hash-chained audit + [verify]</text>
+
+        <rect x="562" y="34" width="240" height="156" fill="#FAFAF6" stroke="#171717" stroke-width="1.4"/>
+        <text x="578" y="60" font-family="IBM Plex Mono, monospace" font-size="12" font-weight="600" fill="#A83B0B">AUGUR ENGINE (RTX 5090)</text>
+        <text x="578" y="84" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#171717">• FP8 / NVFP4 MoE serving</text>
+        <text x="578" y="104" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#171717">• Per-session SpecRouteHooks EMA</text>
+        <text x="578" y="124" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#171717">• Radix KV cache + SSE keep-alive</text>
+        <text x="578" y="144" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#171717">• Live queue_depth / queue_ms</text>
+        <text x="578" y="164" font-family="IBM Plex Sans, sans-serif" font-size="12" fill="#171717">• Spec accept rate + mean_entropy</text>
+
+        <line x1="258" y1="80" x2="554" y2="80" stroke="#A83B0B" stroke-width="1.6" marker-end="url(#arr)"/>
+        <text x="410" y="68" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="11" fill="#A83B0B">x-session-id · append-only prefix · TACT effort</text>
+
+        <line x1="562" y1="146" x2="266" y2="146" stroke="#5C5C58" stroke-width="1.6" marker-end="url(#arr-m)"/>
+        <text x="410" y="135" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="11" fill="#5C5C58">x-augur-kv-status · kv_used_pct · queue_ms</text>
+        <text x="410" y="166" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="11" fill="#5C5C58">spec_accept_rate · mean_entropy · : keep-alive</text>
+      </svg>
+      <div class="figure-cap">Figure 1 — Closed-loop control plane: Gnomon preserves append-only prefixes and sends stable <code>x-session-id</code> headers; Augur streams per-turn KV, queue, speculative-decoding, and entropy telemetry back into Gnomon's loop and audit trail.</div>
+    </div>
+
+    <h2 id="benchmarks">2. Complete Verified Benchmark Results (RTX 5090 + Hybrid)</h2>
+    <p>Every benchmark below was executed on real hardware (RTX 5090 32&nbsp;GB running Augur FP8/NVFP4, plus frontier cloud escalation where noted). All raw JSON and JSONL traces are committed in <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0613-augur-rtx5090"><code>benchmarks/results/v0613-augur-rtx5090/</code></a>.</p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Benchmark</th>
+          <th>Setup</th>
+          <th>Verified Result</th>
+          <th>What It Proved</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>#1 Phase 1 Exit Gate</strong><br><span style="color:var(--muted)">20-task smoke suite</span></td>
+          <td>RTX 5090 Augur FP8 ($0)</td>
+          <td class="num"><strong>20/20 pass</strong><br>0 disconnects<br>162.7 tok/s · 85.7% cache</td>
+          <td>SSE keep-alives + <code>x-session-id</code> telemetry (123/123 calls) eliminate idle/queue disconnects completely.</td>
+        </tr>
+        <tr>
+          <td><strong>#2 TB4 10-Task Solo</strong><br><span style="color:var(--muted)">Long-horizon endurance</span></td>
+          <td>RTX 5090 Augur FP8 ($0)</td>
+          <td class="num">Disconnects <strong>4/10 → 1/10</strong><br>728 steps (up to 44.7m)<br>0/10 solo solves</td>
+          <td>−75% disconnects and 128-step endurance proven; raw 35B local model hits reasoning ceiling on hard TB4 tasks without cloud rescue.</td>
+        </tr>
+        <tr>
+          <td><strong>#3 KV Compaction v2 + 2-Session Contention</strong></td>
+          <td>RTX 5090 Augur FP8 ($0), 2 concurrent workspaces</td>
+          <td class="num"><strong>0/4 → 4/4 pass</strong><br>−36.7% wall time<br>−40.5% calls · +8.1pp cache</td>
+          <td>Cooldown + <code>kv_status</code> gating stopped per-step compaction thrashing when a second workspace shares the KV pool (72.9% → 81.0% cache hit).</td>
+        </tr>
+        <tr>
+          <td><strong>#4 TB4 10-Task Hybrid</strong><br><span style="color:var(--muted)">H7 + failing-check priority</span></td>
+          <td>Local → Opus 5.5 rescue</td>
+          <td class="num"><strong>5/9 (55.6%) valid</strong><br>3/3 on pilot (vs 1/3 prior)<br><strong>−52.3% to −68.5%</strong> cloud tokens</td>
+          <td>Moving failing <code>[verify]</code> output to the front of the handover and front-loading exploration locally cuts frontier token burn by more than half.</td>
+        </tr>
+        <tr>
+          <td><strong>#5a NVFP4 B=2 Prefix-Preserving Spill</strong></td>
+          <td>RTX 5090 Augur NVFP4 ($0), batch B=2</td>
+          <td class="num"><strong>3/4 → 4/4 pass</strong><br>4/4 <code>audit verify</code></td>
+          <td>Spilling only tail tool outputs preserves the radix KV prefix while maintaining 100% cryptographic audit chain verification.</td>
+        </tr>
+        <tr>
+          <td><strong>#6 62-Task Coding Suite</strong><br><span style="color:var(--muted)"><code>v068-qwen4</code> 4-engine</span></td>
+          <td>RTX 5090 Augur FP8 ($0)</td>
+          <td class="num"><strong>52/62 (83.9%)</strong><br>62/62 valid runs</td>
+          <td>Beats Basalt NVFP4 (80.6%) and matches <code>llama.cpp</code> on <code>hashline</code> (90.9%), <code>context</code> (100%), and <code>ambiguity</code> (62.5%).</td>
+        </tr>
+        <tr>
+          <td><strong>#6b + #8 <code>parallel-strong</code> Solo → Hybrid</strong></td>
+          <td>RTX 5090 Augur FP8 → Opus 5.5</td>
+          <td class="num">Solo: 11/16 (−30.4% wall)<br>Hybrid: <strong>13/16 (81.3%)</strong><br>−41.0% wall (28.19s)<br><strong>54/62 (87.1%)</strong> combined</td>
+          <td>Hybrid cloud rescue increases solve rate by +12.5pp while cutting median wall time by 41.0% vs baseline.</td>
+        </tr>
+        <tr>
+          <td><strong>#7 Shadow Escalation Router</strong><br><span style="color:var(--muted)">72 real Augur runs, 5-fold CV</span></td>
+          <td>Offline eval on real telemetry ($0)</td>
+          <td class="num">Learned: <strong>100% prec</strong> (0% FPR)<br>Conformal α=0.05: <strong>83.3% / 3.8%</strong><br>Length-only: 45.5% / 54.5%</td>
+          <td>Engine-aware telemetry beats naive length-based escalation by &gt;2× precision and saves 610–628 wasted local steps.</td>
+        </tr>
+        <tr>
+          <td><strong>Experiment A+B Causal KV Pool</strong></td>
+          <td>RTX 5090 Augur FP8 ($0), tight 96-page KV pool</td>
+          <td class="num">KV max: 100% → <strong>25%</strong><br>U<sub>t</sub>: 26,689 → <strong>14,741 (−44.8%)</strong><br>Wall: 32.16s → <strong>18.37s (−42.9%)</strong></td>
+          <td>Proved causally that controlling uncached prefill <code>U<sub>t</sub></code> directly drives wall speed; also caught that overly aggressive 6&nbsp;KB tool-output truncation causes premature exits on 9&nbsp;KB logs.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="callout">
+      <strong>Honest caveats &amp; denominators.</strong> We report every negative and boundary condition alongside the wins: (1) On the hardest 10-task Terminal-Bench 4.0 solo run (#2), a 35B local model still scored 0/10 solo despite 728 sustained steps — hard multi-hour reasoning tasks still require hybrid cloud rescue (#4: 5/9). (2) Experiment A+B showed that setting <code>max_tool_output_bytes = 6000</code> was too aggressive for 9&nbsp;KB failure logs, causing 2-call early exits; keeping the default headroom with prefix-preserving tail spill avoided that trap. (3) Public full-split SWE-bench Verified / Terminal-Bench leaderboard runs are still ahead.
+    </div>
+
+    <h2 id="routing">3. From Heuristics to Statistically Calibrated Control</h2>
+    <p>Most harnesses decide when to compact or escalate using brittle hardcoded thresholds. Because Augur exposes per-turn engine signals (<code>kv_status</code>, <code>kv_used_pct</code>, <code>queue_depth</code>, <code>queue_ms</code>, <code>spec_accept_rate</code>, and <code>mean_entropy</code>), Gnomon replaces guesswork with three principled mechanisms:</p>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Prefix-Preserving KV Defense</h3>
+        <p>Instead of mutating early turns and invalidating the KV cache, Gnomon spills bulky tail tool outputs out-of-band, enforces a cooldown after each compaction, and respects Augur's <code>kv_status</code> signal so multi-session GPU sharing never triggers compaction loops.</p>
+      </div>
+      <div class="card">
+        <h3>Anytime-Valid E-Process &amp; Conformal Routing</h3>
+        <p>Using <code>sequential_eprocess.ts</code> (<code>createEProcess</code>, <code>calibrateConformalThreshold</code>), escalation decisions carry a mathematically bounded false-escalation rate (3.8% FPR at α=0.05 on 72 real runs) instead of firing blindly on long healthy turns.</p>
+      </div>
+      <div class="card">
+        <h3>Queue-Aware Burst Handling</h3>
+        <p>Transient queue spikes on a shared GPU no longer burn the run's only cloud-rescue budget. Gnomon tracks consecutive queue readings and <code>queue_ms_threshold</code> with a separate single-turn <code>queue_burst_max</code> budget.</p>
+      </div>
+      <div class="card">
+        <h3>Natural Multi-Workspace Interleaving</h3>
+        <p>Because coding agents spend 20–40% of wall time executing CPU tools (<code>pytest</code>, <code>tsc</code>, <code>cargo</code>, <code>git</code>), one Augur server at <code>--max-running-requests 1</code> with per-session <code>SpecRouteHooks</code> EMA cache serves 2–3 concurrent Gnomon workspaces without PCIe contention.</p>
+      </div>
+    </div>
+
+    <h2 id="potential">4. What This Unlocks Next</h2>
+    <p>Closing the engine-harness loop opens four concrete capabilities that neither pure-cloud harnesses nor engine-blind local tools can match:</p>
+    <ul class="clean">
+      <li><strong>Zero-terminal standalone desktop &amp; remote GPU workstations.</strong> Gnomon Desktop pairs a one-click native installer (<code>.dmg</code>, <code>.exe</code>, <code>.AppImage</code>) with remote SSH/Tailscale tunnel sign-in — letting a laptop drive an RTX 5090 Augur box on the LAN or tailnet with a live Engine &amp; <code>U<sub>t</sub></code> Telemetry HUD.</li>
+      <li><strong>Proactive operation-aware reasoning allocation (<code>TACT</code>).</strong> Opt-in <code>adaptive_effort</code> lowers reasoning tokens on routine file reads and mechanical edits while reserving deep thinking for architecture and failing-check debugging.</li>
+      <li><strong>Hardware-verified hybrid economics.</strong> Front-loading 70–85% of routine coding and test iteration onto a $0 local Augur server while escalating only statistically detected stalls cuts frontier API spend by 52–68% without sacrificing verified pass rates.</li>
+      <li><strong>One auditable trail from silicon to compliance.</strong> Every model call, KV telemetry header, escalation handover, tool decision, and <code>[verify]</code> exit code lands in the same cryptographic hash-chained <code>.gnomon-audit/*.jsonl</code> log — verifiable offline with <code>gnomon audit verify</code> and stress-tested by <code>gnomon chaos --json</code> (0 silent failures across 20 injected faults).</li>
+    </ul>
+
+    <div class="callout">
+      <strong>Try it yourself:</strong> <a href="index.html">Download Gnomon Desktop</a> (one-click installer for macOS, Windows, and Linux), inspect the <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0613-augur-rtx5090">raw RTX 5090 benchmark artifacts</a>, or follow <a href="https://github.com/eljaplacido/gnomonharness/blob/master/docs/GUIDE.md"><code>docs/GUIDE.md</code></a> to point Gnomon at your local Augur or OpenAI-compatible server.
+    </div>
+  </main>
+
+  <footer>
+    <span>Gnomon harness · v0.6.13 · MIT</span>
+    <span><a href="index.html">Home</a> · <a href="llms.txt">llms.txt</a> · <a href="https://github.com/eljaplacido/gnomonharness">GitHub</a></span>
+  </footer>
+</body>
+</html>
