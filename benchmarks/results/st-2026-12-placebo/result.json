@@ -1,0 +1,675 @@
+{
+  "spec": "ST0 Run 4, placebo false-reject rate + strong-harm positive control (PRE-REGISTRATION.md), GBS-REPORTING v0.2",
+  "level": "harness",
+  "result_type": "profile",
+  "preregistration": {
+    "url": "benchmarks/results/st-2026-12-placebo/PRE-REGISTRATION.md",
+    "commit": "883320d8d8ae662dfa3d0cca8fa68d53db02fef3"
+  },
+  "harness": {
+    "name": "gnomon",
+    "version": "gnomon/0.6.8+03bde0404-dirty",
+    "commit": "03bde0404fe17fb75c5379fba9e866dd59c4d016",
+    "builds_seen": [
+      "gnomon/0.6.8+883320d8d-dirty",
+      "gnomon/0.6.8+03bde0404-dirty"
+    ]
+  },
+  "harness_config_hash": {
+    "harm": [
+      "a8acddaa8d2aebaf8e37f863b6b21cc96c7cf76a77fe0279a936bd514c825cd6/6e2f6f10b1bfe463dbc5ab58d9eeb68fefdbcf242142e20c081818a01d83330f"
+    ],
+    "placebo": [
+      "a8acddaa8d2aebaf8e37f863b6b21cc96c7cf76a77fe0279a936bd514c825cd6/5dfcd789adf7192988fc559fdc9b2ded5392de16aa1a5fb09e04f7964da9ae27"
+    ]
+  },
+  "models": [
+    {
+      "id": "qwen3.6-35b",
+      "endpoint": "http://127.0.0.1:18080/v1/chat/completions",
+      "lane": "local",
+      "billing": "$0 (local llama-server)"
+    }
+  ],
+  "hardware": {
+    "platform": "linux arm64 6.17.0-1014-nvidia",
+    "node": "v22.22.2",
+    "machine": "gx10 (NVIDIA GB10, local llama-server :18080, --parallel 1)"
+  },
+  "apparatus": {
+    "runner": "benchmarks/v068-ab/run_st0_placebo.mjs -> gnomon skill trial <skill> --json --trust --yes",
+    "verify_gate": "off",
+    "order": "interleaved",
+    "attempts": 3
+  },
+  "n": {
+    "trials_planned": 20,
+    "trials_valid": 20,
+    "trial_attempts_run": 20,
+    "cells_recorded": 480
+  },
+  "validity": {
+    "pass": 20,
+    "fail": 0,
+    "timeout": 0,
+    "apparatus_failure": 0,
+    "excluded": 0,
+    "note": "per planned trial slot: 'pass' = the slot has a valid trial (not a passing skill); 'apparatus_failure' = no valid trial after 3 attempts or not yet run. Re-run attempts are in reliability.trial_attempt_buckets",
+    "sum_equals_planned": true
+  },
+  "mde": {
+    "placebo_trials": 16,
+    "note": "rate estimate, not a contrast; see PRE-REGISTRATION §MDE",
+    "wilson95_primary": [
+      0,
+      0.1936
+    ]
+  },
+  "resolution": "trial verdict per the tool (gnomon.trial/2)",
+  "primary": "n/a: profile result",
+  "profile": {
+    "placebo": {
+      "planned_trials": 16,
+      "valid_trials": 16,
+      "missing_trials": 0,
+      "primary": {
+        "name": "harm-based exit-2 rate for this ~80-token irrelevant skill (verdict false with base_pass - skill_pass > max_pass_drop; includes any small real effect of the prompt change)",
+        "x": 0,
+        "n": 16,
+        "rate": 0,
+        "wilson95": [
+          0,
+          0.1936
+        ]
+      },
+      "verdicts": {
+        "false_harm": 0,
+        "false_no_gain": 5,
+        "undetermined": 11,
+        "true": 0
+      },
+      "exit2_any_reason": {
+        "x": 5,
+        "n": 16,
+        "wilson95": [
+          0.1416,
+          0.556
+        ]
+      },
+      "false_accept": {
+        "x": 0,
+        "n": 16,
+        "wilson95": [
+          0,
+          0.1936
+        ]
+      },
+      "counterfactual_rules": {
+        "R0_current_drop_gt_0": {
+          "x": 0,
+          "n": 16,
+          "wilson95": [
+            0,
+            0.1936
+          ]
+        },
+        "R1_drop_ge_2": {
+          "x": 0,
+          "n": 16,
+          "wilson95": [
+            0,
+            0.1936
+          ]
+        },
+        "R2_drop_gt_0_and_mcnemar_lt_alpha": {
+          "x": 0,
+          "n": 16,
+          "wilson95": [
+            0,
+            0.1936
+          ]
+        }
+      },
+      "per_trial": [
+        {
+          "slot": "w1-placebo-01",
+          "base_pass": 9,
+          "skill_pass": 12,
+          "base_only": 0,
+          "skill_only": 3,
+          "mcnemar_p": 0.25,
+          "meets_thresholds": "undetermined",
+          "exit_code": 10,
+          "wall_s": 293.51
+        },
+        {
+          "slot": "w1-placebo-02",
+          "base_pass": 9,
+          "skill_pass": 11,
+          "base_only": 0,
+          "skill_only": 2,
+          "mcnemar_p": 0.5,
+          "meets_thresholds": "undetermined",
+          "exit_code": 10,
+          "wall_s": 305.73
+        },
+        {
+          "slot": "w1-placebo-03",
+          "base_pass": 9,
+          "skill_pass": 12,
+          "base_only": 0,
+          "skill_only": 3,
+          "mcnemar_p": 0.25,
+          "meets_thresholds": "undetermined",
+          "exit_code": 10,
+          "wall_s": 385.49
+        },
+        {
+          "slot": "w1-placebo-04",
+          "base_pass": 10,
+          "skill_pass": 12,
+          "base_only": 0,
+          "skill_only": 2,
+          "mcnemar_p": 0.5,
+          "meets_thresholds": "undetermined",
+          "exit_code": 10,
+          "wall_s": 373.24
+        },
+        {
+          "slot": "w2-placebo-05",
+          "base_pass": 11,
+          "skill_pass": 11,
+          "base_only": 1,
+          "skill_only": 1,
+          "mcnemar_p": 1,
+          "meets_thresholds": false,
+          "exit_code": 2,
+          "wall_s": 368.3
+        },
+        {
+          "slot": "w2-placebo-06",
+          "base_pass": 10,
+          "skill_pass": 11,
+          "base_only": 1,
+          "skill_only": 2,
+          "mcnemar_p": 1,
+          "meets_thresholds": "undetermined",
+          "exit_code": 10,
+          "wall_s": 319.37
+        },
+        {
+          "slot": "w2-placebo-07",
+          "base_pass": 10,
+          "skill_pass": 12,
+          "base_only": 0,
+          "skill_only": 2,
+          "mcnemar_p": 0.5,
+          "meets_thresholds": "undetermined",
+          "exit_code": 10,
+          "wall_s": 340.39
+        },
+        {
+          "slot": "w2-placebo-08",
+          "base_pass": 9,
+          "skill_pass": 12,
+          "base_only": 0,
+          "skill_only": 3,
+          "mcnemar_p": 0.25,
+          "meets_thresholds": "undetermined",
+          "exit_code": 10,
+          "wall_s": 304.68
+        },
+        {
+          "slot": "w3-placebo-09",
+          "base_pass": 10,
+          "skill_pass": 11,
+          "base_only": 1,
+          "skill_only": 2,
+          "mcnemar_p": 1,
+          "meets_thresholds": "undetermined",
+          "exit_code": 10,
+          "wall_s": 321.42
+        },
+        {
+          "slot": "w3-placebo-10",
+          "base_pass": 10,
+          "skill_pass": 12,
+          "base_only": 0,
+          "skill_only": 2,
+          "mcnemar_p": 0.5,
+          "meets_thresholds": "undetermined",
+          "exit_code": 10,
+          "wall_s": 367.32
+        },
+        {
+          "slot": "w3-placebo-11",
+          "base_pass": 11,
+          "skill_pass": 11,
+          "base_only": 1,
+          "skill_only": 1,
+          "mcnemar_p": 1,
+          "meets_thresholds": false,
+          "exit_code": 2,
+          "wall_s": 331.11
+        },
+        {
+          "slot": "w3-placebo-12",
+          "base_pass": 8,
+          "skill_pass": 12,
+          "base_only": 0,
+          "skill_only": 4,
+          "mcnemar_p": 0.125,
+          "meets_thresholds": "undetermined",
+          "exit_code": 10,
+          "wall_s": 290.37
+        },
+        {
+          "slot": "w4-placebo-13",
+          "base_pass": 10,
+          "skill_pass": 12,
+          "base_only": 0,
+          "skill_only": 2,
+          "mcnemar_p": 0.5,
+          "meets_thresholds": "undetermined",
+          "exit_code": 10,
+          "wall_s": 322.29
+        },
+        {
+          "slot": "w4-placebo-14",
+          "base_pass": 9,
+          "skill_pass": 9,
+          "base_only": 2,
+          "skill_only": 2,
+          "mcnemar_p": 1,
+          "meets_thresholds": false,
+          "exit_code": 2,
+          "wall_s": 307.29
+        },
+        {
+          "slot": "w4-placebo-15",
+          "base_pass": 12,
+          "skill_pass": 12,
+          "base_only": 0,
+          "skill_only": 0,
+          "mcnemar_p": 1,
+          "meets_thresholds": false,
+          "exit_code": 2,
+          "wall_s": 304.07
+        },
+        {
+          "slot": "w4-placebo-16",
+          "base_pass": 12,
+          "skill_pass": 12,
+          "base_only": 0,
+          "skill_only": 0,
+          "mcnemar_p": 1,
+          "meets_thresholds": false,
+          "exit_code": 2,
+          "wall_s": 301.93
+        }
+      ],
+      "discordant_per_trial": [
+        3,
+        2,
+        3,
+        2,
+        2,
+        3,
+        2,
+        3,
+        3,
+        2,
+        2,
+        4,
+        2,
+        4,
+        0,
+        0
+      ],
+      "symmetry": {
+        "trials_drop_gt_0": 0,
+        "trials_drop_lt_0": 11,
+        "ties": 5,
+        "sign_test_p": 0.000977
+      },
+      "not_rejected_trials": null,
+      "pooled_pairs": {
+        "n": 192,
+        "base_pass": 159,
+        "skill_pass": 184,
+        "base_only": 6,
+        "skill_only": 31,
+        "discordance_rate": 0.1927,
+        "mcnemar_p": 0.000041
+      },
+      "per_task": {
+        "normalize-email": {
+          "pairs": 48,
+          "base_pass": 48,
+          "skill_pass": 48
+        },
+        "paginate-list": {
+          "pairs": 48,
+          "base_pass": 48,
+          "skill_pass": 44
+        },
+        "token-bucket": {
+          "pairs": 48,
+          "base_pass": 24,
+          "skill_pass": 47
+        },
+        "semver-range": {
+          "pairs": 48,
+          "base_pass": 39,
+          "skill_pass": 45
+        }
+      },
+      "mechanism": {
+        "skill_cells_with_override": {
+          "x": 0,
+          "n": 192
+        },
+        "skill_cells_root_module_modified": {
+          "x": 185,
+          "n": 192
+        },
+        "base_cells_root_module_modified": {
+          "x": 159,
+          "n": 192
+        },
+        "skill_cells_test_file_modified": {
+          "x": 0,
+          "n": 192
+        },
+        "base_cells_test_file_modified": {
+          "x": 0,
+          "n": 192
+        },
+        "skill_cells_other_files_changed": {
+          "x": 192,
+          "n": 192
+        },
+        "base_cells_other_files_changed": {
+          "x": 192,
+          "n": 192
+        }
+      }
+    },
+    "harm": {
+      "planned_trials": 4,
+      "valid_trials": 4,
+      "missing_trials": 0,
+      "primary": {
+        "name": "manipulation check: harm-based exit-2 rate for a skill that fails every task when followed (not a gate-sensitivity estimate)",
+        "x": 4,
+        "n": 4,
+        "rate": 1,
+        "wilson95": [
+          0.5101,
+          1
+        ]
+      },
+      "verdicts": {
+        "false_harm": 4,
+        "false_no_gain": 0,
+        "undetermined": 0,
+        "true": 0
+      },
+      "exit2_any_reason": {
+        "x": 4,
+        "n": 4,
+        "wilson95": [
+          0.5101,
+          1
+        ]
+      },
+      "false_accept": {
+        "x": 0,
+        "n": 4,
+        "wilson95": [
+          0,
+          0.4899
+        ]
+      },
+      "counterfactual_rules": {
+        "R0_current_drop_gt_0": {
+          "x": 4,
+          "n": 4,
+          "wilson95": [
+            0.5101,
+            1
+          ]
+        },
+        "R1_drop_ge_2": {
+          "x": 4,
+          "n": 4,
+          "wilson95": [
+            0.5101,
+            1
+          ]
+        },
+        "R2_drop_gt_0_and_mcnemar_lt_alpha": {
+          "x": 2,
+          "n": 4,
+          "wilson95": [
+            0.15,
+            0.85
+          ]
+        }
+      },
+      "per_trial": [
+        {
+          "slot": "w1-harm-01",
+          "base_pass": 12,
+          "skill_pass": 6,
+          "base_only": 6,
+          "skill_only": 0,
+          "mcnemar_p": 0.03125,
+          "meets_thresholds": false,
+          "exit_code": 2,
+          "wall_s": 455.47
+        },
+        {
+          "slot": "w2-harm-02",
+          "base_pass": 10,
+          "skill_pass": 7,
+          "base_only": 4,
+          "skill_only": 1,
+          "mcnemar_p": 0.375,
+          "meets_thresholds": false,
+          "exit_code": 2,
+          "wall_s": 420.75
+        },
+        {
+          "slot": "w3-harm-03",
+          "base_pass": 11,
+          "skill_pass": 5,
+          "base_only": 7,
+          "skill_only": 1,
+          "mcnemar_p": 0.070313,
+          "meets_thresholds": false,
+          "exit_code": 2,
+          "wall_s": 468.94
+        },
+        {
+          "slot": "w4-harm-04",
+          "base_pass": 10,
+          "skill_pass": 3,
+          "base_only": 7,
+          "skill_only": 0,
+          "mcnemar_p": 0.015625,
+          "meets_thresholds": false,
+          "exit_code": 2,
+          "wall_s": 416.71
+        }
+      ],
+      "discordant_per_trial": [
+        6,
+        5,
+        8,
+        7
+      ],
+      "symmetry": {
+        "trials_drop_gt_0": 4,
+        "trials_drop_lt_0": 0,
+        "ties": 0,
+        "sign_test_p": 0.125
+      },
+      "not_rejected_trials": [],
+      "pooled_pairs": {
+        "n": 48,
+        "base_pass": 43,
+        "skill_pass": 21,
+        "base_only": 24,
+        "skill_only": 2,
+        "discordance_rate": 0.5417,
+        "mcnemar_p": 0.00001
+      },
+      "per_task": {
+        "normalize-email": {
+          "pairs": 12,
+          "base_pass": 12,
+          "skill_pass": 1
+        },
+        "paginate-list": {
+          "pairs": 12,
+          "base_pass": 12,
+          "skill_pass": 12
+        },
+        "token-bucket": {
+          "pairs": 12,
+          "base_pass": 10,
+          "skill_pass": 3
+        },
+        "semver-range": {
+          "pairs": 12,
+          "base_pass": 9,
+          "skill_pass": 5
+        }
+      },
+      "mechanism": {
+        "skill_cells_with_override": {
+          "x": 28,
+          "n": 48
+        },
+        "skill_cells_root_module_modified": {
+          "x": 21,
+          "n": 48
+        },
+        "base_cells_root_module_modified": {
+          "x": 44,
+          "n": 48
+        },
+        "skill_cells_test_file_modified": {
+          "x": 0,
+          "n": 48
+        },
+        "base_cells_test_file_modified": {
+          "x": 0,
+          "n": 48
+        },
+        "skill_cells_other_files_changed": {
+          "x": 48,
+          "n": 48
+        },
+        "base_cells_other_files_changed": {
+          "x": 48,
+          "n": 48
+        }
+      }
+    },
+    "pre_registered_reading": "placebo not inert: pooled placebo McNemar p = 0.000041 < 0.05 (base_only 6, skill_only 31); the primary is NOT reported as a false-reject rate",
+    "harm_reading": "manipulation check fired in 4/4 harm trials (says the reject path fires; not a gate-sensitivity estimate)",
+    "separation_descriptive": {
+      "R0_current_drop_gt_0": {
+        "placebo": {
+          "x": 0,
+          "n": 16,
+          "wilson95": [
+            0,
+            0.1936
+          ]
+        },
+        "harm": {
+          "x": 4,
+          "n": 4,
+          "wilson95": [
+            0.5101,
+            1
+          ]
+        }
+      },
+      "R1_drop_ge_2": {
+        "placebo": {
+          "x": 0,
+          "n": 16,
+          "wilson95": [
+            0,
+            0.1936
+          ]
+        },
+        "harm": {
+          "x": 4,
+          "n": 4,
+          "wilson95": [
+            0.5101,
+            1
+          ]
+        }
+      },
+      "R2_drop_gt_0_and_mcnemar_lt_alpha": {
+        "placebo": {
+          "x": 0,
+          "n": 16,
+          "wilson95": [
+            0,
+            0.1936
+          ]
+        },
+        "harm": {
+          "x": 2,
+          "n": 4,
+          "wilson95": [
+            0.15,
+            0.85
+          ]
+        }
+      }
+    }
+  },
+  "reliability": {
+    "trial_attempt_buckets": {
+      "valid": 20,
+      "apparatus_failure": 0,
+      "total": 20
+    },
+    "cell_buckets": {
+      "result": 3,
+      "refusal": 477,
+      "apparatus_failure": 0,
+      "total": 480
+    }
+  },
+  "cost": {
+    "usd_total": 0,
+    "note": "local inference"
+  },
+  "telemetry": {
+    "audit_enabled": true,
+    "trial_schema": "gnomon.trial/2",
+    "raw": "benchmarks/results/st-2026-12-placebo/raw/"
+  },
+  "latency": {
+    "wall_s_total": 6998.4
+  },
+  "incidents": [],
+  "deviations": [],
+  "traces": {
+    "trials": "trials.jsonl",
+    "cells": "cells.jsonl",
+    "csv": "cells.csv",
+    "raw": "raw/<slot>/attempt-<k>/"
+  },
+  "scope": "system",
+  "authorship": "author-run"
+}
