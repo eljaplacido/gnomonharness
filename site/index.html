@@ -399,6 +399,105 @@
       box-shadow: 0 1px 2px rgba(90, 80, 60, 0.04);
     }
 
+    .oneclick-box {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      margin-bottom: 0.85rem;
+    }
+
+    .oneclick-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .oneclick-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #fff;
+      background: var(--accent);
+      border: 1px solid var(--accent);
+      padding: 0.68rem 1.15rem;
+      text-decoration: none;
+      cursor: pointer;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+
+    .oneclick-btn:hover,
+    .oneclick-btn:focus-visible {
+      opacity: 0.92;
+      color: #fff;
+      text-decoration: none;
+    }
+
+    .oneclick-sub {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.7rem;
+      color: var(--muted);
+    }
+
+    .os-pills {
+      display: inline-flex;
+      border: 1px solid var(--rule);
+      background: #fff;
+    }
+
+    .os-pill {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.7rem;
+      color: var(--muted);
+      background: transparent;
+      border: none;
+      border-right: 1px solid var(--rule);
+      padding: 0.38rem 0.68rem;
+      cursor: pointer;
+    }
+
+    .os-pill:last-child { border-right: none; }
+
+    .os-pill[aria-pressed="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .install-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: stretch;
+      max-width: 100%;
+    }
+
+    .install-wrap .install {
+      padding-right: 4.8rem;
+    }
+
+    .copy-btn {
+      position: absolute;
+      top: 0.5rem;
+      right: 0.5rem;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.68rem;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid var(--rule);
+      padding: 0.24rem 0.55rem;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover,
+    .copy-btn:focus-visible {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
     .status {
       margin-top: 1rem;
       font-size: 0.85rem;
@@ -918,8 +1017,22 @@
               <p>The sun travels. The shadow sweeps the hours. <strong>The gnomon does not move</strong> — and that is precisely why the dial can be read. Remove the blade and you have decorated stone, not an instrument.</p>
             </div>
             <p class="hero-product reveal" style="--reveal-delay: 240ms">This harness names itself after that object. <code class="inline">.gnomon/</code> is the fixed configuration — models, roles, tools, approval — content-hashed and committed with your repository. Everything else is shadow.</p>
-            <code class="install reveal" style="--reveal-delay: 480ms"><span class="install-prompt">$</span> curl -fsSL https://raw.githubusercontent.com/<wbr>eljaplacido/<wbr>gnomonharness/<wbr>master/<wbr>scripts/<wbr>install.sh | sh<br><span class="install-prompt">$</span> cd my-project &amp;&amp; gnomon setup<br><span class="install-prompt">$</span> gnomon dashboard <span class="install-prompt"># optional</span><br><span class="install-prompt">$</span> gnomon launch</code>
-            <p class="status reveal" style="--reveal-delay: 560ms">v0.6.11, the latest release — what the installer gives you · on npm as <code class="inline">gnomon-harness</code> · 5,572 tests · green on Linux, macOS and Windows · Windows: <code class="inline">irm …/scripts/install.ps1 | iex</code></p>
+            <div class="oneclick-box reveal" style="--reveal-delay: 420ms">
+              <div class="oneclick-row">
+                <a id="oneclick-dl" class="oneclick-btn" href="https://github.com/eljaplacido/gnomonharness/releases/latest">Download Gnomon Desktop</a>
+                <div class="os-pills" role="group" aria-label="Choose operating system">
+                  <button type="button" class="os-pill" data-os="macos" aria-pressed="false">macOS</button>
+                  <button type="button" class="os-pill" data-os="windows" aria-pressed="false">Windows</button>
+                  <button type="button" class="os-pill" data-os="linux" aria-pressed="false">Linux</button>
+                </div>
+              </div>
+              <span id="oneclick-meta" class="oneclick-sub">One-click desktop app (zero terminal needed; includes in-app CLI install &amp; remote SSH/Tailscale connect) · verified by SHA256SUMS</span>
+            </div>
+            <div class="install-wrap reveal" style="--reveal-delay: 480ms">
+              <code id="hero-install-cmd" class="install"><span class="install-prompt">$</span> curl -fsSL https://raw.githubusercontent.com/<wbr>eljaplacido/<wbr>gnomonharness/<wbr>master/<wbr>scripts/<wbr>install.sh | sh -s -- --setup<br><span class="install-prompt">$</span> gnomon dashboard <span class="install-prompt"># optional web UI</span><br><span class="install-prompt">$</span> gnomon launch</code>
+              <button type="button" id="hero-copy-btn" class="copy-btn" aria-label="Copy install command">Copy</button>
+            </div>
+            <p class="status reveal" style="--reveal-delay: 560ms">v0.6.13, the latest release — what the installer gives you · on npm as <code class="inline">gnomon-harness</code> · 5,585 tests · green on Linux, macOS and Windows · Windows: <code class="inline">irm …/scripts/install.ps1 | iex</code></p>
             <p class="hero-docs reveal" style="--reveal-delay: 620ms">The guide · <a href="https://github.com/eljaplacido/gnomonharness/blob/master/docs/GUIDE.md">Read it on GitHub</a> · <a href="llms.txt">llms.txt for agents</a> · <a href="#whitepaper">Whitepaper: new edition in preparation</a></p>
           </div>
 
@@ -1589,13 +1702,18 @@
                 <span class="dl-meta">New edition in preparation</span>
               </div>
               <div class="guarantee reveal">
+                <strong>Gnomon Desktop — One-Click Installer</strong>
+                <span class="dl-meta">Standalone window over <code class="inline">gnomon dashboard</code> with 1-click CLI bootstrap &amp; remote SSH/Tailscale connect · zero terminal needed</span>
+                <span class="dl-links"><a id="dl-macos" href="https://github.com/eljaplacido/gnomonharness/releases/latest">macOS (.dmg)</a><a id="dl-windows" href="https://github.com/eljaplacido/gnomonharness/releases/latest">Windows (.exe)</a><a id="dl-linux" href="https://github.com/eljaplacido/gnomonharness/releases/latest">Linux (.AppImage)</a><a href="https://github.com/eljaplacido/gnomonharness/releases/latest">All assets</a></span>
+              </div>
+              <div class="guarantee reveal">
                 <strong>For agents — <code>llms.txt</code></strong>
                 <span class="dl-meta">What gnomon is and where its docs live, for an LLM to read</span>
                 <span class="dl-links"><a href="llms.txt" target="_blank" rel="noopener">View</a><a href="llms.txt" download>Download</a></span>
               </div>
             </div>
-            <code class="install" style="margin-top:1.35rem;"><span class="install-prompt">$</span> curl -fsSL https://raw.githubusercontent.com/<wbr>eljaplacido/<wbr>gnomonharness/<wbr>master/<wbr>scripts/<wbr>install.sh | sh</code>
-            <p class="limits-platform">The installer verifies every download against the release's <code class="inline">SHA256SUMS</code>. Windows: <code class="inline">irm https://raw.githubusercontent.com/<wbr>eljaplacido/<wbr>gnomonharness/<wbr>master/<wbr>scripts/<wbr>install.ps1 | iex</code>. It installs v0.6.11, the latest release. Node 22+. Update with <code class="inline">gnomon update</code>. Or <code class="inline">npm i -g gnomon-harness</code>.</p>
+            <code class="install" style="margin-top:1.35rem;"><span class="install-prompt">$</span> curl -fsSL https://raw.githubusercontent.com/<wbr>eljaplacido/<wbr>gnomonharness/<wbr>master/<wbr>scripts/<wbr>install.sh | sh -s -- --setup</code>
+            <p class="limits-platform">The installer verifies every download against the release's <code class="inline">SHA256SUMS</code>. Windows: <code class="inline">irm https://raw.githubusercontent.com/<wbr>eljaplacido/<wbr>gnomonharness/<wbr>master/<wbr>scripts/<wbr>install.ps1 | iex</code>. It installs v0.6.13, the latest release. Node 22+. Update with <code class="inline">gnomon update</code>. Or <code class="inline">npm i -g gnomon-harness</code>.</p>
           </div>
         </div>
       </section>
@@ -1801,6 +1919,105 @@
     }, { rootMargin: '-40% 0px -55% 0px', threshold: 0 });
     sections.forEach(function (s) { if (s.id) sectionIo.observe(s); });
   }
+
+  // One-click OS-aware desktop download + copy-to-clipboard installer
+  (function initOneClickInstall() {
+    var dlBtn = document.getElementById('oneclick-dl');
+    var metaEl = document.getElementById('oneclick-meta');
+    var cmdEl = document.getElementById('hero-install-cmd');
+    var copyBtn = document.getElementById('hero-copy-btn');
+    var pills = document.querySelectorAll('.os-pill[data-os]');
+    if (!dlBtn || !cmdEl || !copyBtn) return;
+
+    var FALLBACK = 'https://github.com/eljaplacido/gnomonharness/releases/latest';
+    var assetsByOs = { macos: FALLBACK, windows: FALLBACK, linux: FALLBACK };
+    var labelsByOs = {
+      macos: 'Download for macOS (.dmg)',
+      windows: 'Download for Windows (.exe)',
+      linux: 'Download for Linux (.AppImage)'
+    };
+    var cmdsByOs = {
+      macos: {
+        raw: 'curl -fsSL https://raw.githubusercontent.com/eljaplacido/gnomonharness/master/scripts/install.sh | sh -s -- --setup',
+        html: '<span class="install-prompt">$</span> curl -fsSL https://raw.githubusercontent.com/<wbr>eljaplacido/<wbr>gnomonharness/<wbr>master/<wbr>scripts/<wbr>install.sh | sh -s -- --setup<br><span class="install-prompt">$</span> gnomon dashboard <span class="install-prompt"># optional web UI</span><br><span class="install-prompt">$</span> gnomon launch'
+      },
+      windows: {
+        raw: 'irm https://raw.githubusercontent.com/eljaplacido/gnomonharness/master/scripts/install.ps1 | iex',
+        html: '<span class="install-prompt">&gt;</span> irm https://raw.githubusercontent.com/<wbr>eljaplacido/<wbr>gnomonharness/<wbr>master/<wbr>scripts/<wbr>install.ps1 | iex<br><span class="install-prompt">&gt;</span> gnomon setup<br><span class="install-prompt">&gt;</span> gnomon launch'
+      },
+      linux: {
+        raw: 'curl -fsSL https://raw.githubusercontent.com/eljaplacido/gnomonharness/master/scripts/install.sh | sh -s -- --setup',
+        html: '<span class="install-prompt">$</span> curl -fsSL https://raw.githubusercontent.com/<wbr>eljaplacido/<wbr>gnomonharness/<wbr>master/<wbr>scripts/<wbr>install.sh | sh -s -- --setup<br><span class="install-prompt">$</span> gnomon dashboard <span class="install-prompt"># optional web UI</span><br><span class="install-prompt">$</span> gnomon launch'
+      }
+    };
+
+    var ua = (navigator.userAgent || '').toLowerCase();
+    var currentOs = ua.indexOf('win') !== -1 ? 'windows' : (ua.indexOf('mac') !== -1 ? 'macos' : 'linux');
+
+    function renderOs(os) {
+      currentOs = os;
+      dlBtn.textContent = labelsByOs[os] || 'Download Gnomon Desktop';
+      dlBtn.href = assetsByOs[os] || FALLBACK;
+      cmdEl.innerHTML = cmdsByOs[os].html;
+      pills.forEach(function (p) {
+        p.setAttribute('aria-pressed', p.getAttribute('data-os') === os ? 'true' : 'false');
+      });
+    }
+
+    pills.forEach(function (p) {
+      p.addEventListener('click', function () {
+        renderOs(p.getAttribute('data-os'));
+      });
+    });
+
+    copyBtn.addEventListener('click', function () {
+      var text = cmdsByOs[currentOs].raw;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          copyBtn.textContent = 'Copied ✓';
+          setTimeout(function () { copyBtn.textContent = 'Copy'; }, 1800);
+        }).catch(function () {});
+      }
+    });
+
+    renderOs(currentOs);
+
+    // Resolve direct installer URLs from the latest GitHub Release (graceful fallback if unavailable)
+    fetch('https://api.github.com/repos/eljaplacido/gnomonharness/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' }
+    })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (rel) {
+        if (!rel || !Array.isArray(rel.assets)) return;
+        var find = function (re) {
+          var a = rel.assets.find(function (x) { return re.test(x.name || ''); });
+          return a ? a.browser_download_url : null;
+        };
+        var mac = find(/\.dmg$/i);
+        var win = find(/\.exe$/i) || find(/\.msi$/i);
+        var lin = find(/\.AppImage$/i) || find(/\.deb$/i);
+        if (mac) {
+          assetsByOs.macos = mac;
+          var elM = document.getElementById('dl-macos');
+          if (elM) elM.href = mac;
+        }
+        if (win) {
+          assetsByOs.windows = win;
+          var elW = document.getElementById('dl-windows');
+          if (elW) elW.href = win;
+        }
+        if (lin) {
+          assetsByOs.linux = lin;
+          var elL = document.getElementById('dl-linux');
+          if (elL) elL.href = lin;
+        }
+        if (rel.tag_name && metaEl && (mac || win || lin)) {
+          metaEl.textContent = 'One-click desktop app (' + rel.tag_name + ') · zero terminal needed; includes in-app CLI install & remote SSH/Tailscale connect · SHA256SUMS verified';
+        }
+        renderOs(currentOs);
+      })
+      .catch(function () {});
+  })();
 })();
 </script>
 
