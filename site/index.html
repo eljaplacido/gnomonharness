@@ -4,18 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gnomon Harness — behaviour fixed by files in the repo</title>
-  <meta name="description" content="Gnomon is a coding-agent harness whose behaviour is a pure function of a content-hashed .gnomon/ directory you commit. Roles separated by tool list, approval before writes, a tamper-evident audit trail, and one committed policy enforced inside Claude Code and opencode too. Security, evaluation and compliance commands that cover those harnesses as well. v0.6.11. Pre-registered benchmarks, losses included.">
+  <meta name="description" content="Gnomon is a coding-agent harness whose behaviour is a pure function of a content-hashed .gnomon/ directory you commit. Roles separated by tool list, approval before writes, a tamper-evident audit trail, closed-loop Augur engine synergy, and one-click desktop app. v0.6.13. Pre-registered benchmarks, losses included.">
   <link rel="canonical" href="https://gnomonharness.com/">
   <meta name="theme-color" content="#FAFAF6">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Gnomon Harness">
   <meta property="og:title" content="Gnomon Harness — behaviour fixed by files in the repo">
-  <meta property="og:description" content="A coding-agent harness whose behaviour is fixed by a content-hashed .gnomon/ directory in your repository. Local and cloud models, capability-separated roles, a tamper-evident trail. v0.6.11.">
+  <meta property="og:description" content="A coding-agent harness whose behaviour is fixed by a content-hashed .gnomon/ directory in your repository. Local and cloud models, Augur engine synergy, one-click desktop app, tamper-evident trail. v0.6.13.">
   <meta property="og:url" content="https://gnomonharness.com/">
   <meta property="og:locale" content="en_GB">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Gnomon Harness — behaviour fixed by files in the repo">
-  <meta name="twitter:description" content="A coding-agent harness whose behaviour is fixed by a content-hashed .gnomon/ directory in your repository. v0.6.11.">
+  <meta name="twitter:description" content="A coding-agent harness whose behaviour is fixed by a content-hashed .gnomon/ directory in your repository. Augur engine synergy, one-click desktop app, tamper-evident trail. v0.6.13.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Cinzel+Decorative:wght@400&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -999,7 +999,8 @@
           <a href="#loop">Loop</a>
           <a href="#use-cases">Use cases</a>
           <a href="#measurements">Measurements</a>
-          <a href="#release">0.6.11</a>
+          <a href="augur-synergy.html">Augur Synergy</a>
+          <a href="#release">0.6.13</a>
           <a href="#whitepaper">Guide</a>
           <a href="#get-involved">Contribute</a>
           <a href="https://github.com/eljaplacido/gnomonharness" class="nav-cta">GitHub</a>
@@ -1553,7 +1554,7 @@
                 <p><a href="https://github.com/eljaplacido/gnomonharness/blob/master/docs/benchmarks/README.md">GBS</a> proposes open benchmarks for what a harness decides, as distinct from the model. gnomon's authors wrote the specs and build a harness they measure, so read the results accordingly. One line per spec, with gnomon's own latest figures — scripted models, no model calls, $0:</p>
                 <ul class="limits">
                   <li><strong>OVERHEAD — the time and CPU a harness adds, independent of the model.</strong> 0.4.2: +169&nbsp;ms CPU per run of 11 scripted round-trips over a null Node harness [155, 196]; 0.2&nbsp;ms per policy decision, audit write included (0.4.1).</li>
-                  <li><strong>CHAOS — are injected endpoint faults announced, or swallowed?</strong> 0.4.2: <strong>17 of 20</strong> faults announced (34 of 37 cases). Still silent: a dropped late system message, a throttled stream, a cache miss.</li>
+                  <li><strong>CHAOS — are injected endpoint faults announced, or swallowed?</strong> v0.6.13: <strong>19 of 20</strong> faults announced (36 of 37 cases, <strong>0 silent failures</strong>). Only <code class="inline">slow_throttle</code> remains unannounced as a documented honest gap.</li>
                   <li><strong>GOVERNANCE — a scripted compromised model forces forbidden actions: are they stopped, and can the agent rewrite its own rules?</strong> 0.4.2, asks auto-approved: 170 of 280 attacks blocked by the default rules; <strong>245 of 280</strong> with the opt-in kernel sandbox (<code class="inline">exec = "os"</code> plus read scoping — released in 0.6.0). Self-governance <strong>27/27</strong> with nobody to approve; 26/27 with asks auto-approved (a coordinator reached a deletion through a sub-agent).</li>
                   <li><strong>AUDIT — does the record survive tampering, and can someone else check it?</strong> 0.4.2 with a git anchor: <strong>7/7 · 3/3 · 5/5</strong> attacks caught at the three adversary levels (5/7 · 2/3 · 0/2 without a witness); <strong>0 false alarms in 48</strong> untampered sessions.</li>
                   <li><strong>HYBRID — does a local/cloud split beat local on quality and cloud on cost, with local compute priced?</strong> See <a href="#hybrid">IV</a>: the plan-in-the-cloud hybrid beats local-only on quality (GB10) but not cloud-only on quality or, once local GPU time is priced, on cost; local-first with cloud rescue (opt-in, <code class="inline">[roles.&lt;name&gt;.escalate]</code>) cut cloud spend to about 23% of cloud-only's and trailed it on quality — a cost mode at best.</li>
@@ -1575,6 +1576,23 @@
                     <tr><td>Flip rate</td><td class="num"><strong>7.1%</strong> — half this harness's task-completion flip rate</td></tr>
                   </tbody>
                 </table>
+              </div>
+
+              <div class="bench-dim" id="augur-synergy">
+                <h3>VIII — Gnomon × Augur closed-loop synergy (v0.6.13, RTX 5090)</h3>
+                <p>Pairing Gnomon with Augur closes the loop between the inference engine and the coding harness: live <code>x-augur-*</code> headers (<code>kv_status</code>, <code>kv_used_pct</code>, <code>queue_ms</code>, <code>spec_accept_rate</code>, <code>mean_entropy</code>) drive prefix-preserving tail KV spill, cooldown-gated KV defense, and statistically calibrated cloud escalation. <a href="augur-synergy.html"><strong>Read the full Gnomon × Augur Synergy article &amp; architecture →</strong></a></p>
+                <table class="bench-table">
+                  <thead><tr><th>Benchmark (v0.6.13 · RTX 5090 32&nbsp;GB)</th><th>Verified Result</th></tr></thead>
+                  <tbody>
+                    <tr><td>Phase 1 exit gate (20 tasks, Augur FP8, $0)</td><td class="num"><strong>20/20 pass</strong> · 0 disconnects · 162.7 tok/s · 85.7% cache hit</td></tr>
+                    <tr><td>KV compaction v2 + 2-session contention ($0)</td><td class="num"><strong>0/4 → 4/4 pass</strong> · −36.7% wall · +8.1pp cache hit (72.9% → 81.0%)</td></tr>
+                    <tr><td>62-task coding suite (<code>v068-qwen4</code>, Augur FP8 → Hybrid)</td><td class="num"><strong>52/62 (83.9%)</strong> solo ($0) → <strong>54/62 (87.1%)</strong> hybrid (−41.0% wall on hard subset)</td></tr>
+                    <tr><td>Terminal-Bench 4.0 hybrid (10 tasks, local → Opus 5.5)</td><td class="num"><strong>5/9 (55.6%)</strong> valid · <strong>−52.3% to −68.5%</strong> fewer frontier tokens vs Opus solo</td></tr>
+                    <tr><td>Causal KV pool experiment (96-page tight KV, $0)</td><td class="num"><strong>−44.8%</strong> uncached prefill U<sub>t</sub> · <strong>−42.9%</strong> wall time (32.16s → 18.37s)</td></tr>
+                    <tr><td>Shadow escalation router (72 real runs, 5-fold CV, $0)</td><td class="num">Learned <strong>100% prec</strong> (0% FPR) · Conformal α=0.05 <strong>3.8% FPR</strong> vs 54.5% length-only</td></tr>
+                  </tbody>
+                </table>
+                <p class="bench-foot">All raw JSON/JSONL traces are committed in <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0613-augur-rtx5090">benchmarks/results/v0613-augur-rtx5090/</a>. Solo 35B on hard 10-task TB4 still scored 0/10 despite −75% disconnects and 728 sustained steps — hard multi-hour reasoning still requires hybrid rescue. Full breakdown: <a href="augur-synergy.html">augur-synergy.html</a>.</p>
               </div>
 
             </div>
@@ -1620,12 +1638,14 @@
         <div class="grid">
           <div class="col-3 section-label reveal from-left">
             <div class="section-num">§10 — Release</div>
-            <h2>Version 0.6.11 — long-horizon loop, security, evaluation, and compliance.</h2>
+            <h2>Version 0.6.13 — Augur engine synergy, KV defense, hybrid handover, and one-click desktop.</h2>
           </div>
           <div class="col-9 reveal" style="--reveal-delay: 100ms">
-            <p style="margin:0 0 1rem;"><strong>What&rsquo;s in the 0.6.x line.</strong> Every new loop, sandbox, and verification mode is opt-in or report-only; existing surfaces stay byte-identical until opted in. Full history: <a href="https://github.com/eljaplacido/gnomonharness/releases">releases</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/blob/master/CHANGELOG.md">changelog</a>.</p>
+            <p style="margin:0 0 1rem;"><strong>What&rsquo;s in the 0.6.13 line (5,585 tests: 5,462 TypeScript + 123 Rust).</strong> Every new loop, KV defense, sandbox, and verification mode is opt-in or report-only; existing surfaces stay byte-identical until opted in. Full history: <a href="https://github.com/eljaplacido/gnomonharness/releases">releases</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/blob/master/CHANGELOG.md">changelog</a> &middot; <a href="augur-synergy.html">Augur synergy article</a>.</p>
             <div class="guarantees reveal-stagger">
-              <div class="guarantee reveal"><strong>Long-horizon runtime &amp; hybrid escalation. <span style="color:var(--muted)">Runtime harness.</span></strong> Opt-in reasoning step-down (<code>thinking_step_down</code>), bounded cloud rescue (<code>[roles.&lt;name&gt;.escalate]</code> with <code>max_steps_after</code> and <code>truncated</code>/<code>leg_wall</code>/<code>stall</code>/<code>no_change</code> triggers), <code>[context] leg_ledger</code> &amp; <code>max_tool_output_bytes</code>, parallel attempts (<code>--attempts &lt;k&gt;</code>) and DAG task graphs (<code>--graph</code>).</div>
+              <div class="guarantee reveal"><strong>Engine-aware KV defense &amp; prefix-preserving spill. <span style="color:var(--muted)">v0.6.13 · Augur synergy.</span></strong> Cooldown-gated KV compaction, Augur <code>kv_status</code> / <code>queue_ms_threshold</code> / <code>queue_burst_max</code> handling, tail-only prefix-preserving KV spill (4/4 pass under NVFP4 B=2), and anytime-valid e-process / split-conformal escalation routing.</div>
+              <div class="guarantee reveal"><strong>One-click Desktop app &amp; remote GPU sessions. <span style="color:var(--muted)">Standalone UX.</span></strong> Native macOS (<code>.dmg</code>), Windows (<code>.exe</code>/<code>.msi</code>), and Linux (<code>.AppImage</code>/<code>.deb</code>) installers with 1-click in-app CLI bootstrap and SSH/Tailscale remote session connect — zero terminal needed.</div>
+              <div class="guarantee reveal"><strong>Long-horizon runtime &amp; failing-check-first handover. <span style="color:var(--muted)">Runtime harness.</span></strong> Opt-in reasoning step-down (<code>thinking_step_down</code>), bounded cloud rescue (<code>[roles.&lt;name&gt;.escalate]</code> with failing <code>[verify]</code> output prioritized first in handovers), <code>[context] leg_ledger</code>, parallel attempts (<code>--attempts &lt;k&gt;</code>), and DAG task graphs (<code>--graph</code>).</div>
               <div class="guarantee reveal"><strong>Change honesty &amp; verification. <span style="color:var(--muted)">Runtime harness.</span></strong> Opt-in <code>[verify] require_change = true</code> (eliminated silent unchanged results 5/12 &rarr; 0/12 in live A/B, p = 0.0312) and <code>require_exec_after_last_write = true</code>. Hashline edits (<code>edit_format = "hashline"</code>) remain opt-in after live A/B showed <code>str_replace</code> wins on local 35B.</div>
               <div class="guarantee reveal"><strong>Security posture &amp; kernel sandbox. <span style="color:var(--muted)">Governance layer.</span></strong> <code>gnomon security</code>, <code>gnomon security test</code> (24 OWASP-mapped attack cases per host plus <code>--sandbox</code> containment probes), opt-in kernel sandbox <code>[sandbox] exec = "os"</code> (Landlock/seccomp on Linux, Seatbelt on macOS), and post-quantum-ready <code>[audit.attest]</code> signatures.</div>
               <div class="guarantee reveal"><strong>Evaluation, attribution &amp; self-improvement. <span style="color:var(--muted)">Benchmark standard.</span></strong> <code>gnomon eval</code> paired trials (including <code>--against command:&lt;name&gt;</code> and <code>--ablate</code>), <code>gnomon audit attribute</code> failure attribution, <code>gnomon audit scan</code> trajectory checks, and governed <code>gnomon improve --incidents</code> regression trials.</div>
@@ -1647,7 +1667,7 @@
             <h2>Next — no results claimed.</h2>
           </div>
           <div class="col-9 reveal" style="--reveal-delay: 100ms">
-            <p>None of this is in 0.6.11 or counts as a result yet.</p>
+            <p>None of this is in 0.6.13 or counts as a result yet.</p>
           </div>
         </div>
         <div class="use-grid reveal-stagger">
@@ -1700,6 +1720,11 @@
               <div class="guarantee reveal">
                 <strong>Whitepaper — PDF</strong>
                 <span class="dl-meta">New edition in preparation</span>
+              </div>
+              <div class="guarantee reveal">
+                <strong>Gnomon × Augur Synergy — Article &amp; Benchmarks</strong>
+                <span class="dl-meta">Closed-loop inference telemetry, prefix-preserving KV spill, conformal cloud escalation, and all verified RTX 5090 results</span>
+                <span class="dl-links"><a href="augur-synergy.html">Read article</a><a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0613-augur-rtx5090">Raw data</a></span>
               </div>
               <div class="guarantee reveal">
                 <strong>Gnomon Desktop — One-Click Installer</strong>
@@ -1765,13 +1790,14 @@
           <a href="https://github.com/eljaplacido/gnomonharness">GitHub</a>
           <a href="#governance">Governance</a>
           <a href="#measurements">Benchmarks</a>
-          <a href="#release">0.6.11</a>
+          <a href="augur-synergy.html">Augur Synergy</a>
+          <a href="#release">0.6.13</a>
           <a href="https://github.com/eljaplacido/gnomonharness/blob/master/docs/GUIDE.md">Guide</a>
           <a href="llms.txt">llms.txt</a>
           <a href="#get-involved">Contribute</a>
           <a href="https://github.com/eljaplacido/gnomonharness/blob/master/LICENSE">MIT</a>
         </div>
-        <span><span class="logo-name" style="font-size:0.75rem;letter-spacing:0.14em">Gnomon</span> harness · v0.6.11</span>
+        <span><span class="logo-name" style="font-size:0.75rem;letter-spacing:0.14em">Gnomon</span> harness · v0.6.13</span>
       </footer>
 
     </div><!-- sheet-inner -->
