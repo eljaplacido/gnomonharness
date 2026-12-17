@@ -306,4 +306,37 @@ describe("generic engine telemetry & KV-pressure compaction", () => {
     expect(rec.counters?.model_calls?.trims.kv_pressure ?? 0).toBeLessThanOrEqual(2);
     expect(Math.max(...msgCounts)).toBeGreaterThanOrEqual(8);
   });
+
+  it("spillTailToolOutputsForKv preserves the prefix half byte-for-byte while compacting tail tool bloat", async () => {
+    const { spillTailToolOutputsForKv } = await import("./prompt_loop.js");
+    const big = "A".repeat(4000);
+    const msgs: any[] = [
+      { role: "system", content: "sys" },
+      { role: "user", content: "task" },
+      { role: "assistant", content: "step 1" },
+      { role: "tool", content: "EARLY_TOOL_" + big }, // index 3 < floor(8/2)=4 -> MUST stay untouched!
+      { role: "assistant", content: "step 2" },
+      { role: "tool", content: "TAIL_TOOL_" + big }, // index 5 -> compacted!
+      { role: "assistant", content: "step 3" },
+      { role: "tool", content: "LATEST_TOOL_" + big }, // index 7 (last) -> MUST stay untouched!
+    ];
+    const beforePrefix = msgs.slice(0, 4).map((m) => m.content);
+    const res = spillTailToolOutputsForKv(msgs);
+    expect(res.spilled).toBe(1);
+    expect(res.firstModifiedIndex).toBe(5);
+    expect(res.charsSaved).toBeGreaterThan(3000);
+    expect(msgs.slice(0, 4).map((m) => m.content)).toEqual(beforePrefix);
+    expect(msgs[5].content).toContain("[gnomon: compacted ");
+    expect(msgs[7].content).toBe("LATEST_TOOL_" + big);
+  });
+
+  it("readSpecAcceptRate and readMeanEntropy parse Augur headers and telemetry payloads", async () => {
+    const { readSpecAcceptRate, readMeanEntropy } = await import("./prompt_loop.js");
+    expect(readSpecAcceptRate({ "x-augur-spec-accept": "0.62" })).toBeCloseTo(0.62);
+    expect(readSpecAcceptRate({ "augur_telemetry.spec_accept_rate": 0.45 })).toBeCloseTo(0.45);
+    expect(readSpecAcceptRate({ "x-augur-spec-accept": "1.5" })).toBeUndefined();
+    expect(readMeanEntropy({ "x-augur-mean-entropy": "1.37" })).toBeCloseTo(1.37);
+    expect(readMeanEntropy({ "augur_telemetry.mean_entropy": 0.42 })).toBeCloseTo(0.42);
+    expect(readMeanEntropy({ "x-augur-mean-entropy": "-0.1" })).toBeUndefined();
+  });
 });

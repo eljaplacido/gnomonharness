@@ -278,7 +278,7 @@ const PROFILE_HEADERS: Record<string, { description: string; header: string[] }>
  * Ensure `key = value` (unquoted boolean) exists under `[section]` when not
  * already declared there. Adds `[section]` at the end if missing.
  */
-function ensureSectionBool(text: string, section: string, key: string, value: boolean): string {
+function ensureSectionScalar(text: string, section: string, key: string, value: boolean | number): string {
   const lines = text.split("\n");
   const escaped = section.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const start = lines.findIndex((l) => new RegExp(`^\\s*\\[${escaped}\\]\\s*$`).test(l));
@@ -329,7 +329,9 @@ export function planSurface(texts: SurfaceTexts, input: PlanInput): FileChange[]
   if (input.cloud?.block) config = setEndpointBlock(config, input.cloud.endpoint, input.cloud.block);
   config = setDefaultsKey(config, "role_profile", profile);
   if (input.local?.block?.kind === "openai") {
-    config = ensureSectionBool(config, "context", "digest", true);
+    config = ensureSectionScalar(config, "context", "digest", true);
+    config = ensureSectionScalar(config, "context", "leg_ledger", true);
+    config = ensureSectionScalar(config, "context", "max_tool_output_bytes", 12000);
   }
   out.set("config.toml", config);
 
