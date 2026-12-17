@@ -26,15 +26,16 @@
 
 ## [Unreleased]
 
-## [0.6.13] — 2026-12-16
+## [0.6.13] — 2026-12-17
 
-Queue-aware hybrid escalation, enriched clean-slate handover (`H7`), and Augur KV/queue/handover hardening.
+Queue-aware hybrid escalation with single-turn burst budgeting, enriched clean-slate handover (`H7`), prefix-preserving KV compaction, zero-VRAM engine uncertainty readers, and local setup context-defense defaults.
 
-- **Queue-aware hybrid escalation (`#357`, `#360`):** adds `readQueueDepth()` and `[roles.<name>.escalate] on = ["queue_depth"]` + `queue_depth_threshold` (default `2`), reading `x-augur-queue-depth`, `augur_telemetry.queue_depth`, or `engine_telemetry.queue_depth` (`conformance/escalation_record.json`, `docs/CONTRACTS.md` §42). `#360` requires two consecutive high readings (`QUEUE_DEPTH_STREAK = 2`) before firing so brief spikes do not spend the run's escalation budget.
-- **Enriched clean-slate handover (`#358`, `#360`, `H7`):** passes `handoffChecks` (recent verification/test command exit codes) and the latest `[context] leg_ledger` checkpoint snapshot into `buildHandover()` within `HANDOVER_MAX_CHARS = 8000` under `carry = "handover"`. `#360` moves `## The failing check` ahead of history/ledger sections and strips duplicate ledger blocks so failing check output is never truncated first. In a 3-task Terminal-Bench 4.0 pilot (`E-TB-H7` vs `E-TB-H2-V2`, raw summary in `benchmarks/results/v0613-augur-rtx5090/e_tb_h7_handover_summary.json`), `2/3` tasks passed vs `1/3` previously, with `06-payments-pipeline-fix` flipping from refusal to PASS (`850s` vs `1,591s` Opus 5.5 solo; pilot `n=3`, not a statistically powered claim).
-- **KV-pressure compaction cooldown & `kv_status` preference (`#360`):** adds a 4-step cooldown (`KV_COMPACT_COOLDOWN_STEPS = 4`), post-trim growth guard, and `readKvStatus()` preference (`"warn"` / `"critical"`) to `[context] compact_on_kv_pct`, preventing step-by-step re-compaction under multi-session shared KV contention. Live RTX 5090 Augur `Qwen4-35B-A3B-FP8` Phase 1 gate (`20/20` pass, `0` live disconnects, `100%` telemetry) and 2-session contention A/B (`0/4 → 4/4` pass, `-36.7%` wall) raw cells are committed under `benchmarks/results/v0613-augur-rtx5090/`.
+- **Queue-aware hybrid escalation & single-turn burst budget (`#357`, `#360`, `#361`):** adds `readQueueDepth()`, `readQueueMs()`, `[roles.<name>.escalate] on = ["queue_depth"]`, `queue_depth_threshold` (default `2`), `queue_ms_threshold` (ms), and `queue_burst_max` (default `0`). Requires 2 consecutive high readings (`QUEUE_DEPTH_STREAK = 2`); when `queue_burst_max > 0`, routes busy turns as single-turn cloud bursts and returns to local on the next step without spending `max_handoffs` (`conformance/escalation_record.json`, `docs/CONTRACTS.md` §42).
+- **Enriched clean-slate handover (`#358`, `#360`, `H7`):** passes `handoffChecks` and the latest `[context] leg_ledger` snapshot into `buildHandover()` within `HANDOVER_MAX_CHARS = 8000` under `carry = "handover"`, moving `## The failing check` ahead of history/ledger sections and stripping duplicate ledger blocks. Across the full 10-task Terminal-Bench 4.0 suite (`e_tb_h7_fix360_10_summary.json`), `5/9` valid tasks (`55.6%`) passed (`3/3` on the pilot subset vs `1/3` in `E-TB-H2-V2`), cutting frontier Opus 5.5 tokens by `-52.3%` to `-68.5%` on paired solved tasks vs Opus 5.5 Solo.
+- **Prefix-preserving KV compaction & engine uncertainty readers (`#360`, `#362`):** adds 4-step cooldown (`KV_COMPACT_COOLDOWN_STEPS = 4`), growth guard, `readKvStatus()` preference, Stage-1 `spillTailToolOutputsForKv()` (compacts oversized tail tool outputs while keeping the first half of `working` byte-for-byte intact for radix prefix caches), and `readSpecAcceptRate()` / `readMeanEntropy()` zero-VRAM uncertainty telemetry readers.
+- **Local setup context-defense defaults & shadow router kit (`#363`):** `gnomon setup` now defaults `[context] leg_ledger = true` and `max_tool_output_bytes = 12000` alongside `digest = true` and `steer_role = "user"` on local OpenAI-compatible servers, and ships `benchmarks/kit/eval_shadow_router.mjs`. All raw RTX 5090 benchmark cells (`v0.6.12`–`v0.6.13`) are committed under `benchmarks/results/v0613-augur-rtx5090/`.
 
-`.gnomon/ci.sh` passes on the release commit (**5,582 tests**: 5,459 TypeScript + 123 Rust).
+`.gnomon/ci.sh` passes on the release commit (**5,585 tests**: 5,462 TypeScript + 123 Rust).
 
 ## [0.6.12] — 2026-12-13
 
