@@ -552,9 +552,9 @@ async fn open_install_guide<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) 
 }
 
 #[tauri::command]
-async fn install_gnomon<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) -> Res<Status> {
+async fn install_gnomon<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) -> Res<StatusView> {
     from_launcher(&webview)?;
-    off_main(&app, move |app, d| {
+    off_main(app, move |_, d| {
         #[cfg(windows)]
         let out = std::process::Command::new("powershell")
             .args([
@@ -578,8 +578,7 @@ async fn install_gnomon<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) -> R
             let stderr = String::from_utf8_lossy(&out.stderr);
             return Err(format!("Installer exited with {}: {}", out.status, stderr.trim()));
         }
-        let _ = app;
-        Ok(d.recheck())
+        Ok(d.status(true))
     })
     .await
 }
@@ -591,7 +590,7 @@ async fn connect_remote<R: Runtime>(
     link: String,
 ) -> Res<()> {
     from_launcher(&webview)?;
-    off_main(&app, move |app, d| d.open_remote(app, &link)).await
+    off_main(app, move |app, d| d.open_remote(app, &link)).await
 }
 
 // ── Window and menu ─────────────────────────────────────────────────────────
