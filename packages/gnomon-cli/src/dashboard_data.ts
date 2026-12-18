@@ -186,6 +186,18 @@ export interface CheckFact {
   surface_hash: string;
 }
 
+export interface EngineHudSummary {
+  calls: number;
+  mean_decode_tps: number | null;
+  mean_cache_hit: number | null;
+  max_kv_pct: number | null;
+  max_queue_depth: number | null;
+  total_prompt_Lt: number;
+  uncached_prefill_Ut: number;
+  escalations: number;
+  queue_bursts: number;
+}
+
 export interface TrailSummary {
   name: string;
   /** session_start.mode; an interactive prompt session records none */
@@ -206,6 +218,7 @@ export interface TrailSummary {
   guard_allowed: number;
   approvals: { approved: number; declined: number };
   checks: CheckFact[];
+  engine_hud?: EngineHudSummary;
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -346,6 +359,59 @@ export function summarizeTrail(name: string, records: AuditRecord[], unreadable:
         surface_hash: str(r.surface_hash),
       });
     }
+  }
+  let teleCalls = 0;
+  let tpsSum = 0, tpsN = 0;
+  let hitSum = 0, hitN = 0;
+  let maxKv: number | null = null;
+  let maxQd: number | null = null;
+  let totalLt = 0, totalUt = 0;
+  let escalations = 0, queueBursts = 0;
+  const readNum = (obj: Record<string, unknown>, keys: string[]): number | null => {
+    for (const k of keys) {
+      const v = obj[k];
+      if (typeof v === "number" && Number.isFinite(v)) return v;
+      if (typeof v === "string") {
+        const parsed = Number(v.trim().replace(/%$/, ""));
+        if (Number.isFinite(parsed)) return parsed;
+      }
+    }
+    return null;
+  };
+  for (const r of records) {
+    if (r.kind === "escalation") {
+      if (r.mode === "burst") queueBursts++;
+      else escalations++;
+    } else if (r.kind === "model_call" && r.engine_telemetry && typeof r.engine_telemetry === "object") {
+      teleCalls++;
+      const t = r.engine_telemetry as Record<string, unknown>;
+      const tps = readNum(t, ["augur_telemetry.decode_tps", "engine_telemetry.decode_tps", "x-augur-decode-tps", "decode_tps"]);
+      if (tps !== null && tps > 0) { tpsSum += tps; tpsN++; }
+      const hit = readNum(t, ["augur_telemetry.cache_hit_ratio", "engine_telemetry.cache_hit_ratio", "x-augur-cache-hit-ratio", "cache_hit_ratio"]);
+      if (hit !== null && hit >= 0 && hit <= 1) { hitSum += hit; hitN++; }
+      const kv = readNum(t, ["augur_telemetry.kv_used_pct", "engine_telemetry.kv_used_pct", "x-augur-kv-used-pct", "kv_used_pct"]);
+      if (kv !== null && (maxKv === null || kv > maxKv)) maxKv = kv;
+      const qd = readNum(t, ["augur_telemetry.queue_depth", "engine_telemetry.queue_depth", "x-augur-queue-depth", "queue_depth"]);
+      if (qd !== null && (maxQd === null || qd > maxQd)) maxQd = Math.floor(qd);
+      const pt = num(r.prompt_tokens) ?? num(r.input_tokens) ?? 0;
+      if (pt > 0) {
+        totalLt += pt;
+        totalUt += Math.round(pt * (1 - (hit !== null && hit >= 0 && hit <= 1 ? hit : 0)));
+      }
+    }
+  }
+  if (teleCalls > 0 || escalations > 0 || queueBursts > 0) {
+    s.engine_hud = {
+      calls: teleCalls,
+      mean_decode_tps: tpsN > 0 ? +(tpsSum / tpsN).toFixed(2) : null,
+      mean_cache_hit: hitN > 0 ? +(hitSum / hitN).toFixed(4) : null,
+      max_kv_pct: maxKv !== null ? +maxKv.toFixed(2) : null,
+      max_queue_depth: maxQd,
+      total_prompt_Lt: totalLt,
+      uncached_prefill_Ut: totalUt,
+      escalations,
+      queue_bursts: queueBursts,
+    };
   }
   return s;
 }
@@ -712,6 +778,7 @@ export function trailDetail(p: DashboardProject, name: string): Record<string, u
     lanes,
     events,
     turns: summary.turns,
+    ...(summary.engine_hud ? { engine_hud: summary.engine_hud } : {}),
     end: lastTurn
       ? { stop_reason: lastTurn.stop_reason, bucket: lastTurn.bucket, code: lastTurn.code, duration_ms: lastTurn.duration_ms }
       : null,
