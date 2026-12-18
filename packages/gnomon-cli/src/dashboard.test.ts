@@ -1164,4 +1164,50 @@ describe("gnomon dashboard, the command", () => {
     const code = await new Promise<number | null>((r) => child.on("exit", (c) => r(c)));
     expect(code).toBe(DASHBOARD_EXIT.usage);
   }, 60_000);
+
+  it("summarizeTrail computes engine_hud with decode_tps, cache_hit, KV%, Ut uncached prefill, and escalation counts", async () => {
+    const { summarizeTrail } = await import("./dashboard_data.js");
+    const summary = summarizeTrail(
+      "augur-trail.jsonl",
+      [
+        {
+          seq: 1,
+          ts: "2026-12-17T10:00:00Z",
+          kind: "model_call",
+          prompt_tokens: 10000,
+          engine_telemetry: {
+            "augur_telemetry.decode_tps": 168.5,
+            "augur_telemetry.cache_hit_ratio": 0.85,
+            "augur_telemetry.kv_used_pct": 42.5,
+            "augur_telemetry.queue_depth": 2,
+          },
+        },
+        {
+          seq: 2,
+          ts: "2026-12-17T10:00:05Z",
+          kind: "escalation",
+          mode: "burst",
+          trigger: "queue_depth",
+        },
+        {
+          seq: 3,
+          ts: "2026-12-17T10:00:10Z",
+          kind: "escalation",
+          trigger: "leg_wall",
+        },
+      ] as any,
+      0
+    );
+    expect(summary.engine_hud).toEqual({
+      calls: 1,
+      mean_decode_tps: 168.5,
+      mean_cache_hit: 0.85,
+      max_kv_pct: 42.5,
+      max_queue_depth: 2,
+      total_prompt_Lt: 10000,
+      uncached_prefill_Ut: 1500,
+      escalations: 1,
+      queue_bursts: 1,
+    });
+  });
 });

@@ -3209,10 +3209,13 @@ export const CLI_COMMANDS: ReadonlyArray<{ name: string; aliases?: string[] }> =
   { name: "endpoint", aliases: ["endpoints"] },
   { name: "audit" },
   { name: "skill", aliases: ["skills"] },
+  { name: "recipe", aliases: ["recipes"] },
+  { name: "notify" },
   { name: "task" },
   { name: "prompt", aliases: ["run"] },
   { name: "acp" },
   { name: "loop", aliases: ["loops"] },
+  { name: "jobs" },
   { name: "tui" },
   { name: "migrate" },
   { name: "update", aliases: ["upgrade"] },
@@ -3220,10 +3223,13 @@ export const CLI_COMMANDS: ReadonlyArray<{ name: string; aliases?: string[] }> =
   { name: "check" },
   { name: "trust" },
   { name: "inbox" },
+  { name: "team" },
+  { name: "mcp" },
   { name: "proposals", aliases: ["proposal"] },
   { name: "memory" },
   { name: "guard" },
   { name: "dashboard", aliases: ["ui"] },
+  { name: "remote" },
   { name: "chaos" },
   { name: "security" },
   { name: "compliance" },
@@ -3258,7 +3264,10 @@ export function commandHelp(name: string): string | null {
  * guard, dashboard and chaos answer their own --help with fuller usage.
  */
 export function asksCommandHelp(command: string, rest: string[]): boolean {
-  if (["guard", "dashboard", "ui", "chaos"].includes(command)) return false;
+  if (["guard", "dashboard", "ui", "remote", "chaos"].includes(command)) return false;
+  if (["guard", "dashboard", "ui", "jobs", "chaos"].includes(command)) return false;
+  if (["guard", "dashboard", "ui", "team", "mcp", "chaos"].includes(command)) return false;
+  if (["guard", "dashboard", "ui", "recipe", "recipes", "notify", "chaos"].includes(command)) return false;
   const isHelp = (a: string | undefined): boolean => a === "--help" || a === "-h";
   if (command === "session" || command === "sessions") return isHelp(rest[0]);
   const end = rest.indexOf("--");
@@ -3508,6 +3517,24 @@ Commands:
     change is an inbox_item audit record (id and target, never the text).
     Exit 0 done, 1 an item that is not there or a usage error.
 
+  team [status|post|claim|done|block|msg|handoff] [--board <name>] [--worker <w>] [--harness <h>] [--dir <path>] [--json]
+    Dynamic multi-agent task board, peer mailbox, and failing-check-first
+    cross-harness handoff export under .gnomon-team/ (never perturbing
+    .gnomon/ hash). Coordinates native Gnomon roles alongside governed
+    external harnesses (Claude Code, OpenCode, Codex, Cursor, Goose, Hermes).
+
+  mcp serve [--board <name>] [--dir <path>]
+    Unified zero-dependency stdio MCP server exposing Gnomon's shared team
+    board, cross-harness handoff packets, and governed .gnomon/memory/ notes
+    to any MCP-capable host.
+  recipe [list|show <name>|render <name>] [--var k=v] [--dir <path>] [--json]
+    Portable, content-hashed multi-step workflows stored in .gnomon/recipes/*.toml
+    with parameterized {{var}} rendering. Alias: recipes.
+
+  notify test --kind slack|discord|telegram|generic --url-env <VAR> [--dry-run] [--json]
+    Send or preview an async ChatOps notification (reads secret webhook URL
+    exclusively from the named environment variable, never from .gnomon/).
+
   proposals [list|show <id>|accept <id>|reject <id> [--note <text>]] [--status <s>] [--kind <k>] [--dir <path>] [--json]
     The one path by which .gnomon/ changes itself. A proposal is an inert,
     typed file in .gnomon-proposals/ (gitignored): a skill, a memory entry
@@ -3533,6 +3560,11 @@ Commands:
     Guard/act loops declared in .gnomon/loops/, scheduled off the OS cron.
     A deterministic shell guard runs first; only a tripped guard may reach a
     model. The crontab entry is machine-local and never enters the surface.
+
+  jobs [start "<goal>"|list|status <id>|logs <id>|stop <id>|resume <id>] [--worktree] [--max-hours <h>] [--dir <path>] [--json]
+    Durable 4-24h background runs with optional isolated git worktrees and
+    atomic checkpoints under .gnomon-jobs/ (never perturbing .gnomon/ hash).
+    Resume interrupted runs from their last checkpoint and worktree state.
 
   tui [--dir <path>]
     Read a saved session back: turns, tools, buckets.
@@ -3594,6 +3626,14 @@ Commands:
     change asks you to confirm what it will do first. Serves 127.0.0.1 only;
     the printed link signs one tab in once. Ctrl-C stops it. Exit 0 stopped,
     4 port unavailable, 10 failed to start. Alias: ui.
+
+  remote [--via auto|tailscale|funnel|cloudflared|ssh] [--port <n>] [--host <h>] [--dir <path>] [--no-qr] [--dry-run] [--json]
+    One-link remote control over gnomon dashboard: binds strictly to
+    127.0.0.1, wraps it in an explicitly consented HTTPS tunnel (Tailscale
+    Serve/Funnel, Cloudflared, or an SSH hint), whitelists only that single
+    HTTPS hostname, and prints a one-use #k= sign-in link plus a scannable
+    terminal QR code for phone, tablet, or remote browser control. Ctrl-C
+    stops both tunnel and dashboard.
 
   security [--json] [--dir <path>]
     Read-only: this project's security posture in one place. Whether this
@@ -3924,6 +3964,19 @@ async function main(): Promise<void> {
     case "skills":
       await cmdSkill(args);
       break;
+    case "recipe":
+    case "recipes": {
+      const { cmdRecipe } = await import("./recipes_notify.js");
+      const at = process.argv.indexOf(args.command, 2);
+      process.exitCode = await cmdRecipe(process.argv.slice(at + 1));
+      return;
+    }
+    case "notify": {
+      const { cmdNotify } = await import("./recipes_notify.js");
+      const at = process.argv.indexOf("notify", 2);
+      process.exitCode = await cmdNotify(process.argv.slice(at + 1));
+      return;
+    }
     case "update":
     case "upgrade": {
       const code = await cmdUpdate({
@@ -3953,6 +4006,12 @@ async function main(): Promise<void> {
     case "loops":
       await cmdLoop(args);
       break;
+    case "jobs": {
+      const { cmdJobs } = await import("./jobs.js");
+      const at = process.argv.indexOf("jobs", 2);
+      process.exitCode = await cmdJobs(process.argv.slice(at + 1));
+      return;
+    }
     case "tui":
       await cmdTui(args);
       break;
@@ -3983,6 +4042,18 @@ async function main(): Promise<void> {
       const code = runInbox({ sub: args.subcommand ?? "", positional: args.positional, flags: args.flags, dir: args.dir, json: !!args.json });
       if (code !== 0) process.exit(code);
       break;
+    }
+    case "team": {
+      const { cmdTeam } = await import("./team.js");
+      const at = process.argv.indexOf("team", 2);
+      process.exitCode = await cmdTeam(process.argv.slice(at + 1));
+      return;
+    }
+    case "mcp": {
+      const { cmdMcp } = await import("./mcp_serve.js");
+      const at = process.argv.indexOf("mcp", 2);
+      process.exitCode = await cmdMcp(process.argv.slice(at + 1));
+      return;
     }
     case "check": {
       const { cmdCheck } = await import("./check.js");
@@ -4034,6 +4105,12 @@ async function main(): Promise<void> {
       const { cmdDashboard } = await import("./dashboard.js");
       const at = process.argv.indexOf(args.command, 2);
       process.exitCode = await cmdDashboard(process.argv.slice(at + 1));
+      return;
+    }
+    case "remote": {
+      const { cmdRemote } = await import("./remote.js");
+      const at = process.argv.indexOf("remote", 2);
+      process.exitCode = await cmdRemote(process.argv.slice(at + 1));
       return;
     }
     default:

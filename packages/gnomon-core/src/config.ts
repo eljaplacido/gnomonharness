@@ -322,6 +322,12 @@ export interface Defaults {
    * means none is sent; `gnomon init` writes DEFAULT_MAX_TOKENS.
    */
   max_tokens?: number;
+  /**
+   * Proactive operation-aware reasoning allocation (`TACT`-style): when true,
+   * uses `"low"` effort after clean read-only exploration (`read`/`glob`/`grep`)
+   * and restores declared deep effort on failures, edits, or shell checks.
+   */
+  adaptive_effort?: boolean;
   compaction?: Compaction;
 }
 
