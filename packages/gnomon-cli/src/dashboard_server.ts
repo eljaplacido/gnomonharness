@@ -28,6 +28,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { ChildProcess } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -130,6 +131,7 @@ export const DASHBOARD_ROUTES = {
     "GET /api/p/<id>/chat",
     "POST /api/p/<id>/chat",
     "POST /api/actions/<name>",
+    "POST /api/pick-folder",
     "GET /api/jobs/<id>",
     "GET /api/broker/pending",
     "POST /api/broker/<id>/decide",
@@ -805,6 +807,11 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
     }
     const a = /^\/api\/actions\/([a-z_.]+)$/.exec(path);
     if (req.method === "POST" && a) return act(req, res, a[1]!);
+    if (req.method === "POST" && path === "/api/pick-folder") {
+      if (req.headers.origin === undefined) return fail(res, 403, "must come from this page (no Origin)");
+      const picked = await pickFolderNative();
+      return json(res, 200, picked);
+    }
     return fail(res, 404, "not found");
   }
 
@@ -925,4 +932,52 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
         server.close(() => done());
       }),
   };
+}
+
+/**
+ * Open the host OS's native folder picker dialog (macOS osascript, Windows
+ * PowerShell FolderBrowserDialog, Linux zenity/kdialog). Returns `{ path }` on
+ * selection, `{ cancelled: true }` when dismissed, or `{ error }` if headless
+ * or no dialog helper is installed.
+ */
+async function pickFolderNative(): Promise<{ path?: string; cancelled?: boolean; error?: string }> {
+  const run = (cmd: string, args: string[]): Promise<{ code: number | null; stdout: string; enoent?: boolean }> =>
+    new Promise((resolve) => {
+      execFile(cmd, args, { timeout: 120_000, windowsHide: true }, (err, stdout) => {
+        if (err && (err as NodeJS.ErrnoException).code === "ENOENT") return resolve({ code: null, stdout: "", enoent: true });
+        const code = err && typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : err ? 1 : 0;
+        resolve({ code, stdout: String(stdout ?? "").trim() });
+      });
+    });
+
+  if (process.platform === "darwin") {
+    const r = await run("osascript", ["-e", 'POSIX path of (choose folder with prompt "Choose a project folder")']);
+    if (r.code === 0 && r.stdout) return { path: r.stdout.replace(/\/+$/, "") || "/" };
+    if (r.enoent) return { error: "osascript not found; type or paste the path instead." };
+    return { cancelled: true };
+  }
+  if (process.platform === "win32") {
+    const script = [
+      "Add-Type -AssemblyName System.Windows.Forms;",
+      "$d = New-Object System.Windows.Forms.FolderBrowserDialog;",
+      "$d.Description = 'Choose a project folder';",
+      "$d.UseDescriptionForTitle = $true;",
+      "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }",
+    ].join(" ");
+    const r = await run("powershell.exe", ["-NoProfile", "-STA", "-Command", script]);
+    if (r.code === 0 && r.stdout) return { path: r.stdout };
+    if (r.enoent) return { error: "PowerShell not found; type or paste the path instead." };
+    return { cancelled: true };
+  }
+  const zenity = await run("zenity", ["--file-selection", "--directory", "--title=Choose a project folder"]);
+  if (!zenity.enoent) {
+    if (zenity.code === 0 && zenity.stdout) return { path: zenity.stdout };
+    return { cancelled: true };
+  }
+  const kdialog = await run("kdialog", ["--getexistingdirectory", process.env.HOME ?? "/", "--title", "Choose a project folder"]);
+  if (!kdialog.enoent) {
+    if (kdialog.code === 0 && kdialog.stdout) return { path: kdialog.stdout };
+    return { cancelled: true };
+  }
+  return { error: "No native folder picker (zenity/kdialog) found on this Linux machine; type or paste the path instead." };
 }
