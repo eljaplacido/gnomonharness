@@ -135,6 +135,11 @@ const out = {
   n_solved_locally: dataset.filter((r) => r.solved_locally).length,
   n_failed_locally: dataset.filter((r) => !r.solved_locally).length,
   policies: [
+    evalPolicy("length_only_baseline (steps>=18)", (r) => ({
+      escalate: r.steps >= 18,
+      atStep: Math.min(r.steps, 18),
+      atWall: Math.min(r.wall_s, 120),
+    })),
     evalPolicy("heuristic_default", (r) => ({
       escalate: r.steps >= 24 || r.stop_reason === "stall" || r.stop_reason === "step_wall" || r.ledger >= 1,
       atStep: Math.min(r.steps, 24),
@@ -145,6 +150,21 @@ const out = {
       atStep: Math.min(r.steps, 10),
       atWall: Math.min(r.wall_s, 60),
     })),
+    evalPolicy("conformal_alpha_0.05_router", (r, p) => {
+      // Split-conformal bound calibrated on negative scores (alpha=0.05)
+      const negScores = dataset
+        .map((x, idx) => ({ s: cvProbs[idx], neg: x.solved_locally }))
+        .filter((x) => x.neg)
+        .map((x) => x.s)
+        .sort((a, b) => a - b);
+      const k = Math.ceil((negScores.length + 1) * 0.95);
+      const tau = k > negScores.length ? (negScores[negScores.length - 1] ?? 1) + 1e-6 : negScores[k - 1];
+      return {
+        escalate: p >= tau,
+        atStep: Math.min(r.steps, 10),
+        atWall: Math.min(r.wall_s, 60),
+      };
+    }),
     evalPolicy("hybrid_router_plus_heuristic", (r, p) => ({
       escalate: p >= 0.75 || r.steps >= 24 || r.stop_reason === "stall" || r.ledger >= 1,
       atStep: p >= 0.75 ? Math.min(r.steps, 10) : Math.min(r.steps, 24),

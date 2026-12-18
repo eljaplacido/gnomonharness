@@ -1040,9 +1040,22 @@ function cloudPanel(d, nav) {
       radio("", "No cloud model", "local only"),
       d.cloud_presets.map((p) => radio(p.key, p.note, p.model ? `· default model ${p.model}` : "")),
       radio("custom", "Custom", "any OpenAI-compatible URL")),
-    f.preset === "custom" ? h("div", { class: "row" },
-      input("url", "URL (…/chat/completions)", { placeholder: "https://…/v1/chat/completions", inputmode: "url" }),
-      input("key_env", "Key variable name")) : null,
+    f.preset === "custom" ? h("div", null,
+      h("div", { class: "quick-chips", role: "group", "aria-label": "Quick OpenAI-compatible presets" },
+        [
+          { label: "Augur local (:8000)", url: "http://127.0.0.1:8000/v1/chat/completions", key_env: "" },
+          { label: "llama.cpp (:8080)", url: "http://127.0.0.1:8080/v1/chat/completions", key_env: "" },
+          { label: "vLLM / SGLang (:8000)", url: "http://127.0.0.1:8000/v1/chat/completions", key_env: "" },
+          { label: "OpenCode Go", url: "https://opencode.ai/zen/v1/chat/completions", key_env: "OPENCODE_API_KEY" },
+        ].map((q) => h("button", {
+          type: "button",
+          class: "btn small chip-btn",
+          text: q.label,
+          onClick: () => { f.url = q.url; f.key_env = q.key_env; u.cloud = null; forgetFrom(4); render(); },
+        }))),
+      h("div", { class: "row" },
+        input("url", "URL (…/chat/completions)", { placeholder: "https://…/v1/chat/completions", inputmode: "url" }),
+        input("key_env", "Key variable name"))) : null,
     f.preset ? input("model", "Model for planning", { placeholder: preset && preset.model ? preset.model : "model id" }) : null,
     f.preset ? h("div", { class: "row" },
       h("button", {
@@ -1365,13 +1378,20 @@ async function qsRun() {
   q.phase = "run";
   render();
   // 1. Engine: the server that will hold the model must answer on 127.0.0.1.
+  // Re-probe once if the cached scan had no serving runtime, so clicking Retry
+  // right after installing or starting Ollama/Augur works immediately.
   q.stage = 0;
   render();
   if (!q.done[0]) {
-    const rt = ((doctorOf(u.doctor) || {}).runtimes || []).find((r) => r.id === o.runtime);
+    let rt = ((doctorOf(u.doctor) || {}).runtimes || []).find((r) => r.id === o.runtime);
+    if (!rt || rt.state !== "serving") {
+      const freshDoc = await perform("doctor.scan", {});
+      if (doctorOf(freshDoc)) u.doctor = freshDoc;
+      rt = ((doctorOf(u.doctor) || {}).runtimes || []).find((r) => r.id === o.runtime);
+    }
     if (!rt || rt.state !== "serving") {
       const label = rt ? rt.label : o.runtime;
-      return qsFail(0, `${label} is not answering on 127.0.0.1${rt ? ":" + rt.port : ""}${rt && rt.why ? " (" + rt.why + ")" : ""}. Start it (for Ollama: \`ollama serve\`), then Retry.`, rt ? `${rt.url}\nstate: ${rt.state}${rt.why ? "\n" + rt.why : ""}` : "");
+      return qsFail(0, `${label} is not installed or running yet on 127.0.0.1${rt ? ":" + rt.port : ""}. Follow one of the 3 guided options below (install Ollama, switch to a cloud model, or connect Augur / llama.cpp), then click Retry.`, rt ? `${rt.url}\nstate: ${rt.state}${rt.why ? "\n" + rt.why : ""}` : "");
     }
     q.done[0] = true;
   }
@@ -1461,22 +1481,90 @@ function qsHardware(d) {
     h("div", { class: "hwrow" }, h("span", { class: "k", text: "Memory that bounds a model" }), h("span", { text: doc.memory ? doc.memory.label : "unknown" })),
     h("div", { class: "hwrow" }, h("span", { class: "k", text: "Model servers answering" }), rts.length ? rts : h("span", { class: "muted", text: "none on 127.0.0.1" })));
 }
+function noLocalRuntimeGuide(doc) {
+  const u = setupState();
+  const os = ((doc && doc.machine && doc.machine.os) || "").toLowerCase();
+  const installInfo = os.includes("win")
+    ? { label: "Windows", cmd: "winget install Ollama.Ollama", url: "https://ollama.com/download/windows" }
+    : os.includes("darwin") || os.includes("mac")
+      ? { label: "macOS", cmd: "brew install --cask ollama", url: "https://ollama.com/download/mac" }
+      : { label: "Linux", cmd: "curl -fsSL https://ollama.com/install.sh | sh", url: "https://ollama.com/download/linux" };
+  const copyBtn = h("button", {
+    type: "button",
+    class: "btn small",
+    text: "Copy command",
+    onClick: async () => {
+      try {
+        await navigator.clipboard.writeText(installInfo.cmd);
+        copyBtn.textContent = "Copied";
+        setTimeout(() => { copyBtn.textContent = "Copy command"; }, 1500);
+      } catch {
+        // Ignore clipboard errors in restricted contexts.
+      }
+    },
+  });
+  const useCloud = () => {
+    u.model = "";
+    u.mode = "cloud";
+    u.full = true;
+    u.step = 4;
+    forgetFrom(3);
+    goSetup("step-4");
+  };
+  const useCustomLocal = () => {
+    u.model = "";
+    u.mode = "cloud";
+    u.cloudForm.preset = "custom";
+    u.cloudForm.url = "http://127.0.0.1:8000/v1/chat/completions";
+    u.cloudForm.key_env = "";
+    u.full = true;
+    u.step = 4;
+    forgetFrom(3);
+    goSetup("step-4");
+  };
+  return h("div", { class: "runtime-guide", role: "region", "aria-label": "Choose how to run models" },
+    h("h3", { text: "No local model runtime found yet — pick how you want to start" }),
+    h("p", { class: "muted small", text: "Gnomon is the coding harness; it connects to either a local model runtime (free & private on this machine) or a cloud API (Claude, OpenAI, OpenCode Go). You do not need Ollama if you prefer cloud or another local server." }),
+    h("div", { class: "guide-grid" },
+      h("div", { class: "guide-card" },
+        h("strong", { text: "Option 1 · Run locally with Ollama (free)" }),
+        h("p", { class: "muted small", text: `Install Ollama for ${installInfo.label}, open it once, then click “Scan again”.` }),
+        h("div", { class: "row" },
+          h("code", { class: "mono small", text: installInfo.cmd }),
+          copyBtn),
+        h("div", { class: "row" },
+          h("a", { class: "btn small", href: installInfo.url, target: "_blank", rel: "noopener noreferrer", text: `Download Ollama (${installInfo.label})` }),
+          h("button", { type: "button", class: "btn small primary", text: "I installed it — Scan again", onClick: () => qsScan() }))),
+      h("div", { class: "guide-card" },
+        h("strong", { text: "Option 2 · Skip local, use Cloud right now" }),
+        h("p", { class: "muted small", text: "No local install needed. Connect Anthropic Claude, OpenAI, or OpenCode Go in ~30 seconds." }),
+        h("button", { type: "button", class: "btn primary", text: "Connect a Cloud Model →", onClick: useCloud })),
+      h("div", { class: "guide-card" },
+        h("strong", { text: "Option 3 · Already running Augur, llama.cpp, or vLLM?" }),
+        h("p", { class: "muted small", text: "Point Gnomon at any OpenAI-compatible local or LAN GPU server (e.g. RTX 5090 Augur on :8000)." }),
+        h("button", { type: "button", class: "btn", text: "Connect Custom Local Server →", onClick: useCustomLocal }))));
+}
 function quickPanel(d) {
   const u = setupState();
   const q = qs();
   const rec = q.rec;
   const o = rec && rec.options.find((x) => x.tag === q.pick);
+  const doc = doctorOf(u.doctor);
+  const hasServingLocal = Boolean(doc && (doc.runtimes || []).some((r) => r.state === "serving"));
   const sp = report(u.speed);
   const measured = o && sp && sp.speed && !sp.speed.error && !sp.speed.skipped && sp.local && sp.local.tag === o.tag ? sp.speed : null;
   const kids = [
-    h("p", { class: "kicker", text: "Quick start · this machine only" }),
-    h("h2", { id: "qs-h", text: "Run a local model, in one go" }),
-    h("p", { class: "lede", text: "Scans this machine, picks one model from the dated catalog that fits it, and runs engine, model, finish in order. The download and the write each ask you first; nothing leaves this machine." }),
+    h("p", { class: "kicker", text: "Quick start · local or cloud" }),
+    h("h2", { id: "qs-h", text: "Get a model running in under a minute" }),
+    h("p", { class: "lede", text: "Scans this machine for local model servers (Ollama, Augur, llama.cpp), or lets you connect a cloud model directly. Every download and file write asks you first." }),
   ];
   if (q.phase === "scan") {
     kids.push(h("p", { class: "muted", role: "status", text: q.started ? `Scanning… (${commandFor("doctor.scan")}, then ${commandFor("setup.plan", { choices: {} })})` : "Ready to scan." }));
   }
   kids.push(qsHardware(d));
+  if (q.phase === "ready" && doc && !hasServingLocal) {
+    kids.push(noLocalRuntimeGuide(doc));
+  }
   if (o) {
     const entry = o.catalog;
     kids.push(h("div", { class: "pick" },
@@ -1513,6 +1601,7 @@ function quickPanel(d) {
           })
           : null,
         h("button", { type: "button", class: "btn", text: "Go back", onClick: () => { q.fail = null; q.phase = q.rec ? "ready" : "scan"; q.done = [false, false, false]; if (!q.rec) q.started = false; render(); } })),
+      f.stage === 0 ? noLocalRuntimeGuide(doc) : null,
       f.raw ? h("details", { class: "details" }, h("summary", { text: "Details" }), h("pre", { class: "well", text: f.raw.slice(-4000) })) : null));
   }
   if (q.phase === "done" && q.finished) {
