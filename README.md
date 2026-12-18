@@ -96,8 +96,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5467 TypeScript tests (4475 core, 966 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5590 total**, verified against the
+> **Status: working, pre-1.0.** 5471 TypeScript tests (4478 core, 967 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5594 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -3602,6 +3602,8 @@ target; never the text) when the surface keeps a trail. Contract:
 | `gnomon sessions` | Saved sessions. |
 | `gnomon skill [list [--candidates]\|accept <id> [--evidence <report.json>]\|reject <id> [--reason <text>]\|mine [--json]]` | Learned skills and proposals. Accept and reject write `skill_accept` / `skill_reject` audit records; a refused accept exits 3. `mine` writes candidates from the audit trail to `.gnomon-skills/candidates/`, with no model call. |
 | `gnomon skill trial <id> [--spec <name>] [--yes] [--yes-spend] [--trust] [--json]` | Measure a proposal against its absence on `.gnomon/trials/<name>.toml`. Exit 0 meets the declared thresholds, 2 does not, 10 no answer. Never accepts. |
+| `gnomon recipe\|recipes [list\|show\|render] [--var k=v] [--dir <path>] [--json]` | Portable, content-hashed multi-step workflows stored in `.gnomon/recipes/*.toml` with parameterized `{{var}}` rendering. |
+| `gnomon notify test --kind slack\|discord\|telegram\|generic --url-env <VAR> [--dry-run]` | Async ChatOps notifications (Slack, Discord, Telegram, generic HTTPS) reading webhook secrets strictly from env/keystore, with optional remote-control link. |
 | `gnomon key [set\|list\|unset] <endpoint\|VAR>` | Store an API key for an endpoint that declares one. |
 | `gnomon endpoint [add\|test\|list]` | Declare an endpoint end to end — provider, key, model, roles — and prove it runs one token before writing anything. Presets: `opencode-go`, `opencode-zen`, `openrouter`, `ollama`. |
 | `gnomon audit [show\|verify\|anchor\|tamper\|metrics\|attribute\|scan\|resolve <trail>:<seq> --reason <text>]` | Audit trails. `metrics` counts how the agent worked from the verified session trails (see [Process metrics](#process-metrics--gnomon-audit-metrics)). `attribute` names why a session failed, by harness layer (CONTRACTS section 60). `scan` reads trails offline for multi-step patterns a per-call guard misses (see [Trajectory scan](#trajectory-scan--gnomon-audit-scan)). `anchor` delivers queued heads to the `[audit.anchor]` witness now. `tamper` lists `record_tamper` events and exits 3 while any is unresolved; `resolve` is a person's recorded acknowledgement of one. |
