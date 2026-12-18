@@ -201,13 +201,19 @@ export interface DashboardOptions {
   chatTimeoutMs?: number;
   /** Where to tell guard hooks how to reach the approval broker (default: beside the trust store); null = do not advertise. */
   brokerAdvertFile?: string | null;
+  /** Optional additional HTTPS hostnames explicitly allowed by `gnomon remote`. Never widens default loopback mode. */
+  extraHosts?: string[];
 }
 
 export interface DashboardServer {
   server: Server;
   port: number;
-  /** A fresh one-use sign-in link. */
+  /** A fresh one-use sign-in link on 127.0.0.1. */
   signInUrl(): string;
+  /** Whitelist one explicit HTTPS tunnel hostname (used by `gnomon remote`). */
+  allowRemoteHost(host: string): void;
+  /** A fresh one-use sign-in link for an explicitly allowed HTTPS base URL. */
+  remoteSignInUrl(httpsBaseUrl: string): string;
   close(): Promise<void>;
 }
 
@@ -252,8 +258,21 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
   let port = 0;
   let commands: Promise<Set<string>> | null = null;
 
-  const allowedHosts = (): string[] => [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
-  const allowedOrigins = (): string[] => allowedHosts().map((h) => `http://${h}`);
+  const remoteHosts = new Set<string>(
+    (opts.extraHosts ?? []).map((h) => h.trim().toLowerCase()).filter(Boolean)
+  );
+  const allowedHosts = (): string[] => [
+    `127.0.0.1:${port}`,
+    `localhost:${port}`,
+    `[::1]:${port}`,
+    ...remoteHosts,
+  ];
+  const allowedOrigins = (): string[] => [
+    `http://127.0.0.1:${port}`,
+    `http://localhost:${port}`,
+    `http://[::1]:${port}`,
+    ...[...remoteHosts].map((h) => `https://${h}`),
+  ];
 
   const send = (res: ServerResponse, status: number, body: Buffer | string, type: string): void => {
     res.writeHead(status, { ...SECURITY_HEADERS, "Content-Type": type, "Content-Length": Buffer.byteLength(body) });
@@ -922,6 +941,18 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
       const b = b64(24);
       bootstraps.set(b, Date.now() + ttl);
       return `http://127.0.0.1:${port}/#k=${b}`;
+    },
+    allowRemoteHost(host: string): void {
+      const clean = host.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+      if (clean && !/\s/.test(clean)) remoteHosts.add(clean);
+    },
+    remoteSignInUrl(httpsBaseUrl: string): string {
+      const u = new URL(httpsBaseUrl);
+      if (u.protocol !== "https:") throw new Error("remote sign-in URL must use https://");
+      remoteHosts.add(u.host.toLowerCase());
+      const b = b64(24);
+      bootstraps.set(b, Date.now() + ttl);
+      return `${u.origin}/#k=${b}`;
     },
     close: () =>
       new Promise<void>((done) => {
