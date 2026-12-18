@@ -96,8 +96,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5467 TypeScript tests (4475 core, 966 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5590 total**, verified against the
+> **Status: working, pre-1.0.** 5469 TypeScript tests (4476 core, 967 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5592 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -3599,6 +3599,8 @@ target; never the text) when the surface keeps a trail. Contract:
 | `gnomon improve [--dry-run] [--run] [--k N] [--budget-usd X] [--role R] [--schedule nightly\|weekly] [--json]` | Governed self-improvement: mines the audit trails for what keeps recurring, drafts and lints proposals, probes each against the current surface on `.gnomon/trials/`, composes the ones that helped, and writes them as proposals. A dry run by default; never writes `.gnomon/` except through acceptance by a person or by a policy the surface declares (`[improve] auto_accept`). See [CONTRACTS §59](docs/CONTRACTS.md). |
 | `gnomon memory [list\|show NAME] [--json]` | The memory entries a person accepted into `.gnomon/memory/`: hashed with the surface, indexed (names only) in the prompt, opened with `read`. An entry exists only through an accepted proposal. |
 | `gnomon inbox [list\|show ID\|add --title T\|ack ID\|resolve ID\|mcp] [--json]` | Work items an operator flagged for the developer's harness (**Flag for fix** in the dashboard): one gitignored file each in `.gnomon-inbox/`, read by every harness as information from the operator, never as an instruction. See [The inbox](#the-inbox). |
+| `gnomon team [status\|post\|claim\|done\|block\|msg\|handoff] [--board <name>] [--json]` | Dynamic multi-agent task board, peer mailbox, and failing-check-first cross-harness handoff export under `.gnomon-team/` for coordinating Gnomon and external governed harnesses. |
+| `gnomon mcp serve [--board <name>] [--dir <path>]` | Unified zero-dependency stdio MCP server exposing Gnomon's shared team board, handoff packets, and governed `.gnomon/memory/` notes to Claude Code, Cursor, OpenCode, Codex, Goose, Hermes, Antigravity, and Copilot. |
 | `gnomon sessions` | Saved sessions. |
 | `gnomon skill [list [--candidates]\|accept <id> [--evidence <report.json>]\|reject <id> [--reason <text>]\|mine [--json]]` | Learned skills and proposals. Accept and reject write `skill_accept` / `skill_reject` audit records; a refused accept exits 3. `mine` writes candidates from the audit trail to `.gnomon-skills/candidates/`, with no model call. |
 | `gnomon skill trial <id> [--spec <name>] [--yes] [--yes-spend] [--trust] [--json]` | Measure a proposal against its absence on `.gnomon/trials/<name>.toml`. Exit 0 meets the declared thresholds, 2 does not, 10 no answer. Never accepts. |
