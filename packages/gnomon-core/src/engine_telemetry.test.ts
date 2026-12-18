@@ -339,4 +339,15 @@ describe("generic engine telemetry & KV-pressure compaction", () => {
     expect(readMeanEntropy({ "augur_telemetry.mean_entropy": 0.42 })).toBeCloseTo(0.42);
     expect(readMeanEntropy({ "x-augur-mean-entropy": "-0.1" })).toBeUndefined();
   });
+
+  it("chooseAdaptiveEffort allocates low effort on clean read-only exploration and restores deep effort on failures/edits", async () => {
+    const { chooseAdaptiveEffort } = await import("./prompt_loop.js");
+    expect(chooseAdaptiveEffort("high", [])).toBe("high");
+    expect(chooseAdaptiveEffort("high", [{ name: "read", failed: false }, { name: "grep", failed: false }])).toBe("low");
+    expect(chooseAdaptiveEffort("xhigh", [{ name: "glob", failed: false }])).toBe("low");
+    expect(chooseAdaptiveEffort("high", [{ name: "read", failed: true }])).toBe("high");
+    expect(chooseAdaptiveEffort("high", [{ name: "read", failed: false }, { name: "bash", failed: false }])).toBe("high");
+    expect(chooseAdaptiveEffort("high", [{ name: "edit", failed: false }])).toBe("high");
+    expect(chooseAdaptiveEffort("none", [{ name: "read", failed: false }])).toBe("none");
+  });
 });
