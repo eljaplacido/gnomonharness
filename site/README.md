@@ -1,14 +1,19 @@
 # gnomonharness.com
 
-The source of <https://gnomonharness.com/>: one static page and the files
-served beside it. No build step.
+The source of <https://gnomonharness.com/>: static HTML pages, the installable
+Mobile PWA, the policy-compliant Technical Whitepaper PDF, and metadata served
+beside them. No build step.
 
 | File | What it is |
 |---|---|
-| `index.html` | The page. Fonts from Google Fonts; everything else inline. |
+| `index.html` | The landing page (OS/arch-aware Desktop download, CLI copy bar, measurements, limits, release notes). Fonts from Google Fonts; everything else inline. |
+| `augur-synergy.html` | Dedicated architecture & benchmark deep-dive on Gnomon × Augur closed-loop inference telemetry and RTX 5090 results. |
+| `mobile.html` | Installable Gnomon Mobile PWA (`gnomon remote` QR pairing, phone hardware scan, offline conformal scorer & WebCrypto SHA-256 verifier). |
+| `manifest.webmanifest`, `sw.js`, `icon-mobile.svg` | Web App Manifest, offline service worker (scoped strictly to mobile PWA assets), and vector app icon. |
+| `whitepaper/gnomon-whitepaper-v0.6.14.pdf` | Policy-compliant 6-page Technical Whitepaper PDF (replaces the withdrawn v0.3.2 edition). |
 | `llms.txt` | The site's summary for language models (longer than the repository's own `llms.txt`). |
 | `robots.txt` | Allows everything; points at the sitemap. |
-| `sitemap.xml` | The page and `llms.txt`. Update `<lastmod>` when either changes. |
+| `sitemap.xml` | Lists the main pages, whitepaper PDF, and `llms.txt`. Update `<lastmod>` when any change. |
 
 ## Deploy (Netlify)
 
@@ -21,14 +26,14 @@ part of this source and should not be copied back into `index.html`.
 
 Not in this directory, and so not deployed from it:
 
-- **The whitepaper PDF.** The v0.3.2 edition (`whitepaper/gnomon-whitepaper-v0.3.2-{light,dark}.pdf`
-  on the live site) is withdrawn: it carries November 2026 peer comparisons
-  the site no longer cites. Regenerating it is deferred; when it
-  exists, add it under `site/whitepaper/` and link it from §12 and the hero.
+- **Withdrawn v0.3.2 whitepaper PDFs** (`whitepaper/gnomon-whitepaper-v0.3.2-{light,dark}.pdf`):
+  retired because they carried November 2026 peer comparisons the site no longer
+  cites. Replaced by `whitepaper/gnomon-whitepaper-v0.6.14.pdf`, which strictly
+  follows the content policy below.
 - **`docs/GUIDE.md`.** The live site served an old copy at `/docs/GUIDE.md`;
   the page now links to the guide on GitHub instead, so it cannot go stale.
-  After deploying from `site/`, `/docs/GUIDE.md` and `/whitepaper/*` return
-  404, which is intended.
+  `/docs/GUIDE.md` and `/whitepaper/gnomon-whitepaper-v0.3.2-*` return 404,
+  which is intended.
 
 ## Content policy
 
