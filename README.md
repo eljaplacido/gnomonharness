@@ -96,8 +96,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5467 TypeScript tests (4475 core, 966 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5590 total**, verified against the
+> **Status: working, pre-1.0.** 5471 TypeScript tests (4478 core, 967 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5594 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -3617,6 +3617,7 @@ target; never the text) when the surface keeps a trail. Contract:
 | `gnomon update [--check] [--force] [--notice on\|off]` | Show this version, the latest release and its changelog, then update the way this copy was installed. `--check` only reports; `--notice off` silences the once-a-day notice. Alias: `upgrade`. |
 | `gnomon uninstall` | Print the exact commands that remove this install and its native binaries. |
 | `gnomon loop\|loops [list\|status\|dry-run\|run\|install\|uninstall\|reset\|kill]` | Cron-scheduled guard/act supervision with a circuit breaker. No daemon. |
+| `gnomon jobs [start\|list\|status\|logs\|stop\|resume] [--worktree] [--max-hours <h>]` | Durable 4–24h background runs with optional isolated git worktrees and atomic checkpoints under `.gnomon-jobs/` for crash-resume. |
 
 **`--profile <name>`** is accepted by `simulate`, `endpoint`, `audit`, `task`,
 `skill`, `prompt`, `sessions` and `trust`. It merges `.gnomon/profiles/<name>.toml` over

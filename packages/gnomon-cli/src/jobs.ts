@@ -1,0 +1,304 @@
+/**
+ * gnomon-cli: `gnomon jobs` — durable background runs (4–24h) with isolated
+ * git worktrees, atomic checkpoints, and crash-resume (`gnomon jobs resume`).
+ */
+
+import { execFileSync, spawn } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  JOB_CHECKPOINT_SCHEMA,
+  writeJobCheckpoint,
+  readJobCheckpoint,
+  listJobCheckpoints,
+  reconcileJobCheckpoint,
+  formatResumePrompt,
+  newJobId,
+  jobDir,
+  isProcessAlive,
+  type JobCheckpoint,
+} from "gnomon-core";
+
+export function jobsHelp(): string {
+  return [
+    "gnomon jobs <subcommand> [options]",
+    "",
+    "  Manage durable background runs (4–24h) with optional isolated git worktrees",
+    "  and atomic checkpoints under .gnomon-jobs/ (never perturbing .gnomon/ hash).",
+    "",
+    "  Subcommands:",
+    "    start \"<goal>\" [--role <r>] [--worktree] [--max-hours <h>] [--max-usd <n>] [--dir <path>] [--json]",
+    "    list [--dir <path>] [--json]",
+    "    status <id> [--dir <path>] [--json]",
+    "    logs <id> [--tail <n>] [--dir <path>]",
+    "    stop <id> [--dir <path>] [--json]",
+    "    resume <id> [--max-hours <h>] [--dir <path>] [--json]",
+  ].join("\n");
+}
+
+function defaultCliEntry(): string {
+  return resolve(fileURLToPath(import.meta.url), "..", "..", "gnomon.js");
+}
+
+function readFlag(args: string[], name: string): string | undefined {
+  const i = args.indexOf(name);
+  return i >= 0 && i + 1 < args.length ? args[i + 1] : undefined;
+}
+
+function hasFlag(args: string[], name: string): boolean {
+  return args.includes(name);
+}
+
+function positionalArgs(args: string[], valueFlags: Set<string>): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (valueFlags.has(a)) { i++; continue; }
+    if (a.startsWith("-")) continue;
+    out.push(a);
+  }
+  return out;
+}
+
+function readLogTail(logPath: string, lines = 40): string {
+  if (!existsSync(logPath)) return "";
+  const raw = readFileSync(logPath, "utf-8");
+  return raw.split("\n").slice(-lines).join("\n");
+}
+
+function detectChangedFiles(workDir: string): string[] {
+  try {
+    const out = execFileSync("git", ["status", "--porcelain"], {
+      cwd: workDir,
+      timeout: 5000,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).toString("utf-8");
+    return out
+      .split("\n")
+      .map((l) => l.slice(3).trim())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+export interface JobSpawner {
+  spawnDetached(argv: string[], cwd: string, logPath: string): number;
+}
+
+const defaultSpawner: JobSpawner = {
+  spawnDetached(argv, cwd, logPath) {
+    const fd = openSync(logPath, "a");
+    try {
+      const child = spawn(process.execPath, argv, {
+        cwd,
+        detached: true,
+        stdio: ["ignore", fd, fd],
+        env: process.env,
+      });
+      child.unref();
+      return child.pid ?? 0;
+    } finally {
+      closeSync(fd);
+    }
+  },
+};
+
+export async function cmdJobs(
+  argv: string[],
+  cwd = process.cwd(),
+  spawner: JobSpawner = defaultSpawner
+): Promise<number> {
+  const sub = argv[0];
+  if (!sub || sub === "--help" || sub === "-h") {
+    console.log(jobsHelp());
+    return 0;
+  }
+  const rest = argv.slice(1);
+  const valueFlags = new Set(["--dir", "--role", "--max-hours", "--max-usd", "--tail"]);
+  const dir = resolve(cwd, readFlag(rest, "--dir") ?? ".");
+  const asJson = hasFlag(rest, "--json");
+  const pos = positionalArgs(rest, valueFlags);
+
+  if (sub === "list") {
+    const jobs = listJobCheckpoints(dir);
+    if (asJson) {
+      console.log(JSON.stringify({ schema: "gnomon.jobs/1", dir, jobs }, null, 2));
+    } else if (jobs.length === 0) {
+      console.log("No durable jobs recorded in this project (.gnomon-jobs/).");
+    } else {
+      for (const j of jobs) {
+        console.log(`  ${j.id}  [${j.status}${j.alive ? " live" : ""}]  attempt=${j.attempt}  role=${j.role}${j.branch ? `  branch=${j.branch}` : ""}  ${j.goal.slice(0, 64)}`);
+      }
+    }
+    return 0;
+  }
+
+  if (sub === "status") {
+    const id = pos[0];
+    if (!id) { console.error("gnomon jobs status: missing <id>"); return 1; }
+    const raw = readJobCheckpoint(dir, id);
+    if (!raw) { console.error(`gnomon jobs status: job "${id}" not found`); return 1; }
+    const cp = reconcileJobCheckpoint(raw);
+    if (asJson) console.log(JSON.stringify(cp, null, 2));
+    else {
+      console.log(`Job ${cp.id} · status=${cp.status}${cp.alive ? " (PID " + cp.pid + " alive)" : ""}`);
+      console.log(`  goal:     ${cp.goal}`);
+      console.log(`  role:     ${cp.role} · attempt=${cp.attempt} · max_hours=${cp.maxHours}`);
+      if (cp.worktreePath) console.log(`  worktree: ${cp.worktreePath} (${cp.branch ?? "detached"})`);
+      console.log(`  log:      ${cp.logPath}`);
+    }
+    return 0;
+  }
+
+  if (sub === "logs") {
+    const id = pos[0];
+    if (!id) { console.error("gnomon jobs logs: missing <id>"); return 1; }
+    const cp = readJobCheckpoint(dir, id);
+    if (!cp) { console.error(`gnomon jobs logs: job "${id}" not found`); return 1; }
+    const n = Number(readFlag(rest, "--tail") ?? "60");
+    console.log(readLogTail(cp.logPath, Number.isFinite(n) && n > 0 ? n : 60));
+    return 0;
+  }
+
+  if (sub === "stop") {
+    const id = pos[0];
+    if (!id) { console.error("gnomon jobs stop: missing <id>"); return 1; }
+    const cp = readJobCheckpoint(dir, id);
+    if (!cp) { console.error(`gnomon jobs stop: job "${id}" not found`); return 1; }
+    let signalled = false;
+    if (cp.pid && isProcessAlive(cp.pid)) {
+      try {
+        process.kill(cp.pid, "SIGTERM");
+        signalled = true;
+      } catch {
+        // already exited
+      }
+    }
+    const updated: JobCheckpoint = {
+      ...cp,
+      status: "stopped",
+      changedFiles: detectChangedFiles(cp.worktreePath ?? dir),
+    };
+    writeJobCheckpoint(dir, updated);
+    if (asJson) console.log(JSON.stringify({ schema: "gnomon.jobs/1", id, stopped: true, signalled }, null, 2));
+    else console.log(`Stopped job ${id}${signalled ? ` (sent SIGTERM to PID ${cp.pid})` : " (was not running)"}.`);
+    return 0;
+  }
+
+  if (sub === "start") {
+    const goal = pos.join(" ").trim();
+    if (!goal) { console.error('gnomon jobs start: provide a goal string, e.g. gnomon jobs start "Fix all failing tests"'); return 1; }
+    const role = readFlag(rest, "--role") ?? "implement";
+    const maxHours = Math.max(0.1, Math.min(48, Number(readFlag(rest, "--max-hours") ?? "8") || 8));
+    const maxUsdRaw = readFlag(rest, "--max-usd");
+    const maxUsd = maxUsdRaw ? Number(maxUsdRaw) : undefined;
+    const useWorktree = hasFlag(rest, "--worktree");
+    const id = newJobId();
+    const jdir = jobDir(dir, id);
+    mkdirSync(jdir, { recursive: true });
+    const logPath = join(jdir, "run.log");
+
+    let worktreePath: string | undefined;
+    let branch: string | undefined;
+    if (useWorktree) {
+      worktreePath = join(jdir, "wt");
+      branch = `gnomon/job-${id}`;
+      try {
+        execFileSync("git", ["worktree", "add", "-b", branch, worktreePath, "HEAD"], {
+          cwd: dir,
+          timeout: 15_000,
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+      } catch (err) {
+        console.error(`gnomon jobs start: failed to create git worktree: ${(err as Error).message}`);
+        return 10;
+      }
+    }
+
+    const deadlineSec = Math.round(maxHours * 3600);
+    const taskArgv = [
+      defaultCliEntry(),
+      "task",
+      goal,
+      "--role", role,
+      "--deadline", `${deadlineSec}s`,
+      "--yes",
+      "--dir", worktreePath ?? dir,
+    ];
+    const pid = spawner.spawnDetached(taskArgv, worktreePath ?? dir, logPath);
+    const now = new Date().toISOString();
+    const cp: JobCheckpoint = {
+      schema: JOB_CHECKPOINT_SCHEMA,
+      id,
+      goal,
+      role,
+      status: "running",
+      pid,
+      worktreePath,
+      branch,
+      logPath,
+      maxHours,
+      maxUsd,
+      attempt: 1,
+      step: 0,
+      verifyStatus: "pending",
+      changedFiles: [],
+      milestones: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    writeJobCheckpoint(dir, cp);
+    if (asJson) console.log(JSON.stringify(cp, null, 2));
+    else {
+      console.log(`Started durable job ${id} (PID ${pid}, max ${maxHours}h)`);
+      if (worktreePath) console.log(`  isolated worktree: ${worktreePath} (branch ${branch})`);
+      console.log(`  log: ${logPath}`);
+      console.log(`  inspect: gnomon jobs status ${id} · gnomon jobs logs ${id} · gnomon jobs stop ${id}`);
+    }
+    return 0;
+  }
+
+  if (sub === "resume") {
+    const id = pos[0];
+    if (!id) { console.error("gnomon jobs resume: missing <id>"); return 1; }
+    const cp = readJobCheckpoint(dir, id);
+    if (!cp) { console.error(`gnomon jobs resume: job "${id}" not found`); return 1; }
+    if (cp.status === "running" && isProcessAlive(cp.pid)) {
+      console.error(`gnomon jobs resume: job "${id}" is still running (PID ${cp.pid})`);
+      return 1;
+    }
+    const workDir = cp.worktreePath && existsSync(cp.worktreePath) ? cp.worktreePath : dir;
+    const maxHours = Math.max(0.1, Math.min(48, Number(readFlag(rest, "--max-hours") ?? String(cp.maxHours)) || cp.maxHours));
+    const changed = detectChangedFiles(workDir);
+    const enriched: JobCheckpoint = { ...cp, changedFiles: changed };
+    const prompt = formatResumePrompt(enriched, readLogTail(cp.logPath, 50));
+    const deadlineSec = Math.round(maxHours * 3600);
+    const taskArgv = [
+      defaultCliEntry(),
+      "task",
+      prompt,
+      "--role", cp.role,
+      "--deadline", `${deadlineSec}s`,
+      "--yes",
+      "--dir", workDir,
+    ];
+    const pid = spawner.spawnDetached(taskArgv, workDir, cp.logPath);
+    const resumed: JobCheckpoint = {
+      ...enriched,
+      status: "running",
+      pid,
+      maxHours,
+      attempt: cp.attempt + 1,
+    };
+    writeJobCheckpoint(dir, resumed);
+    if (asJson) console.log(JSON.stringify(resumed, null, 2));
+    else console.log(`Resumed job ${id} (attempt ${resumed.attempt}, PID ${pid}, max ${maxHours}h).`);
+    return 0;
+  }
+
+  console.error(`gnomon jobs: unknown subcommand "${sub}"`);
+  console.error(jobsHelp());
+  return 1;
+}

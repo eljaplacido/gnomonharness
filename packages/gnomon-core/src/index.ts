@@ -146,3 +146,4 @@ export * from "./tools_hash.js";
 // `gnomon acp`: the Agent Client Protocol server. A transport for the same
 // session turn the terminal runs (prompt_loop.ts:runSessionTurn), nothing more.
 export * from "./acp.js";
+export * from "./checkpoint.js";
