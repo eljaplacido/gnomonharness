@@ -1,0 +1,251 @@
+/**
+ * gnomon-cli: `gnomon mcp serve` — unified zero-dependency JSON-RPC 2.0 stdio
+ * MCP server exposing Gnomon's shared project brain (team board, cross-harness
+ * handoffs, and governed memory) to Claude Code, Cursor, OpenCode, Codex,
+ * Goose, Hermes, Antigravity, and Copilot.
+ */
+
+import { createInterface } from "node:readline";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import {
+  readTeamState,
+  postTeamTask,
+  claimTeamTask,
+  updateTeamTask,
+  postTeamMessage,
+  buildCrossHarnessHandoff,
+} from "gnomon-core";
+
+export interface McpRequest {
+  jsonrpc?: string;
+  id?: string | number | null;
+  method: string;
+  params?: Record<string, unknown>;
+}
+
+export interface McpResponse {
+  jsonrpc: "2.0";
+  id: string | number | null;
+  result?: unknown;
+  error?: { code: number; message: string };
+}
+
+export const GNOMON_MCP_TOOLS = [
+  {
+    name: "gnomon_team_status",
+    description: "Read the live shared multi-agent task board, worker states, and recent peer messages.",
+    inputSchema: { type: "object", properties: { board: { type: "string" } } },
+  },
+  {
+    name: "gnomon_team_post",
+    description: "Post a new task to the shared Gnomon team board.",
+    inputSchema: {
+      type: "object",
+      required: ["title"],
+      properties: {
+        board: { type: "string" },
+        title: { type: "string" },
+        detail: { type: "string" },
+        files: { type: "array", items: { type: "string" } },
+        author: { type: "string" },
+        harness: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "gnomon_team_claim",
+    description: "Atomically claim an open task on the shared Gnomon team board.",
+    inputSchema: {
+      type: "object",
+      required: ["task_id", "worker"],
+      properties: {
+        board: { type: "string" },
+        task_id: { type: "string" },
+        worker: { type: "string" },
+        harness: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "gnomon_team_update",
+    description: "Update a task status (open, blocked, done) with an optional note.",
+    inputSchema: {
+      type: "object",
+      required: ["task_id", "status", "worker"],
+      properties: {
+        board: { type: "string" },
+        task_id: { type: "string" },
+        status: { type: "string", enum: ["open", "blocked", "done"] },
+        worker: { type: "string" },
+        harness: { type: "string" },
+        note: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "gnomon_team_message",
+    description: "Post a message to a teammate or 'all' on the shared Gnomon mailbox.",
+    inputSchema: {
+      type: "object",
+      required: ["from", "body"],
+      properties: {
+        board: { type: "string" },
+        from: { type: "string" },
+        harness: { type: "string" },
+        to: { type: "string" },
+        body: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "gnomon_handoff_export",
+    description: "Export a failing-check-first cross-harness handoff packet for another agent.",
+    inputSchema: {
+      type: "object",
+      properties: { board: { type: "string" }, failing_check: { type: "string" } },
+    },
+  },
+  {
+    name: "gnomon_memory_list",
+    description: "List governed project memory notes stored under .gnomon/memory/.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "gnomon_memory_read",
+    description: "Read one governed project memory note by name.",
+    inputSchema: {
+      type: "object",
+      required: ["name"],
+      properties: { name: { type: "string" } },
+    },
+  },
+];
+
+function listMemoryNotes(root: string): string[] {
+  const dir = join(root, ".gnomon", "memory");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
+}
+
+function readMemoryNote(root: string, name: string): string | null {
+  const clean = name.replace(/^.*[\\/]/, "");
+  const file = join(root, ".gnomon", "memory", clean.endsWith(".md") ? clean : `${clean}.md`);
+  if (!existsSync(file)) return null;
+  return readFileSync(file, "utf-8");
+}
+
+/** Pure JSON-RPC 2.0 handler so tests and stdio share identical logic. */
+export function handleMcpRequest(req: McpRequest, root: string, defaultBoard = "default"): McpResponse | null {
+  const id = req.id ?? null;
+  if (req.method === "notifications/initialized") return null;
+  if (req.method === "initialize") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion: "2024-11-05",
+        capabilities: { tools: {} },
+        serverInfo: { name: "gnomon-mcp", version: "1.0.0" },
+      },
+    };
+  }
+  if (req.method === "tools/list") {
+    return { jsonrpc: "2.0", id, result: { tools: GNOMON_MCP_TOOLS } };
+  }
+  if (req.method === "tools/call") {
+    const params = req.params ?? {};
+    const name = String(params.name ?? "");
+    const a = (params.arguments ?? {}) as Record<string, unknown>;
+    const board = typeof a.board === "string" && a.board.trim() ? a.board.trim() : defaultBoard;
+    const textResult = (obj: unknown, isError = false): McpResponse => ({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        content: [{ type: "text", text: typeof obj === "string" ? obj : JSON.stringify(obj, null, 2) }],
+        ...(isError ? { isError: true } : {}),
+      },
+    });
+    try {
+      switch (name) {
+        case "gnomon_team_status":
+          return textResult(readTeamState(root, board));
+        case "gnomon_team_post":
+          return textResult(postTeamTask(root, board, {
+            title: String(a.title ?? ""),
+            detail: typeof a.detail === "string" ? a.detail : undefined,
+            files: Array.isArray(a.files) ? a.files.map(String) : undefined,
+            author: typeof a.author === "string" ? a.author : undefined,
+            harness: typeof a.harness === "string" ? a.harness : undefined,
+          }));
+        case "gnomon_team_claim": {
+          const r = claimTeamTask(root, board, String(a.task_id ?? ""), String(a.worker ?? ""), String(a.harness ?? "external"));
+          return r.ok ? textResult(r.task) : textResult({ error: r.error }, true);
+        }
+        case "gnomon_team_update": {
+          const st = String(a.status ?? "") as "open" | "blocked" | "done";
+          const r = updateTeamTask(root, board, String(a.task_id ?? ""), st, String(a.worker ?? ""), String(a.harness ?? "external"), typeof a.note === "string" ? a.note : undefined);
+          return r.ok ? textResult(r.task) : textResult({ error: r.error }, true);
+        }
+        case "gnomon_team_message":
+          return textResult(postTeamMessage(root, board, {
+            from: String(a.from ?? ""),
+            harness: typeof a.harness === "string" ? a.harness : "external",
+            to: typeof a.to === "string" ? a.to : "all",
+            body: String(a.body ?? ""),
+          }));
+        case "gnomon_handoff_export":
+          return textResult(buildCrossHarnessHandoff(root, board, typeof a.failing_check === "string" ? a.failing_check : undefined));
+        case "gnomon_memory_list":
+          return textResult({ notes: listMemoryNotes(root) });
+        case "gnomon_memory_read": {
+          const content = readMemoryNote(root, String(a.name ?? ""));
+          return content !== null ? textResult(content) : textResult({ error: "memory note not found" }, true);
+        }
+        default:
+          return { jsonrpc: "2.0", id, error: { code: -32601, message: `unknown tool "${name}"` } };
+      }
+    } catch (err) {
+      return textResult({ error: (err as Error).message }, true);
+    }
+  }
+  return { jsonrpc: "2.0", id, error: { code: -32601, message: `method not found: ${req.method}` } };
+}
+
+export function mcpHelp(): string {
+  return [
+    "gnomon mcp serve [--board <name>] [--dir <path>]",
+    "",
+    "  Run Gnomon's zero-dependency stdio MCP server so Claude Code, Cursor,",
+    "  OpenCode, Codex, Goose, Hermes, Antigravity, and Copilot share one live",
+    "  project task board, peer mailbox, handoff packet, and governed memory.",
+  ].join("\n");
+}
+
+export async function cmdMcp(argv: string[], cwd = process.cwd()): Promise<number> {
+  const sub = argv[0];
+  if (!sub || sub === "--help" || sub === "-h") {
+    console.log(mcpHelp());
+    return 0;
+  }
+  if (sub !== "serve") {
+    console.error(`gnomon mcp: unknown subcommand "${sub}" (expected: serve)`);
+    return 1;
+  }
+  const rest = argv.slice(1);
+  const flag = (k: string) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : undefined; };
+  const dir = resolve(cwd, flag("--dir") ?? ".");
+  const board = flag("--board") ?? "default";
+  const rl = createInterface({ input: process.stdin });
+  for await (const line of rl) {
+    if (!line.trim()) continue;
+    try {
+      const req = JSON.parse(line) as McpRequest;
+      const resp = handleMcpRequest(req, dir, board);
+      if (resp) process.stdout.write(JSON.stringify(resp) + "\n");
+    } catch (err) {
+      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: (err as Error).message } }) + "\n");
+    }
+  }
+  return 0;
+}

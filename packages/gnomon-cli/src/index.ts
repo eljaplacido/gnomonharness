@@ -3221,6 +3221,8 @@ export const CLI_COMMANDS: ReadonlyArray<{ name: string; aliases?: string[] }> =
   { name: "check" },
   { name: "trust" },
   { name: "inbox" },
+  { name: "team" },
+  { name: "mcp" },
   { name: "proposals", aliases: ["proposal"] },
   { name: "memory" },
   { name: "guard" },
@@ -3262,6 +3264,7 @@ export function commandHelp(name: string): string | null {
 export function asksCommandHelp(command: string, rest: string[]): boolean {
   if (["guard", "dashboard", "ui", "remote", "chaos"].includes(command)) return false;
   if (["guard", "dashboard", "ui", "jobs", "chaos"].includes(command)) return false;
+  if (["guard", "dashboard", "ui", "team", "mcp", "chaos"].includes(command)) return false;
   const isHelp = (a: string | undefined): boolean => a === "--help" || a === "-h";
   if (command === "session" || command === "sessions") return isHelp(rest[0]);
   const end = rest.indexOf("--");
@@ -3510,6 +3513,17 @@ Commands:
     Claude Code over MCP (list, get, acknowledge, resolve; no add). Each
     change is an inbox_item audit record (id and target, never the text).
     Exit 0 done, 1 an item that is not there or a usage error.
+
+  team [status|post|claim|done|block|msg|handoff] [--board <name>] [--worker <w>] [--harness <h>] [--dir <path>] [--json]
+    Dynamic multi-agent task board, peer mailbox, and failing-check-first
+    cross-harness handoff export under .gnomon-team/ (never perturbing
+    .gnomon/ hash). Coordinates native Gnomon roles alongside governed
+    external harnesses (Claude Code, OpenCode, Codex, Cursor, Goose, Hermes).
+
+  mcp serve [--board <name>] [--dir <path>]
+    Unified zero-dependency stdio MCP server exposing Gnomon's shared team
+    board, cross-harness handoff packets, and governed .gnomon/memory/ notes
+    to any MCP-capable host.
 
   proposals [list|show <id>|accept <id>|reject <id> [--note <text>]] [--status <s>] [--kind <k>] [--dir <path>] [--json]
     The one path by which .gnomon/ changes itself. A proposal is an inert,
@@ -4005,6 +4019,18 @@ async function main(): Promise<void> {
       const code = runInbox({ sub: args.subcommand ?? "", positional: args.positional, flags: args.flags, dir: args.dir, json: !!args.json });
       if (code !== 0) process.exit(code);
       break;
+    }
+    case "team": {
+      const { cmdTeam } = await import("./team.js");
+      const at = process.argv.indexOf("team", 2);
+      process.exitCode = await cmdTeam(process.argv.slice(at + 1));
+      return;
+    }
+    case "mcp": {
+      const { cmdMcp } = await import("./mcp_serve.js");
+      const at = process.argv.indexOf("mcp", 2);
+      process.exitCode = await cmdMcp(process.argv.slice(at + 1));
+      return;
     }
     case "check": {
       const { cmdCheck } = await import("./check.js");

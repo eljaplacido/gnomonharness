@@ -147,3 +147,4 @@ export * from "./tools_hash.js";
 // session turn the terminal runs (prompt_loop.ts:runSessionTurn), nothing more.
 export * from "./acp.js";
 export * from "./checkpoint.js";
+export * from "./team_board.js";
