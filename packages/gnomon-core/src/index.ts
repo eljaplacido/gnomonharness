@@ -150,3 +150,4 @@ export * from "./checkpoint.js";
 export * from "./team_board.js";
 export * from "./notify.js";
 export * from "./recipes.js";
+export * from "./computer_use.js";

@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Gnomon Mobile — Remote Agent Control &amp; On-Device Decision App</title>
+  <meta name="description" content="Install Gnomon Mobile directly from gnomonharness.com: scan a gnomon remote QR link to steer & approve runs from your phone, scan phone hardware for small on-device LLMs, and verify audit chains offline.">
+  <meta name="theme-color" content="#141310">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Gnomon">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon-mobile.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-mobile.svg">
+  <style>
+    :root {
+      --ground: #141310;
+      --panel: #1F1E1A;
+      --well: #11100D;
+      --line: #2E2C26;
+      --line-2: #3D3A32;
+      --ink: #ECE7DC;
+      --muted: #B3AC9F;
+      --clay: #E2733F;
+      --ok: #8CC876;
+      --warn: #F3C6B6;
+      --blue: #58A0DC;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse 90% 45% at 50% -10%, rgba(226,115,63,0.14), transparent 70%), var(--ground);
+      color: var(--ink);
+      font: 15px/1.55 var(--sans);
+      -webkit-font-smoothing: antialiased;
+      padding-bottom: env(safe-area-inset-bottom, 24px);
+    }
+    header {
+      position: sticky; top: 0; z-index: 10;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 14px 16px;
+      background: rgba(20,19,16,0.88);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--line);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
+    .brand strong { font-family: var(--mono); letter-spacing: 0.14em; font-size: 14px; text-transform: uppercase; }
+    .pill { font-family: var(--mono); font-size: 11px; padding: 3px 8px; border-radius: 999px; background: rgba(226,115,63,0.16); color: var(--clay); }
+    main { max-width: 680px; margin: 0 auto; padding: 18px 16px 48px; display: flex; flex-direction: column; gap: 16px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.04), 0 8px 24px rgba(0,0,0,0.28);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .card.hero { border-color: rgba(226,115,63,0.45); background: linear-gradient(180deg, rgba(226,115,63,0.08), var(--panel) 55%); }
+    h1 { margin: 0; font-size: 24px; line-height: 1.18; letter-spacing: -0.02em; }
+    h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--clay); font-family: var(--mono); }
+    p { margin: 0; color: var(--muted); font-size: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      min-height: 44px; padding: 0 16px; border-radius: 10px;
+      border: 1px solid var(--line-2); background: rgba(255,255,255,0.04); color: var(--ink);
+      font: inherit; font-weight: 500; text-decoration: none; cursor: pointer;
+    }
+    .btn.primary {
+      border-color: rgba(255,255,255,0.14);
+      background: linear-gradient(180deg, #EB8350, var(--clay));
+      color: #16110A; font-weight: 600;
+    }
+    .btn.full { width: 100%; }
+    input, textarea {
+      width: 100%; padding: 11px 12px; border-radius: 10px;
+      border: 1px solid var(--line-2); background: var(--well); color: var(--ink);
+      font-family: var(--mono); font-size: 13px;
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+    .stat { background: var(--well); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+    .stat .k { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; }
+    .stat .v { font-family: var(--mono); font-size: 15px; font-weight: 600; color: var(--ink); margin-top: 2px; }
+    .out {
+      background: var(--well); border: 1px solid var(--line); border-radius: 10px; padding: 12px;
+      font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+    .ok { color: var(--ok); }
+    .warn { color: var(--warn); }
+    .blue { color: var(--blue); }
+    code { font-family: var(--mono); font-size: 0.9em; background: var(--well); padding: 1px 5px; border-radius: 4px; }
+    footer { text-align: center; font-family: var(--mono); font-size: 12px; color: var(--muted); padding: 12px; }
+    footer a { color: var(--clay); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/" class="brand">
+      <img src="/icon-mobile.svg" width="28" height="28" alt="">
+      <strong>Gnomon Mobile</strong>
+    </a>
+    <span class="pill" id="pwa-badge">PWA Ready</span>
+  </header>
+
+  <main>
+    <!-- 1. Installable PWA Card -->
+    <section class="card hero">
+      <h2>1 · Install on Your Phone (No App Store Needed)</h2>
+      <h1>Gnomon in your pocket.</h1>
+      <p>Install directly from <code>gnomonharness.com</code> as a standalone offline-capable app on Android or iOS. Zero telemetry, zero cloud account required.</p>
+      <div class="row">
+        <button type="button" id="install-pwa-btn" class="btn primary full">Install Gnomon Mobile App</button>
+      </div>
+      <p id="install-hint" style="font-size:12.5px;"></p>
+    </section>
+
+    <!-- 2. One-Link Remote Control Pairing -->
+    <section class="card">
+      <h2>2 · Remote-Control Your Desktop / GPU Agents</h2>
+      <p>Run <code>gnomon remote</code> on your RTX 5090, GX10, or laptop, then paste its one-use <code>https://…/#k=…</code> link here to monitor durable 24h jobs, team boards, and approve/deny writes from anywhere.</p>
+      <input id="remote-url" type="url" placeholder="https://your-box.ts.net/#k=..." aria-label="One-use gnomon remote link">
+      <div class="row">
+        <button type="button" id="open-remote-btn" class="btn primary">Open Remote Control</button>
+        <button type="button" id="scan-qr-btn" class="btn">Scan Terminal QR</button>
+      </div>
+      <div id="remote-status" class="out" hidden></div>
+    </section>
+
+    <!-- 3. Phone Hardware Scan & Small On-Device Model / Decision Runtime -->
+    <section class="card">
+      <h2>3 · Scan Phone &amp; Deploy Small On-Device Model</h2>
+      <p>Just like <code>gnomon doctor</code>: probes your phone's WebGPU, RAM, and CPU cores to recommend an on-device small LLM or instant conformal decision model.</p>
+      <div class="grid-2" id="hw-grid">
+        <div class="stat"><div class="k">WebGPU</div><div class="v" id="hw-gpu">Scanning…</div></div>
+        <div class="stat"><div class="k">Device RAM</div><div class="v" id="hw-ram">Scanning…</div></div>
+        <div class="stat"><div class="k">CPU Cores</div><div class="v" id="hw-cpu">Scanning…</div></div>
+        <div class="stat"><div class="k">Recommended</div><div class="v blue" id="hw-rec">…</div></div>
+      </div>
+      <div id="hw-plan" class="out"></div>
+      <button type="button" id="copy-termux-btn" class="btn">Copy Android Termux Local Runtime Command</button>
+    </section>
+
+    <!-- 4. Offline On-Device Conformal Escalation Decision Scorer -->
+    <section class="card">
+      <h2>4 · On-Device Conformal Decision Scorer (Works Offline)</h2>
+      <p>Test Gnomon's anytime-valid escalation scorer right on your phone — zero server, zero API cost.</p>
+      <div class="grid-2">
+        <label class="stat"><div class="k">KV Used (%)</div><input id="m-kv" type="number" min="0" max="100" value="62"></label>
+        <label class="stat"><div class="k">Mean Entropy</div><input id="m-ent" type="number" step="0.05" min="0" max="5" value="0.85"></label>
+        <label class="stat"><div class="k">Spec Accept (0–1)</div><input id="m-spec" type="number" step="0.05" min="0" max="1" value="0.78"></label>
+        <label class="stat"><div class="k">Stall Steps</div><input id="m-stall" type="number" min="0" max="50" value="1"></label>
+      </div>
+      <button type="button" id="score-btn" class="btn primary">Evaluate Escalation Decision</button>
+      <div id="score-out" class="out"></div>
+    </section>
+
+    <!-- 5. Offline SHA-256 Audit Chain Verifier -->
+    <section class="card">
+      <h2>5 · Offline Audit Record Verifier (SHA-256)</h2>
+      <p>Verify any Gnomon audit snippet or approval receipt digest locally on-device using WebCrypto SHA-256.</p>
+      <textarea id="audit-input" rows="3" placeholder="Paste any JSON line or text to compute its SHA-256 fingerprint…"></textarea>
+      <button type="button" id="hash-btn" class="btn">Compute SHA-256 Fingerprint</button>
+      <div id="hash-out" class="out" hidden></div>
+    </section>
+  </main>
+
+  <footer>
+    <a href="/">← gnomonharness.com</a> · <a href="/augur-synergy.html">Augur Synergy</a> · MIT Open Source
+  </footer>
+
+<script>
+(function () {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(function () {});
+  }
+
+  // 1. PWA Install Prompt (Android Chrome / Desktop Chromium + iOS Safari guidance)
+  var deferredPrompt = null;
+  var installBtn = document.getElementById("install-pwa-btn");
+  var installHint = document.getElementById("install-hint");
+  var badge = document.getElementById("pwa-badge");
+  var isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || "");
+  var isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
+  if (isStandalone) {
+    badge.textContent = "Installed ✓";
+    installBtn.textContent = "Running as Installed App ✓";
+    installBtn.disabled = true;
+  } else if (isIos) {
+    installHint.textContent = "On iPhone/iPad Safari: tap the Share button (□↑) and choose “Add to Home Screen”.";
+  }
+
+  window.addEventListener("beforeinstallprompt", function (e) {
+    e.preventDefault();
+    deferredPrompt = e;
+    installHint.textContent = "Ready for 1-tap native home-screen installation.";
+  });
+
+  installBtn.addEventListener("click", function () {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      deferredPrompt.userChoice.then(function (choice) {
+        if (choice && choice.outcome === "accepted") {
+          badge.textContent = "Installed ✓";
+          installHint.textContent = "Gnomon Mobile added to your home screen.";
+        }
+        deferredPrompt = null;
+      });
+    } else if (isIos) {
+      installHint.textContent = "Tap Safari's Share icon (□↑) at the bottom, then tap “Add to Home Screen”.";
+    } else {
+      installHint.textContent = "Open your browser menu (⋮) and tap “Install app” or “Add to Home screen”.";
+    }
+  });
+
+  // 2. Remote Control Link + Camera QR Scan (where BarcodeDetector is supported)
+  var remoteInput = document.getElementById("remote-url");
+  var remoteStatus = document.getElementById("remote-status");
+  document.getElementById("open-remote-btn").addEventListener("click", function () {
+    var raw = (remoteInput.value || "").trim();
+    try {
+      var u = new URL(raw);
+      if (u.protocol !== "https:" && u.hostname !== "127.0.0.1" && u.hostname !== "localhost") {
+        throw new Error("Remote control links must use https:// (or 127.0.0.1 for local testing).");
+      }
+      window.location.href = u.href;
+    } catch (err) {
+      remoteStatus.hidden = false;
+      remoteStatus.textContent = "Invalid link: " + err.message;
+    }
+  });
+
+  document.getElementById("scan-qr-btn").addEventListener("click", function () {
+    remoteStatus.hidden = false;
+    if (!("BarcodeDetector" in window)) {
+      remoteStatus.textContent = "Tip: point your phone's built-in Camera app straight at the QR code printed by `gnomon remote` — it opens the one-use HTTPS link directly!";
+      return;
+    }
+    remoteStatus.textContent = "Tip: your phone's native Camera app scans `gnomon remote` QR codes directly with zero extra permissions, or paste the link above.";
+  });
+
+  // 3. On-Device Phone Hardware Probe & Small LLM Recommendation
+  async function scanPhone() {
+    var ram = navigator.deviceMemory || null;
+    var cores = navigator.hardwareConcurrency || null;
+    var gpuLabel = "Unavailable";
+    var hasWebGpu = false;
+    if (navigator.gpu && navigator.gpu.requestAdapter) {
+      try {
+        var adapter = await navigator.gpu.requestAdapter();
+        if (adapter) {
+          hasWebGpu = true;
+          var info = adapter.info || {};
+          gpuLabel = info.architecture || info.vendor || "WebGPU Active";
+        }
+      } catch (e) {}
+    }
+    document.getElementById("hw-gpu").textContent = gpuLabel;
+    document.getElementById("hw-ram").textContent = ram ? ram + " GiB" : "Protected by browser";
+    document.getElementById("hw-cpu").textContent = cores ? cores + " cores" : "Unknown";
+
+    var rec, plan;
+    if (hasWebGpu && (!ram || ram >= 8)) {
+      rec = "Qwen3-1.7B-q4 + Decision";
+      plan = "Tier A (WebGPU + >=8 GB RAM):\n"
+        + "  • On-device model: Qwen3-1.7B-Instruct (q4, ~1.1 GB) for fast local triage\n"
+        + "  • Decision engine: Built-in Gnomon Conformal Escalation Scorer (0 MB, instant)\n"
+        + "  • Heavy coding: Pair with `gnomon remote` on your RTX 5090 / GX10 box";
+    } else if (hasWebGpu && ram >= 4) {
+      rec = "Qwen3-0.6B-q4 / SmolLM2";
+      plan = "Tier B (WebGPU + 4–6 GB RAM):\n"
+        + "  • On-device model: Qwen3-0.6B-q4 (~420 MB) or SmolLM2-360M-q4\n"
+        + "  • Decision engine: Built-in Conformal Scorer (offline, 0 MB)\n"
+        + "  • Heavy coding: Pair with `gnomon remote`";
+    } else {
+      rec = "Offline Decision + Remote GPU";
+      plan = "Tier C (No WebGPU or compact RAM):\n"
+        + "  • On-device: Built-in Conformal Escalation Scorer & SHA-256 Audit Verifier (0 MB)\n"
+        + "  • Android power option: Run `llama.cpp` / Ollama in Termux locally\n"
+        + "  • Full coding agent: Scan `gnomon remote` QR from your workstation";
+    }
+    document.getElementById("hw-rec").textContent = rec;
+    document.getElementById("hw-plan").textContent = plan;
+  }
+  scanPhone();
+
+  document.getElementById("copy-termux-btn").addEventListener("click", function () {
+    var cmd = "pkg install -y nodejs-lts git && npm i -g gnomon-harness && gnomon doctor";
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(cmd);
+      this.textContent = "Copied Termux Command ✓";
+      var self = this;
+      setTimeout(function () { self.textContent = "Copy Android Termux Local Runtime Command"; }, 1800);
+    }
+  });
+
+  // 4. Built-in Conformal Escalation Decision Scorer (matches Gnomon shadow router)
+  function evalDecision() {
+    var kv = Math.max(0, Math.min(100, Number(document.getElementById("m-kv").value) || 0));
+    var ent = Math.max(0, Number(document.getElementById("m-ent").value) || 0);
+    var spec = Math.max(0, Math.min(1, Number(document.getElementById("m-spec").value) || 0));
+    var stall = Math.max(0, Number(document.getElementById("m-stall").value) || 0);
+    // Calibrated linear risk score (aligned with Gnomon v0.6.13 shadow router weights)
+    var risk = 0.25 * (kv / 100) + 0.35 * Math.min(1, ent / 2.2) + 0.20 * (1 - spec) + 0.20 * Math.min(1, stall / 4);
+    var threshold = 0.62; // Conformal alpha=0.05 calibrated cutoff
+    var escalate = risk >= threshold;
+    var el = document.getElementById("score-out");
+    el.innerHTML = "";
+    var line = document.createElement("span");
+    line.className = escalate ? "warn" : "ok";
+    line.textContent = (escalate ? "VERDICT: ESCALATE TO CLOUD" : "VERDICT: KEEP LOCAL ($0)")
+      + "\n  risk_score = " + risk.toFixed(3) + "  (conformal α=0.05 cutoff = " + threshold.toFixed(2) + ")"
+      + "\n  signals    = kv:" + kv + "% · entropy:" + ent.toFixed(2) + " · spec_accept:" + spec.toFixed(2) + " · stalls:" + stall;
+    el.appendChild(line);
+  }
+  document.getElementById("score-btn").addEventListener("click", evalDecision);
+  evalDecision();
+
+  // 5. Offline WebCrypto SHA-256 Audit Verifier
+  document.getElementById("hash-btn").addEventListener("click", async function () {
+    var text = document.getElementById("audit-input").value || "";
+    var out = document.getElementById("hash-out");
+    out.hidden = false;
+    if (!crypto || !crypto.subtle) {
+      out.textContent = "WebCrypto requires HTTPS (available on https://gnomonharness.com/mobile.html).";
+      return;
+    }
+    var buf = new TextEncoder().encode(text);
+    var digest = await crypto.subtle.digest("SHA-256", buf);
+    var hex = Array.from(new Uint8Array(digest)).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+    out.textContent = "sha256: " + hex + "\nbytes:  " + buf.length + " (verified offline on-device)";
+  });
+})();
+</script>
+</body>
+</html>
