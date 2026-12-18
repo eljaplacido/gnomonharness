@@ -1729,7 +1729,7 @@
               <div class="guarantee reveal">
                 <strong>Gnomon Desktop — One-Click Installer</strong>
                 <span class="dl-meta">Standalone window over <code class="inline">gnomon dashboard</code> with 1-click CLI bootstrap &amp; remote SSH/Tailscale connect · zero terminal needed</span>
-                <span class="dl-links"><a id="dl-macos" href="https://github.com/eljaplacido/gnomonharness/releases/latest">macOS (.dmg)</a><a id="dl-windows" href="https://github.com/eljaplacido/gnomonharness/releases/latest">Windows (.exe)</a><a id="dl-linux" href="https://github.com/eljaplacido/gnomonharness/releases/latest">Linux (.AppImage)</a><a href="https://github.com/eljaplacido/gnomonharness/releases/latest">All assets</a></span>
+                <span class="dl-links"><a id="dl-macos" href="https://github.com/eljaplacido/gnomonharness/releases/latest">macOS (.dmg)</a><a id="dl-windows" href="https://github.com/eljaplacido/gnomonharness/releases/latest">Windows (.exe)</a><a id="dl-linux-x64" href="https://github.com/eljaplacido/gnomonharness/releases/latest">Linux x64 (.deb)</a><a id="dl-linux-arm64" href="https://github.com/eljaplacido/gnomonharness/releases/latest">Linux arm64 (.deb)</a><a href="https://github.com/eljaplacido/gnomonharness/releases/latest">All assets</a></span>
               </div>
               <div class="guarantee reveal">
                 <strong>For agents — <code>llms.txt</code></strong>
@@ -1956,11 +1956,13 @@
     if (!dlBtn || !cmdEl || !copyBtn) return;
 
     var FALLBACK = 'https://github.com/eljaplacido/gnomonharness/releases/latest';
-    var assetsByOs = { macos: FALLBACK, windows: FALLBACK, linux: FALLBACK };
+    var ua = (navigator.userAgent || '').toLowerCase();
+    var isArm = /aarch64|arm64/.test(ua);
+    var assetsByOs = { macos: FALLBACK, windows: FALLBACK, linux: FALLBACK, linux_arm64: FALLBACK, linux_x64: FALLBACK };
     var labelsByOs = {
       macos: 'Download for macOS (.dmg)',
       windows: 'Download for Windows (.exe)',
-      linux: 'Download for Linux (.AppImage)'
+      linux: isArm ? 'Download for Linux arm64 (.deb)' : 'Download for Linux (.deb)'
     };
     var cmdsByOs = {
       macos: {
@@ -1977,8 +1979,18 @@
       }
     };
 
-    var ua = (navigator.userAgent || '').toLowerCase();
     var currentOs = ua.indexOf('win') !== -1 ? 'windows' : (ua.indexOf('mac') !== -1 ? 'macos' : 'linux');
+
+    if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+      navigator.userAgentData.getHighEntropyValues(['architecture']).then(function (info) {
+        if (info && /arm/i.test(info.architecture || '')) {
+          isArm = true;
+          labelsByOs.linux = 'Download for Linux arm64 (.deb)';
+          if (assetsByOs.linux_arm64 !== FALLBACK) assetsByOs.linux = assetsByOs.linux_arm64;
+          renderOs(currentOs);
+        }
+      }).catch(function () {});
+    }
 
     function renderOs(os) {
       currentOs = os;
@@ -2021,7 +2033,8 @@
         };
         var mac = find(/\.dmg$/i);
         var win = find(/\.exe$/i) || find(/\.msi$/i);
-        var lin = find(/\.AppImage$/i) || find(/\.deb$/i);
+        var linArm = find(/(arm64|aarch64).*\.deb$/i) || find(/(arm64|aarch64).*\.AppImage$/i);
+        var linX64 = find(/(amd64|x86_64).*\.deb$/i) || find(/\.deb$/i) || find(/(amd64|x86_64).*\.AppImage$/i) || find(/\.AppImage$/i);
         if (mac) {
           assetsByOs.macos = mac;
           var elM = document.getElementById('dl-macos');
@@ -2032,12 +2045,18 @@
           var elW = document.getElementById('dl-windows');
           if (elW) elW.href = win;
         }
-        if (lin) {
-          assetsByOs.linux = lin;
-          var elL = document.getElementById('dl-linux');
-          if (elL) elL.href = lin;
+        if (linX64) {
+          assetsByOs.linux_x64 = linX64;
+          var elLX = document.getElementById('dl-linux-x64');
+          if (elLX) elLX.href = linX64;
         }
-        if (rel.tag_name && metaEl && (mac || win || lin)) {
+        if (linArm) {
+          assetsByOs.linux_arm64 = linArm;
+          var elLA = document.getElementById('dl-linux-arm64');
+          if (elLA) elLA.href = linArm;
+        }
+        assetsByOs.linux = (isArm && linArm) ? linArm : (linX64 || linArm || FALLBACK);
+        if (rel.tag_name && metaEl && (mac || win || linX64 || linArm)) {
           metaEl.textContent = 'One-click desktop app (' + rel.tag_name + ') · zero terminal needed; includes in-app CLI install & remote SSH/Tailscale connect · SHA256SUMS verified';
         }
         renderOs(currentOs);
