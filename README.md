@@ -3618,6 +3618,7 @@ target; never the text) when the surface keeps a trail. Contract:
 | `gnomon update [--check] [--force] [--notice on\|off]` | Show this version, the latest release and its changelog, then update the way this copy was installed. `--check` only reports; `--notice off` silences the once-a-day notice. Alias: `upgrade`. |
 | `gnomon uninstall` | Print the exact commands that remove this install and its native binaries. |
 | `gnomon loop\|loops [list\|status\|dry-run\|run\|install\|uninstall\|reset\|kill]` | Cron-scheduled guard/act supervision with a circuit breaker. No daemon. |
+| `gnomon jobs [start\|list\|status\|logs\|stop\|resume] [--worktree] [--max-hours <h>]` | Durable 4–24h background runs with optional isolated git worktrees and atomic checkpoints under `.gnomon-jobs/` for crash-resume. |
 
 **`--profile <name>`** is accepted by `simulate`, `endpoint`, `audit`, `task`,
 `skill`, `prompt`, `sessions` and `trust`. It merges `.gnomon/profiles/<name>.toml` over

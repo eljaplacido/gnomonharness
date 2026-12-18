@@ -3213,6 +3213,7 @@ export const CLI_COMMANDS: ReadonlyArray<{ name: string; aliases?: string[] }> =
   { name: "prompt", aliases: ["run"] },
   { name: "acp" },
   { name: "loop", aliases: ["loops"] },
+  { name: "jobs" },
   { name: "tui" },
   { name: "migrate" },
   { name: "update", aliases: ["upgrade"] },
@@ -3260,6 +3261,7 @@ export function commandHelp(name: string): string | null {
  */
 export function asksCommandHelp(command: string, rest: string[]): boolean {
   if (["guard", "dashboard", "ui", "remote", "chaos"].includes(command)) return false;
+  if (["guard", "dashboard", "ui", "jobs", "chaos"].includes(command)) return false;
   const isHelp = (a: string | undefined): boolean => a === "--help" || a === "-h";
   if (command === "session" || command === "sessions") return isHelp(rest[0]);
   const end = rest.indexOf("--");
@@ -3534,6 +3536,11 @@ Commands:
     Guard/act loops declared in .gnomon/loops/, scheduled off the OS cron.
     A deterministic shell guard runs first; only a tripped guard may reach a
     model. The crontab entry is machine-local and never enters the surface.
+
+  jobs [start "<goal>"|list|status <id>|logs <id>|stop <id>|resume <id>] [--worktree] [--max-hours <h>] [--dir <path>] [--json]
+    Durable 4-24h background runs with optional isolated git worktrees and
+    atomic checkpoints under .gnomon-jobs/ (never perturbing .gnomon/ hash).
+    Resume interrupted runs from their last checkpoint and worktree state.
 
   tui [--dir <path>]
     Read a saved session back: turns, tools, buckets.
@@ -3962,6 +3969,12 @@ async function main(): Promise<void> {
     case "loops":
       await cmdLoop(args);
       break;
+    case "jobs": {
+      const { cmdJobs } = await import("./jobs.js");
+      const at = process.argv.indexOf("jobs", 2);
+      process.exitCode = await cmdJobs(process.argv.slice(at + 1));
+      return;
+    }
     case "tui":
       await cmdTui(args);
       break;
