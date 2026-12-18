@@ -3224,6 +3224,7 @@ export const CLI_COMMANDS: ReadonlyArray<{ name: string; aliases?: string[] }> =
   { name: "memory" },
   { name: "guard" },
   { name: "dashboard", aliases: ["ui"] },
+  { name: "remote" },
   { name: "chaos" },
   { name: "security" },
   { name: "compliance" },
@@ -3258,7 +3259,7 @@ export function commandHelp(name: string): string | null {
  * guard, dashboard and chaos answer their own --help with fuller usage.
  */
 export function asksCommandHelp(command: string, rest: string[]): boolean {
-  if (["guard", "dashboard", "ui", "chaos"].includes(command)) return false;
+  if (["guard", "dashboard", "ui", "remote", "chaos"].includes(command)) return false;
   const isHelp = (a: string | undefined): boolean => a === "--help" || a === "-h";
   if (command === "session" || command === "sessions") return isHelp(rest[0]);
   const end = rest.indexOf("--");
@@ -3594,6 +3595,14 @@ Commands:
     change asks you to confirm what it will do first. Serves 127.0.0.1 only;
     the printed link signs one tab in once. Ctrl-C stops it. Exit 0 stopped,
     4 port unavailable, 10 failed to start. Alias: ui.
+
+  remote [--via auto|tailscale|funnel|cloudflared|ssh] [--port <n>] [--host <h>] [--dir <path>] [--no-qr] [--dry-run] [--json]
+    One-link remote control over gnomon dashboard: binds strictly to
+    127.0.0.1, wraps it in an explicitly consented HTTPS tunnel (Tailscale
+    Serve/Funnel, Cloudflared, or an SSH hint), whitelists only that single
+    HTTPS hostname, and prints a one-use #k= sign-in link plus a scannable
+    terminal QR code for phone, tablet, or remote browser control. Ctrl-C
+    stops both tunnel and dashboard.
 
   security [--json] [--dir <path>]
     Read-only: this project's security posture in one place. Whether this
@@ -4034,6 +4043,12 @@ async function main(): Promise<void> {
       const { cmdDashboard } = await import("./dashboard.js");
       const at = process.argv.indexOf(args.command, 2);
       process.exitCode = await cmdDashboard(process.argv.slice(at + 1));
+      return;
+    }
+    case "remote": {
+      const { cmdRemote } = await import("./remote.js");
+      const at = process.argv.indexOf("remote", 2);
+      process.exitCode = await cmdRemote(process.argv.slice(at + 1));
       return;
     }
     default:
