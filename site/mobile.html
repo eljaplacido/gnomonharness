@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
-  <title>Gnomon Mobile — Live Agent Chat, Phone Model Setup &amp; Remote Control</title>
-  <meta name="description" content="Chat live with your local phone LLM, computer/RTX 5090 Augur endpoint, or cloud model directly from Gnomon Mobile — plus 1-click phone hardware scan, scheduled recipes, QR remote control, offline conformal scorer & SHA-256 audit verifier.">
+  <title>Gnomon Mobile — On-Device Local AI &amp; Remote Agent Control</title>
+  <meta name="description" content="1-click scan & run a real local small LLM directly on your phone (iOS & Android, zero Ollama needed), chat offline, or connect to your Gnomon desktop / GPU workstation.">
   <link rel="canonical" href="https://gnomonharness.com/mobile.html">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://gnomonharness.com/mobile.html">
-  <meta property="og:title" content="Gnomon Mobile — Live Agent Chat, Phone Model Setup &amp; Remote Control">
-  <meta property="og:description" content="Chat live with local phone models, your GPU workstation, or cloud endpoints — installable iOS &amp; Android PWA from gnomonharness.com.">
+  <meta property="og:title" content="Gnomon Mobile — On-Device Local AI &amp; Remote Agent Control">
+  <meta property="og:description" content="Scan your phone and run a real local small LLM right in your browser (WebGPU/WASM, zero server), then optionally connect to your computer or multi-agent team.">
   <meta name="twitter:card" content="summary">
-  <meta name="theme-color" content="#0F0E0C">
+  <meta name="theme-color" content="#0E0D0B">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Gnomon">
@@ -20,15 +20,15 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/icon-mobile-180.png">
   <style>
     :root {
-      --bg: #0F0E0C;
-      --surface: #181714;
-      --surface-2: #22201C;
-      --well: #11100D;
-      --border: rgba(236, 231, 220, 0.09);
-      --border-strong: rgba(236, 231, 220, 0.17);
-      --ink: #F4F0E8;
-      --muted: #A39D91;
-      --dim: #736E64;
+      --bg: #0E0D0B;
+      --surface: #171613;
+      --surface-2: #211F1B;
+      --well: #100F0D;
+      --border: rgba(244, 240, 232, 0.085);
+      --border-strong: rgba(244, 240, 232, 0.16);
+      --ink: #F5F1E9;
+      --muted: #A49E92;
+      --dim: #706B61;
       --accent: #E2733F;
       --accent-hi: #F08B5A;
       --accent-soft: rgba(226, 115, 63, 0.14);
@@ -42,24 +42,23 @@
       --blue-soft: rgba(106, 175, 240, 0.13);
       --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
       --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
-      --radius: 16px;
-      --radius-sm: 11px;
-      --tab-h: 64px;
+      --tab-h: 62px;
       color-scheme: dark;
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    [hidden] { display: none !important; }
     html, body { height: 100%; }
     body {
       margin: 0;
       background:
-        radial-gradient(ellipse 100% 34% at 50% -8%, rgba(226, 115, 63, 0.15), transparent 65%),
+        radial-gradient(ellipse 95% 38% at 50% -10%, rgba(226, 115, 63, 0.16), transparent 65%),
         var(--bg);
       color: var(--ink);
       font: 15px/1.5 var(--sans);
       -webkit-font-smoothing: antialiased;
-      padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom, 0px));
     }
+    body.in-app { padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom, 0px)); }
 
     /* Top Bar */
     .topbar {
@@ -70,53 +69,190 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
-      background: rgba(15, 14, 12, 0.86);
+      padding: calc(11px + env(safe-area-inset-top, 0px)) 16px 11px;
+      background: rgba(14, 13, 11, 0.84);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
       border-bottom: 1px solid var(--border);
     }
-    .brand { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; color: var(--ink); min-width: 0; }
-    .brand-icon { width: 28px; height: 28px; border-radius: 7px; flex-shrink: 0; }
-    .brand-txt { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
-    .brand-name { font-size: 13.8px; font-weight: 650; letter-spacing: 0.01em; }
-    .brand-sub { font-family: var(--mono); font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
-
+    .brand { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; color: var(--ink); }
+    .brand-icon { width: 28px; height: 28px; border-radius: 8px; }
+    .brand-name { font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; }
     .pill-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      border: 1px solid rgba(226, 115, 63, 0.38);
+      border: 1px solid rgba(226, 115, 63, 0.36);
       background: var(--accent-soft);
       color: var(--accent-hi);
       font-family: var(--mono);
-      font-size: 10.8px;
+      font-size: 11px;
       font-weight: 600;
-      padding: 6px 10px;
+      padding: 6px 11px;
       border-radius: 999px;
       cursor: pointer;
-      white-space: nowrap;
     }
     .pill-btn.installed { border-color: rgba(114, 200, 122, 0.35); background: var(--ok-soft); color: var(--ok); }
 
-    /* Main Container */
-    main { max-width: 580px; margin: 0 auto; padding: 12px 12px 24px; }
-    .panel { display: none; flex-direction: column; gap: 12px; animation: fadeUp 0.18s ease; }
-    .panel.active { display: flex; }
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(4px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    /* ── CHAT INTERFACE ─────────────────────────────────────────────────────── */
-    .chat-shell {
+    /* ── STAGE 1: CLEAN FOCUSED ONBOARDING (ZERO CLUTTER) ───────────────────── */
+    .onboard-wrap {
+      max-width: 440px;
+      margin: 0 auto;
+      min-height: calc(100dvh - 58px);
+      padding: 26px 18px calc(30px + env(safe-area-inset-bottom, 0px));
       display: flex;
       flex-direction: column;
+      justify-content: center;
+      gap: 18px;
+    }
+    .onboard-wrap[hidden] { display: none; }
+
+    .onboard-head {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
       gap: 10px;
-      min-height: calc(100dvh - 150px);
-      padding-bottom: 106px;
+    }
+    .hero-emblem {
+      width: 64px;
+      height: 64px;
+      border-radius: 18px;
+      box-shadow: 0 12px 34px rgba(226, 115, 63, 0.25);
+    }
+    .onboard-head h1 {
+      margin: 0;
+      font-size: 25px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+    }
+    .onboard-head p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14.2px;
+      max-width: 34ch;
     }
 
+    .step-card {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 45%), var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 14px 36px rgba(0, 0, 0, 0.35);
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+    }
+
+    .hw-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      border-radius: 12px;
+      background: var(--well);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .hw-pill strong { color: var(--ink); }
+
+    .model-pick-list { display: flex; flex-direction: column; gap: 7px; }
+    .model-pick {
+      text-align: left;
+      width: 100%;
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 11px 13px;
+      color: var(--ink);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .model-pick.selected {
+      border-color: var(--accent);
+      background: linear-gradient(180deg, rgba(226, 115, 63, 0.12), var(--well));
+    }
+    .model-pick-title { font-weight: 650; font-size: 14px; display: block; }
+    .model-pick-sub { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+
+    .badge {
+      font-family: var(--mono);
+      font-size: 9.8px;
+      font-weight: 650;
+      padding: 3px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+    .badge.opt { background: var(--ok-soft); color: var(--ok); }
+    .badge.fit { background: var(--blue-soft); color: var(--blue); }
+    .badge.tight { background: var(--warn-soft); color: var(--warn); }
+
+    .progress-wrap { display: flex; flex-direction: column; gap: 6px; }
+    .progress-wrap[hidden] { display: none; }
+    .progress-track { height: 7px; border-radius: 99px; background: var(--well); border: 1px solid var(--border); overflow: hidden; }
+    .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.25s ease; }
+    .progress-label { font-family: var(--mono); font-size: 11.2px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 0 16px;
+      border-radius: 13px;
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--ink);
+      font: 600 14.8px/1 var(--sans);
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.55; cursor: wait; }
+    .btn.primary {
+      border-color: rgba(255, 255, 255, 0.16);
+      background: linear-gradient(180deg, #F08B5A, var(--accent));
+      color: #160D06;
+      font-weight: 700;
+      box-shadow: 0 8px 24px rgba(226, 115, 63, 0.28);
+    }
+    .btn.ok-btn { border-color: rgba(114, 200, 122, 0.35); background: var(--ok-soft); color: var(--ok); }
+    .btn.sm { min-height: 40px; font-size: 13.5px; border-radius: 11px; }
+    .btn.full { width: 100%; }
+
+    .alt-links {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      text-align: center;
+    }
+    .text-link {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font: 500 13.2px/1.4 var(--sans);
+      cursor: pointer;
+      padding: 4px 8px;
+    }
+    .text-link strong { color: var(--accent-hi); font-weight: 600; }
+
+    /* ── STAGE 2: CLEAN WORKSPACE (CHAT · CONNECT · MORE) ───────────────────── */
+    .app-wrap { max-width: 560px; margin: 0 auto; padding: 12px 12px 24px; }
+    .app-wrap[hidden] { display: none; }
+    .panel { display: none; flex-direction: column; gap: 12px; animation: fadeUp 0.18s ease; }
+    .panel.active { display: flex; }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    .chat-shell { display: flex; flex-direction: column; gap: 10px; min-height: calc(100dvh - 150px); padding-bottom: 136px; }
     .chat-bar {
       display: flex;
       align-items: center;
@@ -125,132 +261,73 @@
       padding: 9px 12px;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 13px;
+      border-radius: 14px;
     }
-    .chat-target {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--ink);
-    }
+    .chat-target { display: flex; align-items: center; gap: 8px; min-width: 0; font-family: var(--mono); font-size: 11.5px; }
     .chat-target span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .chat-bar-btns { display: flex; gap: 6px; flex-shrink: 0; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); flex-shrink: 0; }
+    .dot.blue { background: var(--blue); box-shadow: 0 0 8px var(--blue); }
+    .dot.warn { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+
     .mini-btn {
       border: 1px solid var(--border-strong);
       background: var(--surface-2);
       color: var(--muted);
-      font: 600 11px/1 var(--sans);
-      padding: 6px 9px;
+      font: 600 11.5px/1 var(--sans);
+      padding: 6px 10px;
       border-radius: 8px;
       cursor: pointer;
     }
-    .mini-btn:active { border-color: var(--accent); color: var(--ink); }
 
-    .chat-feed {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      flex: 1;
-    }
-
-    .msg {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      max-width: 92%;
-    }
+    .chat-feed { display: flex; flex-direction: column; gap: 10px; flex: 1; }
+    .msg { display: flex; flex-direction: column; gap: 4px; max-width: 92%; }
     .msg.user { align-self: flex-end; align-items: flex-end; }
     .msg.assistant { align-self: flex-start; align-items: flex-start; max-width: 96%; }
-
     .bubble {
-      padding: 11px 13px;
-      border-radius: 16px;
-      font-size: 14.2px;
+      padding: 11px 14px;
+      border-radius: 17px;
+      font-size: 14.5px;
       line-height: 1.5;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
-    .msg.user .bubble {
-      background: linear-gradient(180deg, #EB8251, var(--accent));
-      color: #160D06;
-      font-weight: 500;
-      border-bottom-right-radius: 5px;
-    }
-    .msg.assistant .bubble {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      color: var(--ink);
-      border-bottom-left-radius: 5px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-    }
-    .msg-meta {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-family: var(--mono);
-      font-size: 10.5px;
-      color: var(--dim);
-      padding: 0 3px;
-    }
-    .msg-meta button {
-      background: none;
-      border: none;
-      color: var(--muted);
-      font-family: var(--mono);
-      font-size: 10.5px;
-      padding: 0;
-      cursor: pointer;
-    }
+    .msg.user .bubble { background: linear-gradient(180deg, #EB8251, var(--accent)); color: #160D06; font-weight: 500; border-bottom-right-radius: 5px; }
+    .msg.assistant .bubble { background: var(--surface); border: 1px solid var(--border); color: var(--ink); border-bottom-left-radius: 5px; }
+    .msg-meta { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 10.5px; color: var(--dim); padding: 0 4px; }
+    .msg-meta button { background: none; border: none; color: var(--muted); font-family: var(--mono); font-size: 10.5px; padding: 0; cursor: pointer; }
 
-    /* Sticky Chat Composer Dock */
     .composer-dock {
       position: fixed;
       left: 0;
       right: 0;
       bottom: calc(var(--tab-h) + env(safe-area-inset-bottom, 0px));
       z-index: 35;
-      background: linear-gradient(180deg, rgba(15, 14, 12, 0), rgba(15, 14, 12, 0.94) 22%, rgba(15, 14, 12, 0.98));
+      background: linear-gradient(180deg, rgba(14, 13, 11, 0), rgba(14, 13, 11, 0.95) 24%, rgba(14, 13, 11, 0.99));
       padding: 8px 12px 10px;
     }
-    .composer-inner {
-      max-width: 560px;
-      margin: 0 auto;
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-    }
-    .starter-strip {
-      display: flex;
-      gap: 6px;
-      overflow-x: auto;
-      scrollbar-width: none;
-      padding-bottom: 1px;
-    }
+    .composer-dock[hidden] { display: none; }
+    .composer-inner { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 7px; }
+    .starter-strip { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
     .starter-strip::-webkit-scrollbar { display: none; }
     .starter-chip {
       flex-shrink: 0;
       border: 1px solid var(--border-strong);
-      background: rgba(24, 23, 20, 0.92);
+      background: var(--surface);
       color: var(--muted);
       font-size: 12px;
-      padding: 5px 10px;
+      padding: 5px 11px;
       border-radius: 999px;
       cursor: pointer;
     }
-    .starter-chip:active { border-color: var(--accent); color: var(--ink); }
-
     .composer-box {
       display: flex;
       align-items: flex-end;
       gap: 8px;
       background: var(--surface);
       border: 1px solid var(--border-strong);
-      border-radius: 22px;
-      padding: 6px 6px 6px 14px;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+      border-radius: 24px;
+      padding: 5px 5px 5px 15px;
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
     }
     .composer-box:focus-within { border-color: var(--accent); }
     .composer-box textarea {
@@ -259,11 +336,11 @@
       background: transparent;
       color: var(--ink);
       font: 15px/1.35 var(--sans);
-      padding: 7px 0;
+      padding: 8px 0;
       resize: none;
       overflow-y: hidden;
       max-height: 110px;
-      min-height: 34px;
+      min-height: 36px;
       outline: none;
     }
     .send-btn {
@@ -278,178 +355,28 @@
       justify-content: center;
       cursor: pointer;
       flex-shrink: 0;
-      transition: transform 0.12s ease;
     }
-    .send-btn:active { transform: scale(0.93); }
     .send-btn.stop { background: var(--bad); color: #fff; }
 
-    /* ── SHARED UI COMPONENTS ───────────────────────────────────────────────── */
-    .seg {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 4px;
-      background: var(--well);
-      border: 1px solid var(--border);
-      border-radius: 13px;
-      padding: 4px;
-    }
-    .seg-btn {
-      border: none;
-      background: transparent;
-      color: var(--muted);
-      font: 600 12px/1.2 var(--sans);
-      padding: 9px 6px;
-      border-radius: 9px;
-      cursor: pointer;
-      text-align: center;
-    }
-    .seg-btn.active {
-      background: var(--surface-2);
-      color: var(--ink);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 2px 8px rgba(0, 0, 0, 0.35);
-    }
-
+    /* Cards & Controls in Connect / More */
     .card {
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.024), rgba(255, 255, 255, 0) 40%), var(--surface);
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: var(--radius);
+      border-radius: 16px;
       padding: 15px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 10px 30px rgba(0, 0, 0, 0.25);
       display: flex;
       flex-direction: column;
       gap: 10px;
     }
-    .card.hero {
-      border-color: rgba(226, 115, 63, 0.38);
-      background:
-        radial-gradient(ellipse 90% 70% at 85% 0%, rgba(226, 115, 63, 0.15), transparent 65%),
-        var(--surface);
-    }
-
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-family: var(--mono);
-      font-size: 10.6px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--accent-hi);
-    }
-    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); flex-shrink: 0; }
-    .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
-    .dot.blue { background: var(--blue); box-shadow: 0 0 8px var(--blue); }
-
-    h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
-    h2 { margin: 0; font-size: 14.8px; font-weight: 650; letter-spacing: -0.01em; }
-    p { margin: 0; color: var(--muted); font-size: 13.4px; }
-    .small { font-size: 11.8px; color: var(--dim); }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      min-height: 43px;
-      padding: 0 14px;
-      border-radius: 12px;
-      border: 1px solid var(--border-strong);
-      background: rgba(255, 255, 255, 0.04);
-      color: var(--ink);
-      font: 550 13.8px/1 var(--sans);
-      text-decoration: none;
-      cursor: pointer;
-    }
-    .btn:active { transform: scale(0.98); }
-    .btn.primary {
-      border-color: rgba(255, 255, 255, 0.16);
-      background: linear-gradient(180deg, #F08B5A, var(--accent));
-      color: #160E07;
-      font-weight: 700;
-      box-shadow: 0 5px 18px rgba(226, 115, 63, 0.28);
-    }
-    .btn.ok-btn { border-color: rgba(114, 200, 122, 0.36); background: var(--ok-soft); color: var(--ok); }
-    .btn.blue-btn { border-color: rgba(106, 175, 240, 0.35); background: var(--blue-soft); color: var(--blue); }
-    .btn.ghost { background: transparent; border-color: var(--border); color: var(--muted); min-height: 34px; font-size: 12px; padding: 0 9px; }
-    .btn.full { width: 100%; }
+    .card h2 { margin: 0; font-size: 15px; font-weight: 650; }
+    .card p { margin: 0; color: var(--muted); font-size: 13.4px; }
     .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .row > .grow { flex: 1 1 125px; }
-
-    .scan-bar { height: 5px; border-radius: 99px; background: var(--well); overflow: hidden; border: 1px solid var(--border); }
-    .scan-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
-
-    .hw-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-    .metric {
-      background: var(--well);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 9px 11px;
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      min-width: 0;
-    }
-    .metric .k { font-family: var(--mono); font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; }
-    .metric .v { font-family: var(--mono); font-size: 12.8px; font-weight: 650; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .metric .sub { font-size: 10.8px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-    .opt-list { display: flex; flex-direction: column; gap: 7px; }
-    .opt-item {
-      text-align: left;
-      width: 100%;
-      background: var(--well);
-      border: 1px solid var(--border);
-      border-radius: 13px;
-      padding: 10px 12px;
-      color: var(--ink);
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .opt-item.selected {
-      border-color: var(--accent);
-      background: linear-gradient(180deg, rgba(226, 115, 63, 0.11), var(--well));
-      box-shadow: 0 0 0 1px rgba(226, 115, 63, 0.25);
-    }
-    .opt-item.heavy { opacity: 0.58; }
-    .opt-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .opt-name { font-weight: 650; font-size: 13.5px; }
-    .opt-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; }
-
-    .badge {
-      font-family: var(--mono);
-      font-size: 9.6px;
-      font-weight: 650;
-      padding: 3px 7px;
-      border-radius: 999px;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      white-space: nowrap;
-    }
-    .badge.opt { background: var(--ok-soft); color: var(--ok); }
-    .badge.fit { background: var(--blue-soft); color: var(--blue); }
-    .badge.tight { background: var(--warn-soft); color: var(--warn); }
-    .badge.no { background: var(--bad-soft); color: var(--bad); }
-
-    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
-    .chip {
-      border: 1px solid var(--border-strong);
-      background: var(--surface-2);
-      color: var(--muted);
-      font-size: 11.8px;
-      font-weight: 500;
-      padding: 6px 10px;
-      border-radius: 999px;
-      cursor: pointer;
-    }
-    .chip.active, .chip:active { border-color: var(--accent); color: var(--ink); background: var(--accent-soft); }
+    .row > .grow { flex: 1 1 130px; }
 
     input[type="url"], input[type="text"], input[type="password"], textarea.field {
       width: 100%;
       padding: 11px 12px;
-      border-radius: var(--radius-sm);
+      border-radius: 11px;
       border: 1px solid var(--border-strong);
       background: var(--well);
       color: var(--ink);
@@ -459,11 +386,10 @@
     }
     input:focus, textarea.field:focus { border-color: var(--accent); }
     code { font-family: var(--mono); font-size: 0.9em; background: var(--well); padding: 1px 5px; border-radius: 4px; }
-
     .codebox {
       background: var(--well);
       border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
+      border-radius: 11px;
       padding: 10px 12px;
       font-family: var(--mono);
       font-size: 11.5px;
@@ -473,27 +399,46 @@
       overflow-wrap: anywhere;
     }
 
-    .gauge-wrap { display: flex; align-items: center; gap: 14px; background: var(--well); border: 1px solid var(--border); border-radius: 14px; padding: 13px; }
-    .gauge-svg { width: 90px; height: 90px; flex-shrink: 0; }
-    .gauge-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-    .verdict-title { font-family: var(--mono); font-size: 14px; font-weight: 700; }
-    .verdict-title.ok { color: var(--ok); }
-    .verdict-title.warn { color: var(--warn); }
+    details.acc {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px 15px;
+    }
+    details.acc summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 650;
+      font-size: 14.5px;
+    }
+    details.acc summary::-webkit-details-marker { display: none; }
+    details.acc .acc-body { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 
-    .slider-row { display: flex; flex-direction: column; gap: 5px; background: var(--well); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 9px 12px; }
-    .slider-head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 12px; }
-    .slider-head span:first-child { color: var(--muted); }
-    input[type="range"] { width: 100%; accent-color: var(--accent); height: 6px; cursor: pointer; }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--muted); font-size: 12px; padding: 6px 10px; border-radius: 999px; cursor: pointer; }
+    .chip.active { border-color: var(--accent); color: var(--ink); background: var(--accent-soft); }
 
     .qr-box { position: relative; border-radius: 13px; overflow: hidden; background: #000; border: 1px solid var(--border-strong); }
     .qr-box video { display: block; width: 100%; max-height: 240px; object-fit: cover; }
     .qr-reticle { position: absolute; inset: 20% 24%; border: 2px solid var(--accent-hi); border-radius: 14px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35); pointer-events: none; }
 
-    .seal { display: flex; align-items: center; gap: 9px; padding: 10px 12px; border-radius: var(--radius-sm); font-family: var(--mono); font-size: 12px; border: 1px solid var(--border); background: var(--well); }
+    .gauge-wrap { display: flex; align-items: center; gap: 14px; background: var(--well); border: 1px solid var(--border); border-radius: 14px; padding: 12px; }
+    .gauge-svg { width: 84px; height: 84px; flex-shrink: 0; }
+    .verdict-title { font-family: var(--mono); font-size: 13.5px; font-weight: 700; }
+    .verdict-title.ok { color: var(--ok); }
+    .verdict-title.warn { color: var(--warn); }
+    .slider-row { display: flex; flex-direction: column; gap: 4px; background: var(--well); border: 1px solid var(--border); border-radius: 10px; padding: 8px 11px; }
+    .slider-head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11.8px; color: var(--muted); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+    .seal { padding: 10px 12px; border-radius: 10px; font-family: var(--mono); font-size: 11.8px; border: 1px solid var(--border); background: var(--well); }
     .seal.ok { border-color: rgba(114, 200, 122, 0.4); background: var(--ok-soft); color: var(--ok); }
     .seal.bad { border-color: rgba(235, 110, 110, 0.45); background: var(--bad-soft); color: var(--bad); }
 
-    /* 5-Tab Native Bottom Navigation */
+    /* Clean 3-Tab Bottom Bar (only shown AFTER setup!) */
     .tabbar {
       position: fixed;
       left: 0;
@@ -502,13 +447,14 @@
       height: calc(var(--tab-h) + env(safe-area-inset-bottom, 0px));
       z-index: 40;
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      padding: 7px 4px calc(7px + env(safe-area-inset-bottom, 0px));
-      background: rgba(15, 14, 12, 0.94);
+      grid-template-columns: repeat(3, 1fr);
+      padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+      background: rgba(14, 13, 11, 0.94);
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
       border-top: 1px solid var(--border);
     }
+    .tabbar[hidden] { display: none; }
     .tab {
       background: none;
       border: none;
@@ -518,10 +464,10 @@
       align-items: center;
       justify-content: center;
       gap: 4px;
-      font: 550 10.5px/1 var(--sans);
+      font: 600 11px/1 var(--sans);
       cursor: pointer;
     }
-    .tab svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+    .tab svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
     .tab.active { color: var(--accent-hi); }
 
     .toast {
@@ -532,8 +478,8 @@
       background: #24211C;
       border: 1px solid var(--border-strong);
       color: var(--ink);
-      font-size: 12.5px;
-      padding: 8px 14px;
+      font-size: 12.6px;
+      padding: 9px 15px;
       border-radius: 999px;
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
       opacity: 0;
@@ -543,9 +489,6 @@
       white-space: nowrap;
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-
-    footer.mini { text-align: center; font-family: var(--mono); font-size: 11px; color: var(--dim); padding: 4px 0; }
-    footer.mini a { color: var(--muted); text-decoration: none; }
   </style>
 </head>
 <body>
@@ -553,165 +496,85 @@
   <header class="topbar">
     <a href="/" class="brand">
       <img src="/icon-mobile.svg" class="brand-icon" alt="Gnomon">
-      <span class="brand-txt">
-        <span class="brand-name">Gnomon Mobile</span>
-        <span class="brand-sub" id="status-sub">Ready · Chat &amp; Agent Node</span>
-      </span>
+      <span class="brand-name">Gnomon Mobile</span>
     </a>
     <button type="button" id="install-pill" class="pill-btn">Install App</button>
   </header>
 
-  <main>
+  <!-- ═══════════════════════════════════════════════════════════════════════════
+       STAGE 1: FIRST STEP — CLEAN 1-CLICK PHONE SCAN & ON-DEVICE MODEL SETUP
+       ═══════════════════════════════════════════════════════════════════════════ -->
+  <section id="stage-onboard" class="onboard-wrap" aria-label="Set up Gnomon on your phone">
+    <div class="onboard-head">
+      <img src="/icon-mobile.svg" class="hero-emblem" alt="">
+      <h1>Run Gnomon on your phone.</h1>
+      <p>1-click scan detects your phone and loads a real local model right in your browser — no Ollama, no server, works offline.</p>
+    </div>
 
-    <!-- ═══ TAB 1: LIVE AGENT CHAT (DEFAULT) ═══ -->
-    <section id="panel-chat" class="panel active" role="tabpanel" aria-label="Agent Chat">
+    <div class="step-card">
+      <div id="onboard-hw" class="hw-pill" hidden>
+        <span id="onboard-hw-text">Scanning…</span>
+        <span class="badge opt" id="onboard-hw-tier">Ready</span>
+      </div>
+
+      <div id="onboard-models" class="model-pick-list" hidden></div>
+
+      <div id="load-progress" class="progress-wrap" hidden>
+        <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+        <div class="progress-label">
+          <span id="progress-status">Loading on-device runtime…</span>
+          <span id="progress-pct">0%</span>
+        </div>
+      </div>
+
+      <button type="button" id="btn-scan-primary" class="btn primary full">
+        Scan My Phone &amp; Pick Model
+      </button>
+
+      <button type="button" id="btn-deploy-local" class="btn primary full" hidden>
+        Download &amp; Start Local Model ($0)
+      </button>
+
+      <div id="onboard-err" class="codebox" hidden></div>
+    </div>
+
+    <div class="alt-links">
+      <button type="button" id="btn-skip-connect" class="text-link">Or <strong>connect to my computer / cloud instead →</strong></button>
+      <span id="install-hint" class="text-link" style="cursor:default;font-size:12px;"></span>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════════════════════════
+       STAGE 2: CLEAN WORKSPACE (CHAT · CONNECT · MORE) — SHOWN AFTER SETUP
+       ═══════════════════════════════════════════════════════════════════════════ -->
+  <main id="stage-app" class="app-wrap" hidden>
+
+    <!-- TAB 1: LIVE CHAT (ON-DEVICE LOCAL LLM OR REMOTE/CLOUD ENDPOINT) -->
+    <section id="panel-chat" class="panel active" role="tabpanel" aria-label="Chat">
       <div class="chat-shell">
         <div class="chat-bar">
           <div class="chat-target">
-            <span class="dot ok" id="chat-dot"></span>
-            <span id="chat-target-label">Built-in Gnomon Assistant · Tap Setup for LLM</span>
+            <span class="dot" id="chat-dot"></span>
+            <span id="chat-target-label">On-Device Local Model</span>
           </div>
-          <div class="chat-bar-btns">
-            <button type="button" id="chat-config-btn" class="mini-btn">Model</button>
-            <button type="button" id="chat-export-btn" class="mini-btn">Audit</button>
+          <div style="display:flex;gap:6px;">
+            <button type="button" id="chat-switch-btn" class="mini-btn">Model</button>
             <button type="button" id="chat-clear-btn" class="mini-btn">New</button>
           </div>
         </div>
-
         <div id="chat-feed" class="chat-feed" aria-live="polite"></div>
       </div>
-
-      <div id="composer-dock" class="composer-dock">
-        <div class="composer-inner">
-          <div class="starter-strip" id="starter-strip">
-            <button type="button" class="starter-chip" data-prompt="/scan">Scan my phone</button>
-            <button type="button" class="starter-chip" data-prompt="/models">Best local model</button>
-            <button type="button" class="starter-chip" data-prompt="/recipe">Generate nightly recipe</button>
-            <button type="button" class="starter-chip" data-prompt="/remote">Connect my computer</button>
-            <button type="button" class="starter-chip" data-prompt="/decide">Escalation check</button>
-          </div>
-          <div class="composer-box">
-            <textarea id="chat-input" rows="1" placeholder="Message Gnomon agent…"></textarea>
-            <button type="button" id="chat-send-btn" class="send-btn" aria-label="Send message">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-            </button>
-          </div>
-        </div>
-      </div>
     </section>
 
-    <!-- ═══ TAB 2: 1-CLICK PHONE SCAN, ENDPOINT & USE-CASE SETUP ═══ -->
-    <section id="panel-setup" class="panel" role="tabpanel" aria-label="Configure">
-      <div class="seg" role="group" aria-label="Choose mobile node mode">
-        <button type="button" class="seg-btn active" data-mode="local">Local Model</button>
-        <button type="button" class="seg-btn" data-mode="computer">My Computer</button>
-        <button type="button" class="seg-btn" data-mode="node">Agent Node</button>
-      </div>
-
-      <div class="card hero">
-        <span class="eyebrow"><span class="dot" id="hero-dot"></span><span id="hero-state">1-Click Hardware &amp; Model Setup</span></span>
-        <h1 id="hero-title">Put a Local Model to Work on Your Phone</h1>
-        <p id="hero-desc">Scans your phone&rsquo;s GPU, RAM, CPU, and storage, picks the optimal local small model, wires live Chat, and generates a scheduled recipe to sync anywhere.</p>
-        <div class="scan-bar" aria-hidden="true"><div class="scan-fill" id="scan-fill"></div></div>
-        <div class="row">
-          <button type="button" id="btn-oneclick-scan" class="btn primary grow">1-Click Scan Phone</button>
-          <button type="button" id="btn-save-open-chat" class="btn ok-btn">Save &amp; Chat →</button>
-        </div>
-        <p id="install-guide" class="small"></p>
-      </div>
-
-      <!-- Live Chat Endpoint Configurator -->
+    <!-- TAB 2: CONNECT TO DESKTOP / GPU / CLOUD / MULTI-AGENT TEAM -->
+    <section id="panel-connect" class="panel" role="tabpanel" aria-label="Connect">
       <div class="card">
-        <div class="row" style="justify-content:space-between;">
-          <h2>Live Chat Endpoint (Local / GPU / Cloud)</h2>
-          <span class="badge fit" id="ep-status">Ready</span>
-        </div>
-        <p class="small">Connect the Chat tab to any OpenAI-compatible server — your phone&rsquo;s Termux/PocketPal server, your RTX 5090 Augur box over Tailscale, or a cloud API. Keys stay on-device only.</p>
-        <div class="chip-row" id="endpoint-presets">
-          <button type="button" class="chip" data-ep="http://127.0.0.1:11434/v1/chat/completions" data-model="llama3.2:1b">Phone Ollama (127.0.0.1)</button>
-          <button type="button" class="chip" data-ep="https://rtx5090.ts.net/v1/chat/completions" data-model="Qwen3.6-35B-A3B">My RTX 5090 Augur</button>
-          <button type="button" class="chip" data-ep="https://openrouter.ai/api/v1/chat/completions" data-model="anthropic/claude-sonnet-4">OpenRouter Cloud</button>
-          <button type="button" class="chip" data-ep="" data-model="offline-builtin">Built-in Offline Agent</button>
-        </div>
-        <input id="setup-endpoint-url" type="url" placeholder="https://your-box.ts.net/v1/chat/completions (leave blank for built-in offline)" autocomplete="off" spellcheck="false">
+        <h2>Connect to Your Computer (<code>gnomon remote</code>)</h2>
+        <p>Run <code>gnomon remote --via tailscale</code> on your RTX 5090, GX10, or laptop, then scan its QR or paste the HTTPS link to track live terminal turns &amp; approve writes.</p>
+        <input id="remote-url" type="url" placeholder="https://your-box.ts.net/#k=..." autocomplete="off" spellcheck="false">
         <div class="row">
-          <input id="setup-chat-model" type="text" class="grow" placeholder="Model ID (e.g. llama3.2:1b or Qwen3.6-35B-A3B)" value="">
-          <input id="setup-api-key" type="password" class="grow" placeholder="Optional API key (device-only)" autocomplete="off">
-        </div>
-        <div class="row">
-          <button type="button" id="btn-probe-setup-ep" class="btn blue-btn grow">Probe Endpoint Live</button>
-          <button type="button" id="btn-apply-chat-ep" class="btn primary grow">Use in Chat →</button>
-        </div>
-        <div id="setup-ep-probe-out" class="codebox" hidden></div>
-      </div>
-
-      <!-- Hardware Telemetry -->
-      <div class="card">
-        <div class="row" style="justify-content:space-between;">
-          <h2>1 · Device Capabilities</h2>
-          <span class="badge fit" id="tier-badge">Scanning…</span>
-        </div>
-        <div class="hw-grid">
-          <div class="metric"><span class="k">GPU Engine</span><span class="v" id="hw-gpu">—</span><span class="sub" id="hw-gpu-sub">WebGPU / WebGL</span></div>
-          <div class="metric"><span class="k">RAM &amp; Cores</span><span class="v" id="hw-mem">—</span><span class="sub" id="hw-os-sub">Platform</span></div>
-          <div class="metric"><span class="k">Free Storage</span><span class="v" id="hw-storage">—</span><span class="sub">For model weights</span></div>
-          <div class="metric"><span class="k">Active Node</span><span class="v" id="hw-active">Unconfigured</span><span class="sub" id="hw-active-sub">Saved locally</span></div>
-        </div>
-      </div>
-
-      <!-- On-Device Model Picker -->
-      <div class="card" id="card-models">
-        <div class="row" style="justify-content:space-between;">
-          <h2>2 · On-Device Model Catalog</h2>
-          <span class="small">Auto-ranked for your phone</span>
-        </div>
-        <div class="opt-list" id="model-list"></div>
-      </div>
-
-      <!-- Use-Case & Schedule Builder -->
-      <div class="card">
-        <div class="row" style="justify-content:space-between;">
-          <h2>3 · Use Case &amp; Regular Schedule</h2>
-          <span class="badge opt">Synced with .gnomon/</span>
-        </div>
-        <div class="opt-list" id="usecase-list"></div>
-        <div class="chip-row" id="cadence-chips">
-          <button type="button" class="chip active" data-cadence="*/30 * * * *">Every 30m</button>
-          <button type="button" class="chip" data-cadence="0 * * * *">Hourly</button>
-          <button type="button" class="chip" data-cadence="0 2 * * *">Nightly</button>
-          <button type="button" class="chip" data-cadence="24h-worktree">24h Job</button>
-          <button type="button" class="chip" data-cadence="on-demand">On-Demand</button>
-        </div>
-        <div class="row">
-          <button type="button" id="btn-generate-bundle" class="btn primary grow">Generate Recipe</button>
-          <button type="button" id="btn-native-share" class="btn ok-btn">Share / Sync</button>
-        </div>
-        <div id="bundle-box" hidden style="display:flex;flex-direction:column;gap:8px;">
-          <div id="config-output" class="codebox"></div>
-          <div class="row">
-            <button type="button" id="btn-copy-runtime" class="btn ok-btn grow">Copy Run / Setup Command</button>
-            <button type="button" id="btn-download-toml" class="btn">Download .toml</button>
-            <button type="button" id="btn-copy-toml" class="btn">Copy TOML</button>
-          </div>
-        </div>
-      </div>
-
-      <footer class="mini">
-        <a href="/">← gnomonharness.com</a> · <a href="/augur-synergy.html">Augur Synergy</a> · <a href="/whitepaper/gnomon-whitepaper-v0.6.14.pdf">Whitepaper</a>
-      </footer>
-    </section>
-
-    <!-- ═══ TAB 3: REMOTE CONTROL & QR PAIRING ═══ -->
-    <section id="panel-remote" class="panel" role="tabpanel" aria-label="Remote Control">
-      <div class="card hero">
-        <span class="eyebrow"><span class="dot ok"></span>Remote Terminal · 24h Jobs · Team Board</span>
-        <h1>Track Your Computer &amp; Approve Runs</h1>
-        <p>Run <code>gnomon remote</code> on your RTX 5090, GX10, or laptop. Scan its QR or paste the single-use HTTPS link to stream live terminal traces and approve writes.</p>
-        <input id="remote-url" type="url" placeholder="https://your-box.ts.net/#k=..." aria-label="One-use gnomon remote link" autocomplete="off" spellcheck="false">
-        <div class="row">
-          <button type="button" id="open-remote-btn" class="btn primary grow">Open Live Terminal</button>
-          <button type="button" id="toggle-qr-btn" class="btn">Scan QR</button>
-          <button type="button" id="probe-remote-btn" class="btn blue-btn">Probe</button>
+          <button type="button" id="open-remote-btn" class="btn primary sm grow">Open Live Terminal</button>
+          <button type="button" id="toggle-qr-btn" class="btn sm">Scan QR</button>
         </div>
         <div id="qr-container" class="qr-box" hidden>
           <video id="qr-video" playsinline muted></video>
@@ -721,203 +584,181 @@
       </div>
 
       <div class="card">
-        <h2>Synced Workstation Commands (Tap to Copy)</h2>
-        <div class="opt-list" id="cmd-shortcuts">
-          <button type="button" class="opt-item" data-copy="gnomon remote --via tailscale">
-            <div class="opt-top"><span class="opt-name">Start Mobile Remote Link + QR</span><span class="badge opt">remote</span></div>
-            <div class="opt-meta"><code>gnomon remote --via tailscale</code></div>
-          </button>
-          <button type="button" class="opt-item" data-copy="gnomon jobs start --max-hours 12 --dir .">
-            <div class="opt-top"><span class="opt-name">Launch 12h Durable Worktree Job</span><span class="badge fit">jobs</span></div>
-            <div class="opt-meta"><code>gnomon jobs start --max-hours 12 --dir .</code></div>
-          </button>
-          <button type="button" class="opt-item" data-copy="gnomon team status && gnomon mcp serve">
-            <div class="opt-top"><span class="opt-name">Sync Multi-Agent Board + MCP Server</span><span class="badge fit">team + mcp</span></div>
-            <div class="opt-meta"><code>gnomon team status &amp;&amp; gnomon mcp serve</code></div>
-          </button>
-          <button type="button" class="opt-item" data-copy="gnomon notify test">
-            <div class="opt-top"><span class="opt-name">Test Phone Webhook &amp; Signed Receipt</span><span class="badge tight">notify</span></div>
-            <div class="opt-meta"><code>gnomon notify test</code></div>
-          </button>
+        <h2>Or Chat via Remote GPU / Cloud Endpoint</h2>
+        <p>Optional: point the Chat tab at an HTTPS OpenAI-compatible server (your Tailscale Augur box or OpenRouter) instead of the on-phone model.</p>
+        <div class="chip-row" id="remote-presets">
+          <button type="button" class="chip" data-ep="https://openrouter.ai/api/v1/chat/completions" data-model="anthropic/claude-sonnet-4">OpenRouter Cloud</button>
+          <button type="button" class="chip" data-ep="https://rtx5090.ts.net/v1/chat/completions" data-model="Qwen3.6-35B-A3B">RTX 5090 Tailscale</button>
         </div>
-      </div>
-
-      <div class="card">
-        <div class="row" style="justify-content:space-between;">
-          <h2>Recent Workstations</h2>
-          <button type="button" id="clear-recent-btn" class="btn ghost">Clear</button>
+        <input id="remote-ep-url" type="url" placeholder="https://…/v1/chat/completions" autocomplete="off" spellcheck="false">
+        <div class="row">
+          <input id="remote-ep-model" type="text" class="grow" placeholder="Model ID">
+          <input id="remote-ep-key" type="password" class="grow" placeholder="Optional API key (device-only)">
         </div>
-        <div id="recent-list" class="opt-list"></div>
+        <div class="row">
+          <button type="button" id="btn-use-remote-chat" class="btn primary sm grow">Use in Chat →</button>
+          <button type="button" id="btn-back-ondevice" class="btn ok-btn sm">Switch to On-Phone Model</button>
+        </div>
       </div>
     </section>
 
-    <!-- ═══ TAB 4: OFFLINE CONFORMAL DECISION COCKPIT ═══ -->
-    <section id="panel-decide" class="panel" role="tabpanel" aria-label="Decision Router">
+    <!-- TAB 3: MORE (CLEAN COLLAPSIBLE WORKFLOWS, CONFORMAL ROUTER, AUDIT, RE-SCAN) -->
+    <section id="panel-more" class="panel" role="tabpanel" aria-label="More">
       <div class="card">
-        <span class="eyebrow"><span class="dot ok"></span>0 MB · Works in Airplane Mode</span>
-        <h1>Conformal Escalation Router</h1>
-        <p>Split-conformal calibration from Gnomon&rsquo;s 72-run Augur benchmark (<code>3.8%</code> FPR at <code>&alpha;=0.05</code> vs <code>54.5%</code> length-only).</p>
-        <div class="gauge-wrap">
-          <svg class="gauge-svg" viewBox="0 0 100 100" aria-hidden="true">
-            <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="9"/>
-            <circle id="gauge-arc" cx="50" cy="50" r="40" fill="none" stroke="#72C87A" stroke-width="9" stroke-linecap="round"
-                    stroke-dasharray="251.3" stroke-dashoffset="180" transform="rotate(-90 50 50)"/>
-            <text id="gauge-num" x="50" y="54" text-anchor="middle" font-family="SF Mono, monospace" font-size="18" font-weight="700" fill="#F4F0E8">0.34</text>
-          </svg>
-          <div class="gauge-info">
-            <div class="verdict-title ok" id="verdict-title">KEEP LOCAL ($0)</div>
-            <p class="small" id="verdict-sub">Risk below conformal cutoff (0.62)</p>
-            <div class="chip-row" style="margin-top:4px;">
-              <button type="button" class="chip" data-preset="healthy">Healthy</button>
-              <button type="button" class="chip" data-preset="kv">KV Pool</button>
-              <button type="button" class="chip" data-preset="stall">Stalled</button>
-            </div>
+        <h2>Phone Model &amp; Hardware</h2>
+        <p id="more-model-summary">On-device model ready.</p>
+        <button type="button" id="btn-reopen-onboard" class="btn sm">Re-Scan Phone / Switch Local Model</button>
+      </div>
+
+      <details class="acc">
+        <summary><span>Scheduled Use Case &amp; Multi-Agent Sync</span><span class="badge opt">.gnomon/</span></summary>
+        <div class="acc-body">
+          <p style="margin:0;color:var(--muted);font-size:13px;">Turn your phone node into a scheduled security patrol, 24h job watchdog, or multi-agent team worker (`gnomon team` + `mcp serve`), and share the synced `.toml` anywhere.</p>
+          <div class="chip-row" id="uc-chips">
+            <button type="button" class="chip active" data-uc="security-patrol">Security Patrol</button>
+            <button type="button" class="chip" data-uc="overnight-watchdog">24h Watchdog</button>
+            <button type="button" class="chip" data-uc="team-triage-node">Team Node</button>
+          </div>
+          <div class="chip-row" id="cad-chips">
+            <button type="button" class="chip active" data-cad="*/30 * * * *">Every 30m</button>
+            <button type="button" class="chip" data-cad="0 2 * * *">Nightly</button>
+            <button type="button" class="chip" data-cad="24h-worktree">24h Job</button>
+          </div>
+          <div id="recipe-out" class="codebox"></div>
+          <div class="row">
+            <button type="button" id="btn-share-recipe" class="btn primary sm grow">Share / Sync</button>
+            <button type="button" id="btn-copy-recipe" class="btn sm">Copy TOML</button>
           </div>
         </div>
-        <div class="slider-row">
-          <div class="slider-head"><span>KV Cache Pressure</span><strong id="v-kv">42%</strong></div>
-          <input id="m-kv" type="range" min="0" max="100" step="1" value="42">
-        </div>
-        <div class="slider-row">
-          <div class="slider-head"><span>Mean Token Entropy</span><strong id="v-ent">0.70</strong></div>
-          <input id="m-ent" type="range" min="0" max="3.0" step="0.05" value="0.70">
-        </div>
-        <div class="slider-row">
-          <div class="slider-head"><span>Speculative Accept Rate</span><strong id="v-spec">0.82</strong></div>
-          <input id="m-spec" type="range" min="0" max="1" step="0.02" value="0.82">
-        </div>
-        <div class="slider-row">
-          <div class="slider-head"><span>Consecutive Stall Steps</span><strong id="v-stall">0</strong></div>
-          <input id="m-stall" type="range" min="0" max="8" step="1" value="0">
-        </div>
-      </div>
-    </section>
+      </details>
 
-    <!-- ═══ TAB 5: OFFLINE SHA-256 AUDIT & POLICY VERIFIER ═══ -->
-    <section id="panel-audit" class="panel" role="tabpanel" aria-label="Audit Verifier">
-      <div class="card">
-        <span class="eyebrow"><span class="dot ok"></span>WebCrypto SHA-256 · Offline</span>
-        <h1>Audit, Receipt &amp; Policy Seal Verifier</h1>
-        <p>Verify any <code>.gnomon-audit/*.jsonl</code> line, signed approval receipt, or Org Policy Bundle offline on-device.</p>
-        <textarea id="audit-input" class="field" rows="4" placeholder="Paste any JSONL audit record, approval receipt, or org policy bundle…"></textarea>
-        <input id="audit-expected" type="text" placeholder="Optional: expected SHA-256 digest to verify match" autocomplete="off" spellcheck="false">
-        <div class="row">
-          <button type="button" id="hash-btn" class="btn primary grow">Verify SHA-256 Seal</button>
-          <button type="button" id="sample-audit-btn" class="btn">Load Sample</button>
+      <details class="acc">
+        <summary><span>Conformal Escalation Router</span><span class="badge fit">α = 0.05</span></summary>
+        <div class="acc-body">
+          <div class="gauge-wrap">
+            <svg class="gauge-svg" viewBox="0 0 100 100" aria-hidden="true">
+              <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="9"/>
+              <circle id="gauge-arc" cx="50" cy="50" r="40" fill="none" stroke="#72C87A" stroke-width="9" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="180" transform="rotate(-90 50 50)"/>
+              <text id="gauge-num" x="50" y="54" text-anchor="middle" font-family="SF Mono, monospace" font-size="18" font-weight="700" fill="#F5F1E9">0.34</text>
+            </svg>
+            <div>
+              <div class="verdict-title ok" id="verdict-title">KEEP LOCAL ($0)</div>
+              <p style="margin:4px 0 0;font-size:12px;color:var(--muted);" id="verdict-sub">Below 0.62 conformal cutoff</p>
+            </div>
+          </div>
+          <div class="slider-row"><div class="slider-head"><span>KV Pressure</span><strong id="v-kv">42%</strong></div><input id="m-kv" type="range" min="0" max="100" value="42"></div>
+          <div class="slider-row"><div class="slider-head"><span>Mean Entropy</span><strong id="v-ent">0.70</strong></div><input id="m-ent" type="range" min="0" max="3" step="0.05" value="0.70"></div>
+          <div class="slider-row"><div class="slider-head"><span>Spec Accept</span><strong id="v-spec">0.82</strong></div><input id="m-spec" type="range" min="0" max="1" step="0.02" value="0.82"></div>
+          <div class="slider-row"><div class="slider-head"><span>Stall Steps</span><strong id="v-stall">0</strong></div><input id="m-stall" type="range" min="0" max="8" value="0"></div>
         </div>
-        <div id="audit-seal" class="seal" hidden></div>
-        <div id="hash-out" class="codebox" hidden></div>
-      </div>
+      </details>
+
+      <details class="acc">
+        <summary><span>Offline SHA-256 Audit Verifier</span><span class="badge opt">Offline</span></summary>
+        <div class="acc-body">
+          <textarea id="audit-input" class="field" rows="3" placeholder="Paste audit JSONL line, approval receipt, or org policy bundle…"></textarea>
+          <input id="audit-expected" type="text" placeholder="Optional expected SHA-256 hash">
+          <button type="button" id="hash-btn" class="btn primary sm full">Verify SHA-256 Seal</button>
+          <div id="audit-seal" class="seal" hidden></div>
+          <div id="hash-out" class="codebox" hidden></div>
+        </div>
+      </details>
+
+      <p style="text-align:center;font-family:var(--mono);font-size:11px;color:var(--dim);margin:4px 0;">
+        <a href="/" style="color:var(--muted);text-decoration:none;">← gnomonharness.com</a> · <a href="/whitepaper/gnomon-whitepaper-v0.6.14.pdf" style="color:var(--muted);text-decoration:none;">Whitepaper</a>
+      </p>
     </section>
 
   </main>
 
-  <!-- 5-Tab Native Frosted Bottom Bar -->
-  <nav class="tabbar" role="tablist" aria-label="Primary sections">
+  <!-- Sticky Chat Composer (only visible on Stage 2 -> Chat tab) -->
+  <div id="composer-dock" class="composer-dock" hidden>
+    <div class="composer-inner">
+      <div class="starter-strip">
+        <button type="button" class="starter-chip" data-prompt="Explain what Gnomon does in 2 short sentences.">What is Gnomon?</button>
+        <button type="button" class="starter-chip" data-prompt="Write a 5-line git pre-commit checklist for safe PRs.">PR checklist</button>
+        <button type="button" class="starter-chip" data-prompt="Give me a bash one-liner to find the 5 largest files in a repo.">Largest files cmd</button>
+      </div>
+      <div class="composer-box">
+        <textarea id="chat-input" rows="1" placeholder="Message your local Gnomon model…"></textarea>
+        <button type="button" id="chat-send-btn" class="send-btn" aria-label="Send">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Minimal 3-Tab Bottom Bar (only visible AFTER Stage 1 setup!) -->
+  <nav id="tabbar" class="tabbar" role="tablist" aria-label="Workspace" hidden>
     <button type="button" class="tab active" data-tab="chat" role="tab" aria-selected="true">
       <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
       Chat
     </button>
-    <button type="button" class="tab" data-tab="setup" role="tab" aria-selected="false">
-      <svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-      Setup
-    </button>
-    <button type="button" class="tab" data-tab="remote" role="tab" aria-selected="false">
+    <button type="button" class="tab" data-tab="connect" role="tab" aria-selected="false">
       <svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
-      Remote
+      Connect
     </button>
-    <button type="button" class="tab" data-tab="decide" role="tab" aria-selected="false">
-      <svg viewBox="0 0 24 24"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
-      Decide
-    </button>
-    <button type="button" class="tab" data-tab="audit" role="tab" aria-selected="false">
-      <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
-      Audit
+    <button type="button" class="tab" data-tab="more" role="tab" aria-selected="false">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      More
     </button>
   </nav>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script>
-(function () {
+<script type="module">
+  // ── Service Worker + Stale-Ollama Migration ───────────────────────────────
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(function () {});
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+  // Automatically clear any stale 127.0.0.1:11434 Ollama URL from older builds
+  const staleUrl = localStorage.getItem("gnomon.mobile.chatUrl") || "";
+  if (/127\.0\.0\.1:11434|localhost:11434/i.test(staleUrl)) {
+    localStorage.removeItem("gnomon.mobile.chatUrl");
+    localStorage.removeItem("gnomon.mobile.chatModel");
   }
 
-  var toastEl = document.getElementById("toast");
-  var toastTimer = null;
+  const toastEl = document.getElementById("toast");
+  let toastTimer = null;
   function showToast(msg) {
     toastEl.textContent = msg;
     toastEl.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toastEl.classList.remove("show"); }, 2200);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2300);
   }
-  function copyText(text, label) {
+  function copyText(text, msg) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { showToast(label || "Copied ✓"); }).catch(function () {});
+      navigator.clipboard.writeText(text).then(() => showToast(msg || "Copied ✓")).catch(() => {});
     }
   }
 
-  // ── Navigation Tabs ───────────────────────────────────────────────────────
-  var tabs = document.querySelectorAll(".tab[data-tab]");
-  var panels = {
-    chat: document.getElementById("panel-chat"),
-    setup: document.getElementById("panel-setup"),
-    remote: document.getElementById("panel-remote"),
-    decide: document.getElementById("panel-decide"),
-    audit: document.getElementById("panel-audit")
-  };
-  var composerDock = document.getElementById("composer-dock");
-
-  function switchTab(id) {
-    tabs.forEach(function (x) {
-      var on = x.getAttribute("data-tab") === id;
-      x.classList.toggle("active", on);
-      x.setAttribute("aria-selected", on ? "true" : "false");
-    });
-    Object.keys(panels).forEach(function (k) {
-      panels[k].classList.toggle("active", k === id);
-    });
-    composerDock.hidden = id !== "chat";
-    if (id !== "remote") stopQrCamera();
-    if (id === "chat") scrollChatToBottom();
-  }
-  tabs.forEach(function (t) {
-    t.addEventListener("click", function () { switchTab(t.getAttribute("data-tab")); });
-  });
-
   // ── PWA Install ───────────────────────────────────────────────────────────
-  var deferredPrompt = null;
-  var installPill = document.getElementById("install-pill");
-  var installGuide = document.getElementById("install-guide");
-  var ua = navigator.userAgent || "";
-  var isIos = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  var isAndroid = /android/i.test(ua);
-  var isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  let deferredPrompt = null;
+  const installPill = document.getElementById("install-pill");
+  const installHint = document.getElementById("install-hint");
+  const ua = navigator.userAgent || "";
+  const isIos = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isAndroid = /android/i.test(ua);
+  const isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
   if (isStandalone) {
     installPill.textContent = "Installed ✓";
     installPill.classList.add("installed");
-    installGuide.textContent = "Running as installed standalone mobile app.";
   } else if (isIos) {
-    installGuide.textContent = "iPhone/iPad: Safari Share (□↑) → Add to Home Screen.";
+    installHint.textContent = "iPhone/iPad: Share (□↑) → Add to Home Screen";
   } else if (isAndroid) {
-    installGuide.textContent = "Android: tap Install App above for 1-tap home-screen install.";
+    installHint.textContent = "Android: tap Install App above for home-screen icon";
   }
 
-  window.addEventListener("beforeinstallprompt", function (e) {
-    e.preventDefault();
-    deferredPrompt = e;
-  });
-  installPill.addEventListener("click", function () {
-    if (isStandalone) { showToast("Already installed on home screen"); return; }
+  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredPrompt = e; });
+  installPill.addEventListener("click", () => {
+    if (isStandalone) return showToast("Already installed");
     if (deferredPrompt) {
       deferredPrompt.prompt();
-      deferredPrompt.userChoice.then(function (c) {
+      deferredPrompt.userChoice.then((c) => {
         if (c && c.outcome === "accepted") {
           installPill.textContent = "Installed ✓";
           installPill.classList.add("installed");
-          showToast("Gnomon Mobile installed");
         }
         deferredPrompt = null;
       });
@@ -928,731 +769,580 @@
     }
   });
 
-  // ── State & Hardware Catalog ──────────────────────────────────────────────
-  var MODEL_CATALOG = [
-    { id: "qwen3-1.7b-q4", name: "Qwen3-1.7B-Instruct (q4)", sizeGb: 1.15, minRamGb: 8, needsGpu: true, tps: "14–28 tok/s", role: "On-device coding triage & planning", ollamaTag: "qwen3:1.7b", hfRepo: "Qwen/Qwen3-1.7B-GGUF" },
-    { id: "llama-3.2-1b-q4", name: "Llama-3.2-1B-Instruct (q4)", sizeGb: 0.76, minRamGb: 6, needsGpu: false, tps: "18–35 tok/s", role: "Compact reasoning & PR summary", ollamaTag: "llama3.2:1b", hfRepo: "bartowski/Llama-3.2-1B-Instruct-GGUF" },
-    { id: "qwen3-0.6b-q4", name: "Qwen3-0.6B-Instruct (q4)", sizeGb: 0.42, minRamGb: 4, needsGpu: false, tps: "28–55 tok/s", role: "Fast local triage & routing", ollamaTag: "qwen3:0.6b", hfRepo: "Qwen/Qwen3-0.6B-GGUF" },
-    { id: "smollm2-360m-q4", name: "SmolLM2-360M-Instruct (q4)", sizeGb: 0.24, minRamGb: 3, needsGpu: false, tps: "45–80 tok/s", role: "Ultra-lightweight offline triage", ollamaTag: "smollm2:360m", hfRepo: "HuggingFaceTB/SmolLM2-360M-Instruct-GGUF" },
-    { id: "conformal-router-0mb", name: "Conformal Decision Engine", sizeGb: 0, minRamGb: 1, needsGpu: false, tps: "<1 ms", role: "0 MB offline escalation scorer + remote control", ollamaTag: null, hfRepo: null }
+  // ── Verified In-Browser ONNX Models (Zero Ollama, Zero Server!) ───────────
+  const ONDEVICE_MODELS = [
+    {
+      id: "HuggingFaceTB/SmolLM2-135M-Instruct",
+      name: "SmolLM2-135M",
+      sizeLabel: "131 MB",
+      minRam: 2,
+      note: "Fastest · downloads in ~5s · every phone",
+      dtypeGpu: "q4f16",
+      dtypeCpu: "int8"
+    },
+    {
+      id: "HuggingFaceTB/SmolLM2-360M-Instruct",
+      name: "SmolLM2-360M",
+      sizeLabel: "260–348 MB",
+      minRam: 4,
+      note: "Balanced · crisp answers · 4+ GB RAM",
+      dtypeGpu: "q4f16",
+      dtypeCpu: "int8"
+    },
+    {
+      id: "onnx-community/Qwen2.5-0.5B-Instruct",
+      name: "Qwen2.5-0.5B",
+      sizeLabel: "461–488 MB",
+      minRam: 6,
+      note: "Strongest compact coding · 6+ GB RAM",
+      dtypeGpu: "q4f16",
+      dtypeCpu: "int8"
+    }
   ];
 
-  var USE_CASES = [
-    { id: "security-patrol", name: "Scheduled Security & Semantic Diff Patrol", badge: "recipe + loop", desc: "Runs `gnomon security test`, checks PR diffs for hazards, and notifies phone.", cmd: "gnomon security test --json && gnomon check" },
-    { id: "overnight-watchdog", name: "Overnight 24h Worktree Watchdog", badge: "jobs + notify", desc: "Monitors durable 4–24h `gnomon jobs` and sends signed SHA-256 approvals.", cmd: "gnomon jobs start --max-hours 12 && gnomon remote --via tailscale" },
-    { id: "team-triage-node", name: "Multi-Agent Team Triage & Handoff Node", badge: "team + mcp", desc: "Claims tasks on `.gnomon-team/` JSONL board across Claude Code, Codex, OpenCode & Gnomon.", cmd: "gnomon team status && gnomon mcp serve" },
-    { id: "local-hybrid-router", name: "Local-First Triage → GPU/Cloud Escalation", badge: "conformal α=0.05", desc: "Answers routine triage at $0 and escalates hard turns to your RTX 5090 / cloud.", cmd: "gnomon recipe run mobile-local-hybrid-router" }
-  ];
+  // Runtime state
+  let hw = { hasWebGpu: false, gpuName: "CPU", ramGb: 4, cores: navigator.hardwareConcurrency || 4, freeGb: null, platform: isIos ? "iPhone/iPad" : (isAndroid ? "Android" : "Browser") };
+  let selectedModel = ONDEVICE_MODELS[0];
+  let activeBackend = "none"; // "ondevice" | "remote" | "none"
+  let remoteUrl = localStorage.getItem("gnomon.mobile.chatUrl") || "";
+  let remoteModel = localStorage.getItem("gnomon.mobile.chatModel") || "";
+  let remoteKey = localStorage.getItem("gnomon.mobile.chatKey") || "";
 
-  var activeMode = localStorage.getItem("gnomon.mobile.mode") || "local";
-  var selectedModelId = localStorage.getItem("gnomon.mobile.model") || "qwen3-0.6b-q4";
-  var selectedUseCaseId = localStorage.getItem("gnomon.mobile.usecase") || "security-patrol";
-  var selectedCadence = localStorage.getItem("gnomon.mobile.cadence") || "*/30 * * * *";
+  // Real In-Browser Transformers.js Worker (WebGPU with automatic WASM CPU fallback!)
+  let llmWorker = null;
+  let loadedModelId = null;
+  let loadedDevice = null;
+  let generating = false;
+  let remoteAbort = null;
 
-  var chatEndpointUrl = localStorage.getItem("gnomon.mobile.chatUrl") || "";
-  var chatModelId = localStorage.getItem("gnomon.mobile.chatModel") || "";
-  var chatApiKey = localStorage.getItem("gnomon.mobile.chatKey") || "";
+  const WORKER_SRC = `
+    let pipe = null;
+    let currentId = null;
+    let TextStreamerClass = null;
+    let tf = null;
 
-  var deviceProfile = {
-    scanned: false,
-    platform: isIos ? "iOS / iPadOS" : (isAndroid ? "Android" : "Desktop / Mobile Web"),
-    hasWebGpu: false,
-    gpuName: "Unknown",
-    maxBufMb: 0,
-    ramGb: null,
-    estRamGb: 4,
-    cores: navigator.hardwareConcurrency || 4,
-    freeGb: null,
-    tier: "C"
+    async function ensureTf() {
+      if (tf) return tf;
+      tf = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3/dist/transformers.min.js");
+      tf.env.allowLocalModels = false;
+      tf.env.useBrowserCache = true;
+      TextStreamerClass = tf.TextStreamer;
+      return tf;
+    }
+
+    self.onmessage = async (ev) => {
+      const msg = ev.data;
+      if (msg.type === "load") {
+        try {
+          const lib = await ensureTf();
+          const progress_callback = (p) => {
+            if (!p) return;
+            self.postMessage({
+              type: "progress",
+              status: p.status || "loading",
+              file: p.file || "",
+              progress: typeof p.progress === "number" ? p.progress : null,
+              loaded: p.loaded || 0,
+              total: p.total || 0
+            });
+          };
+          let device = msg.preferWebGpu ? "webgpu" : "wasm";
+          let dtype = device === "webgpu" ? msg.dtypeGpu : msg.dtypeCpu;
+          try {
+            pipe = await lib.pipeline("text-generation", msg.modelId, { device, dtype, progress_callback });
+          } catch (gpuErr) {
+            if (device === "webgpu") {
+              device = "wasm";
+              dtype = msg.dtypeCpu;
+              self.postMessage({ type: "progress", status: "Falling back to WASM CPU…", progress: 10 });
+              pipe = await lib.pipeline("text-generation", msg.modelId, { device, dtype, progress_callback });
+            } else {
+              throw gpuErr;
+            }
+          }
+          currentId = msg.modelId;
+          self.postMessage({ type: "ready", modelId: msg.modelId, device });
+        } catch (err) {
+          self.postMessage({ type: "error", message: String(err && err.message ? err.message : err) });
+        }
+      } else if (msg.type === "generate") {
+        if (!pipe) {
+          self.postMessage({ type: "gen_error", message: "Local model is not loaded yet." });
+          return;
+        }
+        try {
+          let emitted = "";
+          const streamer = new TextStreamerClass(pipe.tokenizer, {
+            skip_prompt: true,
+            skip_special_tokens: true,
+            callback_function: (tok) => {
+              emitted += tok;
+              self.postMessage({ type: "token", text: emitted });
+            }
+          });
+          const out = await pipe(msg.messages, {
+            max_new_tokens: msg.maxTokens || 160,
+            do_sample: false,
+            repetition_penalty: 1.2,
+            streamer
+          });
+          let finalText = emitted;
+          if (!finalText && Array.isArray(out) && out[0] && out[0].generated_text) {
+            const gen = out[0].generated_text;
+            finalText = Array.isArray(gen) ? String(gen[gen.length - 1]?.content || "") : String(gen);
+          }
+          self.postMessage({ type: "done", text: finalText.trim() });
+        } catch (err) {
+          self.postMessage({ type: "gen_error", message: String(err && err.message ? err.message : err) });
+        }
+      }
+    };
+  `;
+
+  function getWorker() {
+    if (llmWorker) return llmWorker;
+    const blob = new Blob([WORKER_SRC], { type: "text/javascript" });
+    llmWorker = new Worker(URL.createObjectURL(blob), { type: "module" });
+    return llmWorker;
+  }
+
+  // ── Stage 1: Clean 1-Click Phone Scan & Deploy ────────────────────────────
+  const stageOnboard = document.getElementById("stage-onboard");
+  const stageApp = document.getElementById("stage-app");
+  const tabbar = document.getElementById("tabbar");
+  const composerDock = document.getElementById("composer-dock");
+  const btnScan = document.getElementById("btn-scan-primary");
+  const btnDeploy = document.getElementById("btn-deploy-local");
+  const hwPill = document.getElementById("onboard-hw");
+  const modelsWrap = document.getElementById("onboard-models");
+  const progWrap = document.getElementById("load-progress");
+  const progFill = document.getElementById("progress-fill");
+  const progStatus = document.getElementById("progress-status");
+  const progPct = document.getElementById("progress-pct");
+  const onboardErr = document.getElementById("onboard-err");
+
+  function renderOnboardModels() {
+    modelsWrap.innerHTML = "";
+    ONDEVICE_MODELS.forEach((m, idx) => {
+      const isRec = m.id === selectedModel.id;
+      const fit = hw.ramGb >= m.minRam ? (idx === 0 || m.id === recommendedId() ? { cls: "opt", lbl: m.id === recommendedId() ? "Recommended" : "Fastest" } : { cls: "fit", lbl: "Fits" }) : { cls: "tight", lbl: "Heavy" };
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "model-pick" + (isRec ? " selected" : "");
+      b.innerHTML =
+        '<div><span class="model-pick-title">' + m.name + '</span><span class="model-pick-sub">' + m.sizeLabel + ' · ' + m.note + '</span></div>' +
+        '<span class="badge ' + fit.cls + '">' + fit.lbl + '</span>';
+      b.addEventListener("click", () => {
+        selectedModel = m;
+        renderOnboardModels();
+        btnDeploy.textContent = "Download & Start " + m.name + " (" + m.sizeLabel + ", $0)";
+      });
+      modelsWrap.appendChild(b);
+    });
+  }
+
+  function recommendedId() {
+    if (hw.hasWebGpu && hw.ramGb >= 6) return ONDEVICE_MODELS[1].id;
+    return ONDEVICE_MODELS[0].id;
+  }
+
+  async function scanPhone() {
+    btnScan.disabled = true;
+    btnScan.textContent = "Scanning your phone…";
+    onboardErr.hidden = true;
+
+    let hasWebGpu = false;
+    let gpuName = "CPU (WASM)";
+    if (navigator.gpu && navigator.gpu.requestAdapter) {
+      try {
+        const ad = await navigator.gpu.requestAdapter();
+        if (ad) {
+          hasWebGpu = true;
+          const info = ad.info || {};
+          gpuName = info.architecture || info.vendor || "WebGPU";
+        }
+      } catch {}
+    }
+    const ramGb = navigator.deviceMemory || (isIos ? 6 : 4);
+    let freeGb = null;
+    if (navigator.storage && navigator.storage.estimate) {
+      try {
+        const est = await navigator.storage.estimate();
+        if (est && typeof est.quota === "number") freeGb = +(((est.quota - (est.usage || 0)) / 1e9)).toFixed(1);
+      } catch {}
+    }
+    hw = { hasWebGpu, gpuName, ramGb, cores: navigator.hardwareConcurrency || 4, freeGb, platform: isIos ? "iPhone/iPad" : (isAndroid ? "Android" : "Browser") };
+
+    const recId = recommendedId();
+    selectedModel = ONDEVICE_MODELS.find((m) => m.id === recId) || ONDEVICE_MODELS[0];
+
+    hwPill.hidden = false;
+    document.getElementById("onboard-hw-text").innerHTML =
+      "<strong>" + hw.platform + "</strong> · " + (hasWebGpu ? "WebGPU" : "WASM CPU") + " · " + hw.cores + " cores" + (freeGb ? " · " + freeGb + " GB free" : "");
+    document.getElementById("onboard-hw-tier").textContent = hasWebGpu ? "WebGPU Ready" : "WASM Ready";
+
+    modelsWrap.hidden = false;
+    renderOnboardModels();
+
+    btnScan.hidden = true;
+    btnDeploy.hidden = false;
+    btnDeploy.textContent = "Download & Start " + selectedModel.name + " (" + selectedModel.sizeLabel + ", $0)";
+  }
+
+  btnScan.addEventListener("click", scanPhone);
+
+  function loadOnDeviceModel(model) {
+    onboardErr.hidden = true;
+    progWrap.hidden = false;
+    progFill.style.width = "4%";
+    progStatus.textContent = "Initializing on-device engine…";
+    progPct.textContent = "4%";
+    btnDeploy.disabled = true;
+    btnDeploy.textContent = "Loading " + model.name + " on phone…";
+
+    const w = getWorker();
+    const fileProg = new Map();
+    const onMsg = (ev) => {
+      const d = ev.data;
+      if (d.type === "progress") {
+        if (d.file && typeof d.progress === "number") {
+          fileProg.set(d.file, d.progress);
+          let sum = 0;
+          fileProg.forEach((v) => { sum += v; });
+          const pct = Math.min(99, Math.max(5, Math.round(sum / fileProg.size)));
+          progFill.style.width = pct + "%";
+          progPct.textContent = pct + "%";
+          const shortFile = d.file.split("/").pop();
+          progStatus.textContent = "Downloading " + shortFile + (d.total ? " (" + Math.round(d.loaded / 1048576) + "/" + Math.round(d.total / 1048576) + " MB)" : "");
+        } else if (d.status) {
+          progStatus.textContent = d.status;
+        }
+      } else if (d.type === "ready") {
+        w.removeEventListener("message", onMsg);
+        loadedModelId = d.modelId;
+        loadedDevice = d.device;
+        activeBackend = "ondevice";
+        localStorage.setItem("gnomon.mobile.ondeviceId", d.modelId);
+        progFill.style.width = "100%";
+        progPct.textContent = "100%";
+        progStatus.textContent = "Ready on phone (" + d.device.toUpperCase() + ")";
+        btnDeploy.disabled = false;
+        enterApp("chat");
+        showToast(model.name + " running locally on phone ✓");
+      } else if (d.type === "error") {
+        w.removeEventListener("message", onMsg);
+        btnDeploy.disabled = false;
+        btnDeploy.textContent = "Retry " + model.name;
+        onboardErr.hidden = false;
+        onboardErr.textContent = "On-device load failed: " + d.message + "\n\nTip: try SmolLM2-135M (112 MB) or connect to your computer/cloud below.";
+      }
+    };
+    w.addEventListener("message", onMsg);
+    w.postMessage({
+      type: "load",
+      modelId: model.id,
+      preferWebGpu: hw.hasWebGpu,
+      dtypeGpu: model.dtypeGpu,
+      dtypeCpu: model.dtypeCpu
+    });
+  }
+
+  btnDeploy.addEventListener("click", () => loadOnDeviceModel(selectedModel));
+
+  document.getElementById("btn-skip-connect").addEventListener("click", () => {
+    enterApp("connect");
+  });
+
+  // ── Stage 2: Workspace & Tabs ─────────────────────────────────────────────
+  const tabs = document.querySelectorAll("#tabbar .tab[data-tab]");
+  const panels = {
+    chat: document.getElementById("panel-chat"),
+    connect: document.getElementById("panel-connect"),
+    more: document.getElementById("panel-more")
   };
 
-  var elEpUrl = document.getElementById("setup-endpoint-url");
-  var elChatModel = document.getElementById("setup-chat-model");
-  var elApiKey = document.getElementById("setup-api-key");
-  elEpUrl.value = chatEndpointUrl;
-  elChatModel.value = chatModelId;
-  elApiKey.value = chatApiKey;
+  function enterApp(initialTab = "chat") {
+    stageOnboard.hidden = true;
+    stageApp.hidden = false;
+    tabbar.hidden = false;
+    document.body.classList.add("in-app");
+    updateChatHeader();
+    renderChat();
+    renderRecipe();
+    switchTab(initialTab);
+  }
 
-  function updateChatTargetBar() {
-    var dot = document.getElementById("chat-dot");
-    var lbl = document.getElementById("chat-target-label");
-    var sub = document.getElementById("status-sub");
-    if (chatEndpointUrl) {
-      var host = chatEndpointUrl;
-      try { host = new URL(chatEndpointUrl).host; } catch (e) {}
-      var mdl = chatModelId || "auto";
+  function reopenOnboard() {
+    stopQrCamera();
+    stageApp.hidden = true;
+    tabbar.hidden = true;
+    composerDock.hidden = true;
+    stageOnboard.hidden = false;
+    document.body.classList.remove("in-app");
+    btnScan.hidden = false;
+    btnScan.disabled = false;
+    btnScan.textContent = "Scan My Phone & Pick Model";
+    btnDeploy.hidden = true;
+    progWrap.hidden = true;
+    onboardErr.hidden = true;
+  }
+
+  function switchTab(id) {
+    tabs.forEach((t) => {
+      const on = t.getAttribute("data-tab") === id;
+      t.classList.toggle("active", on);
+      t.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    Object.keys(panels).forEach((k) => panels[k].classList.toggle("active", k === id));
+    composerDock.hidden = id !== "chat";
+    if (id !== "connect") stopQrCamera();
+  }
+  tabs.forEach((t) => t.addEventListener("click", () => switchTab(t.getAttribute("data-tab"))));
+
+  function updateChatHeader() {
+    const dot = document.getElementById("chat-dot");
+    const lbl = document.getElementById("chat-target-label");
+    const moreSum = document.getElementById("more-model-summary");
+    if (activeBackend === "ondevice" && loadedModelId) {
+      const m = ONDEVICE_MODELS.find((x) => x.id === loadedModelId) || selectedModel;
+      dot.className = "dot";
+      lbl.textContent = m.name + " · On-Phone (" + (loadedDevice || "local").toUpperCase() + ")";
+      moreSum.textContent = m.name + " running directly on your phone (" + (loadedDevice || "local").toUpperCase() + ", $0, offline-capable).";
+    } else if (activeBackend === "remote" && remoteUrl) {
+      let host = remoteUrl;
+      try { host = new URL(remoteUrl).host; } catch {}
       dot.className = "dot blue";
-      lbl.textContent = "Live · " + mdl + " @ " + host;
-      sub.textContent = "Chat · " + mdl;
+      lbl.textContent = (remoteModel || "Remote") + " @ " + host;
+      moreSum.textContent = "Connected to remote endpoint " + host + ".";
     } else {
-      dot.className = "dot ok";
-      lbl.textContent = "Built-in Offline Agent · Tap Model for Live LLM";
-      sub.textContent = "Offline Agent · Tier " + deviceProfile.tier;
+      dot.className = "dot warn";
+      lbl.textContent = "No model loaded — tap Model to set up";
+      moreSum.textContent = "Tap below to scan your phone and load a local on-device model.";
     }
   }
 
-  // ── LIVE AGENT CHAT ENGINE (OpenAI SSE Streaming + Built-in Offline Agent) ──
-  var chatFeed = document.getElementById("chat-feed");
-  var chatInput = document.getElementById("chat-input");
-  var chatSendBtn = document.getElementById("chat-send-btn");
-  var chatAbort = null;
+  // ── Live Chat (Real On-Device Worker OR Remote HTTPS Endpoint) ────────────
+  const chatFeed = document.getElementById("chat-feed");
+  const chatInput = document.getElementById("chat-input");
+  const chatSendBtn = document.getElementById("chat-send-btn");
+  let chatHistory = [];
 
-  var chatHistory = [];
-  try { chatHistory = JSON.parse(localStorage.getItem("gnomon.mobile.chatHistory") || "[]"); } catch (e) { chatHistory = []; }
-  if (!Array.isArray(chatHistory) || !chatHistory.length) {
-    chatHistory = [{
-      role: "assistant",
-      text: "Welcome to Gnomon Mobile. You can chat with me right now:\n\n• Type /scan to detect your phone hardware & optimal small LLM\n• Type /recipe to build a scheduled security/watchdog workflow\n• Type /remote to pair your RTX 5090, GX10, or laptop\n• Or tap Model above to connect your local Ollama, RTX 5090 Augur, or Cloud endpoint for live streaming AI chat.",
-      meta: "Built-in Gnomon Agent · 0 MB offline"
-    }];
-  }
-
-  function persistChat() {
-    localStorage.setItem("gnomon.mobile.chatHistory", JSON.stringify(chatHistory.slice(-40)));
-  }
-
-  function scrollChatToBottom() {
-    setTimeout(function () { window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" }); }, 30);
+  function resetChatGreeting() {
+    const label = activeBackend === "ondevice"
+      ? (ONDEVICE_MODELS.find((m) => m.id === loadedModelId)?.name || "Local model") + " is loaded and running directly on your phone ($0, zero server). Ask me anything!"
+      : (activeBackend === "remote" ? "Connected to " + remoteUrl + ". Ask anything!" : "Tap Model above to load an on-phone model or Connect to your computer.");
+    chatHistory = [{ role: "assistant", greeting: true, text: label, meta: activeBackend === "ondevice" ? "On-Phone " + (loadedDevice || "local").toUpperCase() : "Gnomon Mobile" }];
+    renderChat();
   }
 
   function renderChat() {
+    if (!chatHistory.length) resetChatGreeting();
+    const starters = document.querySelector(".starter-strip");
+    if (starters) starters.hidden = chatHistory.length > 1;
     chatFeed.innerHTML = "";
-    chatHistory.forEach(function (m, idx) {
-      var wrap = document.createElement("div");
+    chatHistory.forEach((m, idx) => {
+      const wrap = document.createElement("div");
       wrap.className = "msg " + (m.role === "user" ? "user" : "assistant");
-      var bub = document.createElement("div");
+      const bub = document.createElement("div");
       bub.className = "bubble";
       bub.textContent = m.text;
       wrap.appendChild(bub);
       if (m.role === "assistant") {
-        var meta = document.createElement("div");
+        const meta = document.createElement("div");
         meta.className = "msg-meta";
-        var sp = document.createElement("span");
-        sp.textContent = m.meta || "Gnomon";
-        var cp = document.createElement("button");
+        const sp = document.createElement("span");
+        sp.textContent = m.meta || "";
+        const cp = document.createElement("button");
         cp.type = "button";
         cp.textContent = "Copy";
-        cp.addEventListener("click", function () { copyText(chatHistory[idx].text, "Reply copied ✓"); });
+        cp.addEventListener("click", () => copyText(chatHistory[idx].text, "Copied ✓"));
         meta.appendChild(sp);
         meta.appendChild(cp);
         wrap.appendChild(meta);
       }
       chatFeed.appendChild(wrap);
     });
-    scrollChatToBottom();
+    setTimeout(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" }), 25);
   }
 
-  function handleBuiltInCommand(text) {
-    var lower = text.trim().toLowerCase();
-    var model = MODEL_CATALOG.find(function (m) { return m.id === selectedModelId; }) || MODEL_CATALOG[2];
-    if (lower === "/scan" || /scan.*phone|hardware|my phone/.test(lower)) {
-      return "Phone Scan Summary:\n"
-        + "• Platform: " + deviceProfile.platform + " (Tier " + deviceProfile.tier + ")\n"
-        + "• GPU: " + (deviceProfile.hasWebGpu ? "WebGPU Active" : "WebGL") + " (" + deviceProfile.gpuName + ")\n"
-        + "• RAM & Cores: " + (deviceProfile.ramGb ? deviceProfile.ramGb + " GB" : "~" + deviceProfile.estRamGb + " GB est") + " · " + deviceProfile.cores + " cores\n"
-        + "• Free Storage: " + (deviceProfile.freeGb !== null ? deviceProfile.freeGb + " GB" : "Browser managed") + "\n"
-        + "• Recommended Local Model: " + model.name + " (" + (model.sizeGb ? model.sizeGb + " GB" : "0 MB") + ", " + model.tps + ")\n\n"
-        + "Tap the Setup tab to switch models or wire a live local/GPU/cloud chat endpoint.";
-    }
-    if (lower === "/models" || /best.*model|local model/.test(lower)) {
-      return "Ranked Models for Your Phone (Tier " + deviceProfile.tier + "):\n" + MODEL_CATALOG.map(function (m) {
-        var f = fitOf(m);
-        return "• " + m.name + " [" + f.label + "] — " + (m.sizeGb ? m.sizeGb + " GB" : "0 MB") + " · " + m.role;
-      }).join("\n") + "\n\nRun Command:\n" + buildRuntimeCommand();
-    }
-    if (lower === "/recipe" || /recipe|nightly|schedule/.test(lower)) {
-      return "Synced Gnomon Recipe (.gnomon/recipes/mobile-" + selectedUseCaseId + ".toml):\n\n" + buildSyncedToml() + "\n\nRun / sync:\n" + buildRuntimeCommand();
-    }
-    if (lower === "/remote" || /connect.*computer|rtx|5090|gx10|terminal/.test(lower)) {
-      return "Track Your Computer / GPU Workstation:\n"
-        + "1. On your RTX 5090, GX10, or laptop, run:\n   gnomon remote --via tailscale\n"
-        + "2. Point your phone camera at the terminal QR (or open the Remote tab → Scan QR).\n"
-        + "3. For live AI chat directly inside this tab, open Setup → tap 'My RTX 5090 Augur' (or enter your endpoint URL) → tap 'Use in Chat →'.";
-    }
-    if (lower === "/decide" || /escalat|conformal/.test(lower)) {
-      var kv = Number(document.getElementById("m-kv").value);
-      var ent = Number(document.getElementById("m-ent").value);
-      var spec = Number(document.getElementById("m-spec").value);
-      var stall = Number(document.getElementById("m-stall").value);
-      var risk = Math.min(1, 0.25 * (kv / 100) + 0.35 * Math.min(1, ent / 2.2) + 0.20 * (1 - spec) + 0.20 * Math.min(1, stall / 4));
-      return "Offline Conformal Escalation Decision (α = 0.05, cutoff = 0.62):\n"
-        + "• Verdict: " + (risk >= 0.62 ? "ESCALATE TO CLOUD" : "KEEP LOCAL ($0)") + "\n"
-        + "• Risk Score: " + risk.toFixed(3) + "\n"
-        + "• Signals: KV " + kv + "% · Entropy " + ent.toFixed(2) + " · Spec Accept " + spec.toFixed(2) + " · Stalls " + stall + "\n\n"
-        + "Adjust sliders live in the Decide tab.";
-    }
-    if (lower === "/help") {
-      return "Available Slash Commands (work 100% offline):\n"
-        + "• /scan — probe phone GPU, RAM, storage & pick optimal local model\n"
-        + "• /models — list ranked phone models & setup command\n"
-        + "• /recipe — generate synced .gnomon/recipes/mobile-*.toml\n"
-        + "• /remote — connect your RTX 5090 / GX10 / laptop\n"
-        + "• /decide — run offline conformal escalation check\n\n"
-        + "To chat with a full live LLM (Ollama on Android, RTX 5090 Augur over Tailscale, or OpenRouter/Cloud), tap 'Model' above.";
-    }
-    return null;
-  }
-
-  function setStreamingUi(active) {
-    chatSendBtn.classList.toggle("stop", active);
-    chatSendBtn.setAttribute("aria-label", active ? "Stop generation" : "Send message");
-    chatSendBtn.innerHTML = active
+  function setBusy(on) {
+    generating = on;
+    chatSendBtn.classList.toggle("stop", on);
+    chatSendBtn.innerHTML = on
       ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>'
       : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>';
   }
 
-  async function sendChatMessage(rawText) {
-    var text = (rawText || "").trim();
+  async function sendChat(raw) {
+    const text = (raw || "").trim();
     if (!text) return;
-    if (chatAbort) { chatAbort.abort(); chatAbort = null; setStreamingUi(false); return; }
+    if (generating) {
+      if (remoteAbort) { remoteAbort.abort(); remoteAbort = null; }
+      return;
+    }
+    if (activeBackend === "none") {
+      reopenOnboard();
+      return;
+    }
 
-    chatHistory.push({ role: "user", text: text });
+    chatHistory.push({ role: "user", text });
     chatInput.value = "";
     chatInput.style.height = "auto";
+    const entry = { role: "assistant", text: "Thinking…", meta: activeBackend === "ondevice" ? "Generating on phone…" : "Streaming…" };
+    chatHistory.push(entry);
     renderChat();
 
-    // Always handle explicit slash commands locally in 0 ms
-    if (text.startsWith("/")) {
-      var cmdReply = handleBuiltInCommand(text) || handleBuiltInCommand("/help");
-      chatHistory.push({ role: "assistant", text: cmdReply, meta: "Local Gnomon Command · 0 ms" });
-      persistChat();
-      renderChat();
+    const bubbles = chatFeed.querySelectorAll(".msg.assistant .bubble");
+    const metas = chatFeed.querySelectorAll(".msg.assistant .msg-meta span");
+    const activeBub = bubbles[bubbles.length - 1];
+    const activeMeta = metas[metas.length - 1];
+    const t0 = performance.now();
+    setBusy(true);
+
+    const wireMsgs = [
+      { role: "system", content: "You are a concise, helpful AI coding assistant." },
+      ...chatHistory.slice(0, -1).filter((m) => !m.greeting).slice(-6).map((m) => ({ role: m.role, content: m.text }))
+    ];
+
+    if (activeBackend === "ondevice") {
+      const w = getWorker();
+      const onMsg = (ev) => {
+        const d = ev.data;
+        if (d.type === "token") {
+          entry.text = d.text;
+          if (activeBub) activeBub.textContent = d.text;
+        } else if (d.type === "done") {
+          w.removeEventListener("message", onMsg);
+          const sec = Math.max(0.05, (performance.now() - t0) / 1000);
+          const tok = Math.max(1, Math.round((d.text || "").length / 4));
+          entry.text = d.text || "(empty)";
+          entry.meta = (loadedDevice || "local").toUpperCase() + " · " + (tok / sec).toFixed(1) + " tok/s · " + sec.toFixed(1) + "s · $0";
+          if (activeBub) activeBub.textContent = entry.text;
+          if (activeMeta) activeMeta.textContent = entry.meta;
+          setBusy(false);
+        } else if (d.type === "gen_error") {
+          w.removeEventListener("message", onMsg);
+          entry.text = "Local generation error: " + d.message;
+          entry.meta = "Error";
+          if (activeBub) activeBub.textContent = entry.text;
+          if (activeMeta) activeMeta.textContent = entry.meta;
+          setBusy(false);
+        }
+      };
+      w.addEventListener("message", onMsg);
+      w.postMessage({ type: "generate", messages: wireMsgs, maxTokens: 200 });
       return;
     }
 
-    // If no live LLM endpoint is configured yet, answer with built-in assistant + 1-tap guidance
-    if (!chatEndpointUrl) {
-      var builtIn = handleBuiltInCommand(text);
-      var reply = builtIn || (
-        "No live LLM endpoint is connected yet — you are currently in Built-in Offline Agent mode.\n\n"
-        + "To chat live with a full AI model from your phone:\n"
-        + "1. Tap 'Model' above (or the Setup tab)\n"
-        + "2. Pick 'Phone Ollama (127.0.0.1)', 'My RTX 5090 Augur', or 'OpenRouter Cloud'\n"
-        + "3. Tap 'Use in Chat →'\n\n"
-        + "Or try /scan, /models, /recipe, /remote, or /decide right here offline!"
-      );
-      chatHistory.push({ role: "assistant", text: reply, meta: "Built-in Offline Agent · tap Model to connect LLM" });
-      persistChat();
-      renderChat();
-      return;
-    }
-
-    // Live OpenAI-compatible SSE streaming call
-    var assistantEntry = { role: "assistant", text: "…", meta: "Connecting to " + (chatModelId || "endpoint") + "…" };
-    chatHistory.push(assistantEntry);
-    renderChat();
-    var bubbles = chatFeed.querySelectorAll(".msg.assistant .bubble");
-    var metas = chatFeed.querySelectorAll(".msg.assistant .msg-meta span");
-    var activeBubble = bubbles[bubbles.length - 1];
-    var activeMeta = metas[metas.length - 1];
-
-    chatAbort = new AbortController();
-    setStreamingUi(true);
-    var t0 = performance.now();
-    var chunks = 0;
-
+    // Remote HTTPS OpenAI-compatible SSE streaming
+    remoteAbort = new AbortController();
     try {
-      var headers = { "Content-Type": "application/json" };
-      if (chatApiKey) headers["Authorization"] = "Bearer " + chatApiKey;
-      var wireMsgs = [
-        { role: "system", content: "You are Gnomon Mobile, a concise, accurate coding & governance assistant synced with Gnomon v0.6.14." }
-      ].concat(chatHistory.slice(-11, -1).map(function (m) {
-        return { role: m.role === "user" ? "user" : "assistant", content: m.text };
-      }));
-
-      var res = await fetch(chatEndpointUrl, {
+      const headers = { "Content-Type": "application/json" };
+      if (remoteKey) headers["Authorization"] = "Bearer " + remoteKey;
+      const res = await fetch(remoteUrl, {
         method: "POST",
-        headers: headers,
-        signal: chatAbort.signal,
-        body: JSON.stringify({
-          model: chatModelId || "auto",
-          stream: true,
-          messages: wireMsgs
-        })
+        headers,
+        signal: remoteAbort.signal,
+        body: JSON.stringify({ model: remoteModel || "auto", stream: true, messages: wireMsgs })
       });
-
-      if (!res.ok) {
-        var errTxt = await res.text().catch(function () { return ""; });
-        throw new Error("HTTP " + res.status + (errTxt ? ": " + errTxt.slice(0, 180) : ""));
-      }
-
-      var kvHdr = res.headers.get("x-augur-kv-used-pct");
-      var ct = (res.headers.get("content-type") || "").toLowerCase();
-      var full = "";
-
-      if (ct.indexOf("text/event-stream") !== -1 && res.body && res.body.getReader) {
-        var reader = res.body.getReader();
-        var dec = new TextDecoder();
-        var buf = "";
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      let full = "";
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      if (ct.includes("text/event-stream") && res.body) {
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "";
         while (true) {
-          var part = await reader.read();
-          if (part.done) break;
-          buf += dec.decode(part.value, { stream: true });
-          var lines = buf.split("\n");
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split("\n");
           buf = lines.pop() || "";
-          for (var i = 0; i < lines.length; i++) {
-            var line = lines[i].trim();
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
             if (!line.startsWith("data:")) continue;
-            var payload = line.slice(5).trim();
-            if (!payload || payload === "[DONE]") continue;
+            const p = line.slice(5).trim();
+            if (!p || p === "[DONE]") continue;
             try {
-              var obj = JSON.parse(payload);
-              var delta = obj.choices && obj.choices[0] && obj.choices[0].delta;
-              if (delta && typeof delta.content === "string") {
-                full += delta.content;
-                chunks++;
-                assistantEntry.text = full;
-                if (activeBubble) activeBubble.textContent = full;
+              const j = JSON.parse(p);
+              const c = j.choices?.[0]?.delta?.content;
+              if (typeof c === "string") {
+                full += c;
+                entry.text = full;
+                if (activeBub) activeBub.textContent = full;
               }
-            } catch (e) {}
+            } catch {}
           }
         }
       } else {
-        var json = await res.json();
-        full = (json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content) || JSON.stringify(json);
-        assistantEntry.text = full;
-        if (activeBubble) activeBubble.textContent = full;
+        const j = await res.json();
+        full = j.choices?.[0]?.message?.content || JSON.stringify(j);
+        entry.text = full;
+        if (activeBub) activeBub.textContent = full;
       }
-
-      var sec = Math.max(0.05, (performance.now() - t0) / 1000);
-      var estTok = Math.max(1, Math.round(full.length / 4));
-      var tps = (estTok / sec).toFixed(1);
-      assistantEntry.text = full || "(empty reply)";
-      assistantEntry.meta = (chatModelId || "LLM") + " · " + tps + " tok/s · " + sec.toFixed(1) + "s" + (kvHdr ? " · KV " + kvHdr + "%" : "");
-      if (activeBubble) activeBubble.textContent = assistantEntry.text;
-      if (activeMeta) activeMeta.textContent = assistantEntry.meta;
+      const sec = Math.max(0.05, (performance.now() - t0) / 1000);
+      entry.meta = (remoteModel || "Remote") + " · " + sec.toFixed(1) + "s";
+      if (activeMeta) activeMeta.textContent = entry.meta;
     } catch (err) {
-      if (err && err.name === "AbortError") {
-        assistantEntry.meta = "Stopped by user";
-      } else {
-        assistantEntry.text = "Could not reach " + chatEndpointUrl + "\n(" + (err && err.message ? err.message : String(err)) + ")\n\n"
-          + "Tips:\n• For local Ollama/Augur from HTTPS, enable CORS or expose via `gnomon remote --via tailscale`\n• Or tap 'Model' above to switch to Built-in Offline Agent or OpenRouter.";
-        assistantEntry.meta = "Endpoint unreachable";
-      }
-      if (activeBubble) activeBubble.textContent = assistantEntry.text;
-      if (activeMeta) activeMeta.textContent = assistantEntry.meta;
+      entry.text = "Remote endpoint error: " + (err && err.message ? err.message : String(err));
+      entry.meta = "Unreachable";
+      if (activeBub) activeBub.textContent = entry.text;
+      if (activeMeta) activeMeta.textContent = entry.meta;
     } finally {
-      chatAbort = null;
-      setStreamingUi(false);
-      persistChat();
-      scrollChatToBottom();
+      remoteAbort = null;
+      setBusy(false);
     }
   }
 
-  chatSendBtn.addEventListener("click", function () {
-    if (chatAbort) { chatAbort.abort(); chatAbort = null; setStreamingUi(false); return; }
-    sendChatMessage(chatInput.value);
+  chatSendBtn.addEventListener("click", () => sendChat(chatInput.value));
+  chatInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(chatInput.value); }
   });
-  chatInput.addEventListener("keydown", function (e) {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      sendChatMessage(chatInput.value);
-    }
+  chatInput.addEventListener("input", () => {
+    chatInput.style.height = "auto";
+    chatInput.style.height = Math.min(110, chatInput.scrollHeight) + "px";
   });
-  chatInput.addEventListener("input", function () {
-    this.style.height = "auto";
-    this.style.height = Math.min(110, this.scrollHeight) + "px";
+  document.querySelectorAll(".starter-chip").forEach((c) => {
+    c.addEventListener("click", () => sendChat(c.getAttribute("data-prompt")));
   });
-  document.querySelectorAll("#starter-strip .starter-chip").forEach(function (c) {
-    c.addEventListener("click", function () { sendChatMessage(c.getAttribute("data-prompt")); });
-  });
-  document.getElementById("chat-config-btn").addEventListener("click", function () { switchTab("setup"); });
-  document.getElementById("chat-clear-btn").addEventListener("click", function () {
-    chatHistory = [{
-      role: "assistant",
-      text: "Started a fresh session. Ask anything, or run /scan, /models, /recipe, /remote, or /decide.",
-      meta: "New session"
-    }];
-    persistChat();
-    renderChat();
-    showToast("New chat started");
-  });
-  document.getElementById("chat-export-btn").addEventListener("click", function () {
-    var jsonl = chatHistory.map(function (m, i) {
-      return JSON.stringify({ seq: i + 1, role: m.role, text: m.text, meta: m.meta || "" });
-    }).join("\n");
-    document.getElementById("audit-input").value = jsonl;
-    switchTab("audit");
-    document.getElementById("hash-btn").click();
-    showToast("Loaded chat trail into SHA-256 Verifier ✓");
-  });
+  document.getElementById("chat-clear-btn").addEventListener("click", () => { resetChatGreeting(); showToast("New chat"); });
+  document.getElementById("chat-switch-btn").addEventListener("click", reopenOnboard);
+  document.getElementById("btn-reopen-onboard").addEventListener("click", reopenOnboard);
 
-  // ── Setup Tab: Endpoint Presets, 3-Mode Switcher & Hardware Scan ──────────
-  document.querySelectorAll("#endpoint-presets .chip").forEach(function (c) {
-    c.addEventListener("click", function () {
-      elEpUrl.value = c.getAttribute("data-ep") || "";
-      elChatModel.value = c.getAttribute("data-model") || "";
-      showToast("Preset loaded — tap Use in Chat →");
-    });
-  });
-
-  function saveChatEndpointAndOpen() {
-    chatEndpointUrl = (elEpUrl.value || "").trim();
-    chatModelId = (elChatModel.value || "").trim();
-    chatApiKey = (elApiKey.value || "").trim();
-    localStorage.setItem("gnomon.mobile.chatUrl", chatEndpointUrl);
-    localStorage.setItem("gnomon.mobile.chatModel", chatModelId);
-    localStorage.setItem("gnomon.mobile.chatKey", chatApiKey);
-    updateChatTargetBar();
-    showToast(chatEndpointUrl ? "Chat wired to " + (chatModelId || "endpoint") + " ✓" : "Using Built-in Offline Agent ✓");
-    switchTab("chat");
-  }
-  document.getElementById("btn-apply-chat-ep").addEventListener("click", saveChatEndpointAndOpen);
-  document.getElementById("btn-save-open-chat").addEventListener("click", saveChatEndpointAndOpen);
-
-  var MODE_COPY = {
-    local: { title: "Put a Local Model to Work on Your Phone", desc: "Scans GPU, RAM, CPU & storage, picks the optimal local small model, wires live Chat, and generates a scheduled recipe.", showModels: true },
-    computer: { title: "Connect Your Computer & Chat / Track Live", desc: "Point live Chat to your RTX 5090 Augur / Ollama workstation or pair `gnomon remote` QR to track terminal turns & 24h jobs.", showModels: false },
-    node: { title: "Run Phone as a Multi-Agent Team Node", desc: "Join as an active mobile triage & approval node between Claude Code, Codex, OpenCode, Goose, Hermes & Gnomon via `gnomon team` + `mcp serve`.", showModels: true }
-  };
-  var segBtns = document.querySelectorAll(".seg-btn[data-mode]");
-  function renderMode(mode) {
-    activeMode = mode;
-    localStorage.setItem("gnomon.mobile.mode", mode);
-    var cfg = MODE_COPY[mode] || MODE_COPY.local;
-    segBtns.forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-mode") === mode); });
-    document.getElementById("hero-title").textContent = cfg.title;
-    document.getElementById("hero-desc").textContent = cfg.desc;
-    document.getElementById("card-models").hidden = !cfg.showModels;
-    generateBundle(true);
-  }
-  segBtns.forEach(function (b) { b.addEventListener("click", function () { renderMode(b.getAttribute("data-mode")); }); });
-
-  function probeWebGLRenderer() {
-    try {
-      var c = document.createElement("canvas");
-      var gl = c.getContext("webgl2") || c.getContext("webgl");
-      if (!gl) return null;
-      var ext = gl.getExtension("WEBGL_debug_renderer_info");
-      return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-    } catch (e) { return null; }
-  }
-
-  function fitOf(model) {
-    if (model.sizeGb === 0) return { cls: "opt", label: "Always Ready", rank: 1 };
-    var ram = deviceProfile.estRamGb;
-    var hasSpace = deviceProfile.freeGb === null || deviceProfile.freeGb >= model.sizeGb * 1.4;
-    if (!hasSpace) return { cls: "no", label: "Low Storage", rank: 4 };
-    if (ram >= model.minRamGb && (!model.needsGpu || deviceProfile.hasWebGpu || isIos)) return { cls: "opt", label: "Optimal Fit", rank: 0 };
-    if (ram >= model.minRamGb - 2) return { cls: "tight", label: "Tight RAM", rank: 2 };
-    return { cls: "no", label: "Too Heavy", rank: 3 };
-  }
-
-  function renderModels() {
-    var list = document.getElementById("model-list");
-    list.innerHTML = "";
-    MODEL_CATALOG.forEach(function (m) {
-      var fit = fitOf(m);
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "opt-item" + (m.id === selectedModelId ? " selected" : "") + (fit.cls === "no" ? " heavy" : "");
-      btn.innerHTML =
-        '<div class="opt-top"><span class="opt-name">' + m.name + '</span><span class="badge ' + fit.cls + '">' + fit.label + '</span></div>' +
-        '<div class="opt-meta"><span>' + (m.sizeGb ? m.sizeGb + ' GB' : '0 MB') + '</span><span>·</span><span>' + m.tps + '</span><span>·</span><span>' + m.role + '</span></div>';
-      btn.addEventListener("click", function () {
-        selectedModelId = m.id;
-        localStorage.setItem("gnomon.mobile.model", m.id);
-        if (m.ollamaTag && !chatEndpointUrl) elChatModel.value = m.ollamaTag;
-        renderModels();
-        generateBundle(true);
-      });
-      list.appendChild(btn);
-    });
-  }
-
-  function renderUseCases() {
-    var list = document.getElementById("usecase-list");
-    list.innerHTML = "";
-    USE_CASES.forEach(function (u) {
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "opt-item" + (u.id === selectedUseCaseId ? " selected" : "");
-      btn.innerHTML =
-        '<div class="opt-top"><span class="opt-name">' + u.name + '</span><span class="badge fit">' + u.badge + '</span></div>' +
-        '<div class="opt-meta">' + u.desc + '</div>';
-      btn.addEventListener("click", function () {
-        selectedUseCaseId = u.id;
-        localStorage.setItem("gnomon.mobile.usecase", u.id);
-        renderUseCases();
-        generateBundle(true);
-      });
-      list.appendChild(btn);
-    });
-  }
-
-  var cadenceChips = document.querySelectorAll("#cadence-chips .chip");
-  function renderCadence() {
-    cadenceChips.forEach(function (c) { c.classList.toggle("active", c.getAttribute("data-cadence") === selectedCadence); });
-  }
-  cadenceChips.forEach(function (c) {
-    c.addEventListener("click", function () {
-      selectedCadence = c.getAttribute("data-cadence");
-      localStorage.setItem("gnomon.mobile.cadence", selectedCadence);
-      renderCadence();
-      generateBundle(true);
-    });
-  });
-
-  function buildSyncedToml() {
-    var model = MODEL_CATALOG.find(function (m) { return m.id === selectedModelId; }) || MODEL_CATALOG[2];
-    var uc = USE_CASES.find(function (u) { return u.id === selectedUseCaseId; }) || USE_CASES[0];
-    var epUrl = (elEpUrl.value || "").trim() || "http://127.0.0.1:11434/v1/chat/completions";
-    var isLocal = activeMode === "local";
-    return [
-      "# .gnomon/recipes/mobile-" + uc.id + ".toml",
-      "# Generated by Gnomon Mobile (v0.6.14) · Mode: " + activeMode + " · Tier " + deviceProfile.tier,
-      "",
-      "[recipe]",
-      'name = "mobile-' + uc.id + '"',
-      'description = "' + uc.name + '"',
-      'schedule = "' + selectedCadence + '"',
-      "",
-      "[endpoints." + (isLocal ? "phone_local" : "workstation_remote") + "]",
-      'kind = "openai"',
-      'url = "' + (isLocal ? "http://127.0.0.1:11434/v1/chat/completions" : epUrl) + '"',
-      "",
-      "[roles.phone_node]",
-      'endpoint = "' + (isLocal ? "phone_local" : "workstation_remote") + '"',
-      'model = "' + (elChatModel.value || model.ollamaTag || "conformal-local") + '"',
-      'tools = ["read", "search"]',
-      "",
-      "[roles.phone_node.escalate]",
-      'to = "workstation_gpu"',
-      "conformal_alpha = 0.05",
-      "",
-      "[team]",
-      'board = ".gnomon-team/board.jsonl"',
-      'sync_mcp = "gnomon mcp serve"',
-      "",
-      "[verify]",
-      'command = "' + uc.cmd + '"'
-    ].join("\n");
-  }
-
-  function buildRuntimeCommand() {
-    var model = MODEL_CATALOG.find(function (m) { return m.id === selectedModelId; }) || MODEL_CATALOG[2];
-    var uc = USE_CASES.find(function (u) { return u.id === selectedUseCaseId; }) || USE_CASES[0];
-    if (activeMode === "computer") return "gnomon remote --via tailscale";
-    if (activeMode === "node") return "gnomon team status && gnomon mcp serve & gnomon remote --via tailscale";
-    var sched = selectedCadence === "24h-worktree"
-      ? "gnomon jobs start --max-hours 24 --recipe mobile-" + uc.id
-      : (selectedCadence === "on-demand" ? "gnomon recipe run mobile-" + uc.id : 'gnomon loop add --cron "' + selectedCadence + '" --recipe mobile-' + uc.id);
-    if (isAndroid && model.ollamaTag) {
-      return "pkg install -y nodejs-lts git ollama && ollama serve & sleep 2 && ollama pull " + model.ollamaTag + " && npm i -g gnomon-harness && " + sched;
-    }
-    if (isIos && model.hfRepo) {
-      return "# iOS on-device weights (" + model.sizeGb + " GB): PocketPal AI / MLC Chat → " + model.hfRepo + "\n# Sync on workstation:\n" + sched;
-    }
-    return (model.ollamaTag ? "ollama pull " + model.ollamaTag + " && " : "") + sched;
-  }
-
-  function generateBundle(silent) {
-    var model = MODEL_CATALOG.find(function (m) { return m.id === selectedModelId; }) || MODEL_CATALOG[2];
-    var uc = USE_CASES.find(function (u) { return u.id === selectedUseCaseId; }) || USE_CASES[0];
-    document.getElementById("hw-active").textContent = activeMode === "computer" ? "Remote Tracker" : model.name.replace(" (q4)", "");
-    document.getElementById("hw-active-sub").textContent = uc.badge + " · " + selectedCadence;
-    document.getElementById("config-output").textContent = buildSyncedToml();
-    document.getElementById("bundle-box").hidden = false;
-    if (!silent) showToast("Synced recipe ready ✓");
-  }
-
-  async function runOneClickScan(silent) {
-    var fill = document.getElementById("scan-fill");
-    var state = document.getElementById("hero-state");
-    var dot = document.getElementById("hero-dot");
-    fill.style.width = "35%";
-
-    var hasWebGpu = false;
-    var gpuName = probeWebGLRenderer() || "CPU / Software";
-    var maxBufMb = 0;
-    if (navigator.gpu && navigator.gpu.requestAdapter) {
-      try {
-        var adapter = await navigator.gpu.requestAdapter();
-        if (adapter) {
-          hasWebGpu = true;
-          var info = adapter.info || {};
-          gpuName = info.description || info.device || info.architecture || info.vendor || gpuName || "WebGPU Active";
-          if (adapter.limits && adapter.limits.maxBufferSize) maxBufMb = Math.round(adapter.limits.maxBufferSize / (1024 * 1024));
-        }
-      } catch (e) {}
-    }
-    fill.style.width = "70%";
-
-    var ramGb = navigator.deviceMemory || null;
-    var cores = navigator.hardwareConcurrency || 4;
-    var estRamGb = ramGb || (isIos ? (cores >= 6 ? 8 : 6) : (cores >= 8 ? 8 : 4));
-    var freeGb = null;
-    if (navigator.storage && navigator.storage.estimate) {
-      try {
-        var est = await navigator.storage.estimate();
-        if (est && typeof est.quota === "number") freeGb = +(((est.quota - (est.usage || 0)) / (1024 * 1024 * 1024))).toFixed(1);
-      } catch (e) {}
-    }
-
-    var tier = (hasWebGpu && estRamGb >= 8) ? "A" : (estRamGb >= 6 ? "B" : "C");
-    deviceProfile = {
-      scanned: true,
-      platform: isIos ? "iOS / iPadOS" : (isAndroid ? "Android" : "Desktop / Mobile Web"),
-      hasWebGpu: hasWebGpu,
-      gpuName: String(gpuName).replace(/ANGLE \(([^)]+)\)/, "$1").slice(0, 30),
-      maxBufMb: maxBufMb,
-      ramGb: ramGb,
-      estRamGb: estRamGb,
-      cores: cores,
-      freeGb: freeGb,
-      tier: tier
-    };
-
-    document.getElementById("hw-gpu").textContent = hasWebGpu ? "WebGPU ✓" : (gpuName ? "WebGL" : "CPU");
-    document.getElementById("hw-gpu-sub").textContent = deviceProfile.gpuName;
-    document.getElementById("hw-mem").textContent = (ramGb ? ramGb + " GB" : "~" + estRamGb + " GB") + " · " + cores + "c";
-    document.getElementById("hw-os-sub").textContent = deviceProfile.platform;
-    document.getElementById("hw-storage").textContent = freeGb !== null ? freeGb + " GB free" : "Browser managed";
-
-    var tierBadge = document.getElementById("tier-badge");
-    tierBadge.textContent = "Tier " + tier + (tier === "A" ? " · Flagship" : (tier === "B" ? " · Mid-Range" : " · Compact"));
-    tierBadge.className = "badge " + (tier === "A" ? "opt" : (tier === "B" ? "fit" : "tight"));
-
-    var best = MODEL_CATALOG.find(function (m) { return fitOf(m).rank === 0; }) || MODEL_CATALOG[MODEL_CATALOG.length - 1];
-    selectedModelId = best.id;
-    renderModels();
-    generateBundle(true);
-    updateChatTargetBar();
-
-    fill.style.width = "100%";
-    dot.classList.add("ok");
-    state.textContent = "Scanned · Optimal: " + best.name;
-    if (!silent) showToast("Phone scanned → " + best.name + " ✓");
-  }
-
-  document.getElementById("btn-oneclick-scan").addEventListener("click", function () { runOneClickScan(false); });
-  document.getElementById("btn-generate-bundle").addEventListener("click", function () { generateBundle(false); });
-  document.getElementById("btn-copy-toml").addEventListener("click", function () { copyText(document.getElementById("config-output").textContent, "Recipe TOML copied ✓"); });
-  document.getElementById("btn-copy-runtime").addEventListener("click", function () { copyText(buildRuntimeCommand(), "Run command copied ✓"); });
-  document.getElementById("btn-download-toml").addEventListener("click", function () {
-    var blob = new Blob([buildSyncedToml() + "\n"], { type: "text/plain" });
-    var a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "mobile-" + selectedUseCaseId + ".toml";
-    a.click();
-    showToast("Downloaded mobile-" + selectedUseCaseId + ".toml");
-  });
-  document.getElementById("btn-native-share").addEventListener("click", async function () {
-    var payload = buildSyncedToml() + "\n\n# Run / sync:\n" + buildRuntimeCommand();
-    if (navigator.share) {
-      try { await navigator.share({ title: "Gnomon Mobile Node Config", text: payload }); showToast("Shared ✓"); return; } catch (e) {}
-    }
-    copyText(payload, "Full sync bundle copied ✓");
-  });
-
-  // Live Endpoint Probe
-  async function probeEndpointUrl(rawUrl, outEl, badgeEl) {
-    outEl.hidden = false;
-    var trimmed = (rawUrl || "").trim();
-    if (!trimmed) { outEl.textContent = "Enter an endpoint URL first."; return; }
-    try {
-      var u = new URL(trimmed);
-      var target = u.origin + "/v1/models";
-      outEl.textContent = "Probing " + target + " …";
-      var t0 = performance.now();
-      var ctrl = new AbortController();
-      var timer = setTimeout(function () { ctrl.abort(); }, 4500);
-      var res = await fetch(target, { signal: ctrl.signal });
-      clearTimeout(timer);
-      var ms = Math.round(performance.now() - t0);
-      if (res.ok) {
-        var json = await res.json().catch(function () { return null; });
-        var firstModel = json && Array.isArray(json.data) && json.data[0] ? json.data[0].id : null;
-        if (firstModel && !elChatModel.value) elChatModel.value = firstModel;
-        var models = json && Array.isArray(json.data) ? json.data.slice(0, 4).map(function (m) { return m.id; }).join(", ") : "reachable";
-        outEl.textContent = "✓ Endpoint LIVE (" + ms + " ms)\n  Models: " + models;
-        if (badgeEl) { badgeEl.textContent = "Online · " + ms + "ms"; badgeEl.className = "badge opt"; }
-        saveRecentHost(u.origin);
-      } else {
-        outEl.textContent = "Reachable (" + res.status + ", " + ms + " ms).";
-        if (badgeEl) { badgeEl.textContent = "HTTP " + res.status; badgeEl.className = "badge tight"; }
-      }
-    } catch (err) {
-      outEl.textContent = "Probe blocked (CORS/TLS or offline): " + err.message;
-      if (badgeEl) { badgeEl.textContent = "Check CORS"; badgeEl.className = "badge tight"; }
-    }
-  }
-  document.getElementById("btn-probe-setup-ep").addEventListener("click", function () {
-    probeEndpointUrl(elEpUrl.value, document.getElementById("setup-ep-probe-out"), document.getElementById("ep-status"));
-  });
-
-  // ── Remote Tab & Camera QR ────────────────────────────────────────────────
-  var remoteInput = document.getElementById("remote-url");
-  var remoteStatus = document.getElementById("remote-status");
-  var qrBox = document.getElementById("qr-container");
-  var qrVideo = document.getElementById("qr-video");
-  var qrStream = null;
-  var qrLoop = null;
-
-  document.querySelectorAll("#cmd-shortcuts [data-copy]").forEach(function (btn) {
-    btn.addEventListener("click", function () { copyText(btn.getAttribute("data-copy"), "Command copied ✓"); });
-  });
-
-  function loadRecents() {
-    try { return JSON.parse(localStorage.getItem("gnomon.mobile.recents") || "[]"); } catch (e) { return []; }
-  }
-  function saveRecentHost(origin) {
-    var list = loadRecents().filter(function (x) { return x !== origin; });
-    list.unshift(origin);
-    localStorage.setItem("gnomon.mobile.recents", JSON.stringify(list.slice(0, 5)));
-    renderRecents();
-  }
-  function renderRecents() {
-    var wrap = document.getElementById("recent-list");
-    var list = loadRecents();
-    wrap.innerHTML = "";
-    if (!list.length) {
-      wrap.innerHTML = '<div class="small">No workstations paired yet. Run <code>gnomon remote</code> on your GPU box.</div>';
-      return;
-    }
-    list.forEach(function (origin) {
-      var b = document.createElement("button");
-      b.type = "button";
-      b.className = "opt-item";
-      b.innerHTML = '<div class="opt-top"><span class="opt-name">' + origin.replace(/^https?:\/\//, "") + '</span><span class="badge fit">Reconnect</span></div>';
-      b.addEventListener("click", function () { remoteInput.value = origin + "/#k="; remoteInput.focus(); });
-      wrap.appendChild(b);
-    });
-  }
-  renderRecents();
-  document.getElementById("clear-recent-btn").addEventListener("click", function () {
-    localStorage.removeItem("gnomon.mobile.recents");
-    renderRecents();
-  });
+  // ── Connect Tab (QR + Remote Endpoint) ────────────────────────────────────
+  const remoteInput = document.getElementById("remote-url");
+  const remoteStatus = document.getElementById("remote-status");
+  const qrBox = document.getElementById("qr-container");
+  const qrVideo = document.getElementById("qr-video");
+  let qrStream = null;
+  let qrLoop = null;
 
   function stopQrCamera() {
     if (qrLoop) { cancelAnimationFrame(qrLoop); qrLoop = null; }
-    if (qrStream) { qrStream.getTracks().forEach(function (t) { t.stop(); }); qrStream = null; }
+    if (qrStream) { qrStream.getTracks().forEach((t) => t.stop()); qrStream = null; }
     qrBox.hidden = true;
     document.getElementById("toggle-qr-btn").textContent = "Scan QR";
   }
 
-  document.getElementById("open-remote-btn").addEventListener("click", function () {
-    var raw = (remoteInput.value || "").trim();
+  document.getElementById("open-remote-btn").addEventListener("click", () => {
+    const raw = (remoteInput.value || "").trim();
     try {
-      var u = new URL(raw);
+      const u = new URL(raw);
       if (u.protocol !== "https:" && u.hostname !== "127.0.0.1" && u.hostname !== "localhost") {
-        throw new Error("Remote control links must use https:// (or 127.0.0.1 for local dev).");
+        throw new Error("Remote control links must use https://");
       }
-      saveRecentHost(u.origin);
       window.location.href = u.href;
     } catch (err) {
       remoteStatus.hidden = false;
       remoteStatus.textContent = "Invalid link: " + err.message;
     }
   });
-  document.getElementById("probe-remote-btn").addEventListener("click", function () { probeEndpointUrl(remoteInput.value, remoteStatus, null); });
 
   document.getElementById("toggle-qr-btn").addEventListener("click", async function () {
     if (qrStream) { stopQrCamera(); return; }
-    if (!("BarcodeDetector" in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (!("BarcodeDetector" in window) || !navigator.mediaDevices?.getUserMedia) {
       remoteStatus.hidden = false;
-      remoteStatus.textContent = "Tip: point your iPhone or Android native Camera straight at the QR printed by `gnomon remote`!";
+      remoteStatus.textContent = "Tip: point your iPhone/Android native Camera straight at the QR printed by `gnomon remote`.";
       return;
     }
     try {
@@ -1661,18 +1351,18 @@
       await qrVideo.play();
       qrBox.hidden = false;
       this.textContent = "Stop";
-      var detector = new window.BarcodeDetector({ formats: ["qr_code"] });
-      var tick = async function () {
+      const det = new window.BarcodeDetector({ formats: ["qr_code"] });
+      const tick = async () => {
         if (!qrStream) return;
         try {
-          var codes = await detector.detect(qrVideo);
-          if (codes && codes.length && codes[0].rawValue) {
+          const codes = await det.detect(qrVideo);
+          if (codes?.[0]?.rawValue) {
             remoteInput.value = codes[0].rawValue;
             stopQrCamera();
-            showToast("QR captured — tap Open Live Terminal");
+            showToast("QR captured ✓");
             return;
           }
-        } catch (e) {}
+        } catch {}
         qrLoop = requestAnimationFrame(tick);
       };
       qrLoop = requestAnimationFrame(tick);
@@ -1682,85 +1372,137 @@
     }
   });
 
-  // ── Conformal Decision Cockpit ────────────────────────────────────────────
-  var elKv = document.getElementById("m-kv");
-  var elEnt = document.getElementById("m-ent");
-  var elSpec = document.getElementById("m-spec");
-  var elStall = document.getElementById("m-stall");
+  const epUrlEl = document.getElementById("remote-ep-url");
+  const epModelEl = document.getElementById("remote-ep-model");
+  const epKeyEl = document.getElementById("remote-ep-key");
+  epUrlEl.value = remoteUrl;
+  epModelEl.value = remoteModel;
+  epKeyEl.value = remoteKey;
 
-  function evalDecision() {
-    var kv = Number(elKv.value);
-    var ent = Number(elEnt.value);
-    var spec = Number(elSpec.value);
-    var stall = Number(elStall.value);
+  document.querySelectorAll("#remote-presets .chip").forEach((c) => {
+    c.addEventListener("click", () => {
+      epUrlEl.value = c.getAttribute("data-ep") || "";
+      epModelEl.value = c.getAttribute("data-model") || "";
+      showToast("Preset filled");
+    });
+  });
+
+  document.getElementById("btn-use-remote-chat").addEventListener("click", () => {
+    const u = (epUrlEl.value || "").trim();
+    if (!u) return showToast("Enter an https:// endpoint URL first");
+    remoteUrl = u;
+    remoteModel = (epModelEl.value || "").trim();
+    remoteKey = (epKeyEl.value || "").trim();
+    localStorage.setItem("gnomon.mobile.chatUrl", remoteUrl);
+    localStorage.setItem("gnomon.mobile.chatModel", remoteModel);
+    localStorage.setItem("gnomon.mobile.chatKey", remoteKey);
+    activeBackend = "remote";
+    updateChatHeader();
+    resetChatGreeting();
+    switchTab("chat");
+    showToast("Chat connected to remote endpoint ✓");
+  });
+
+  document.getElementById("btn-back-ondevice").addEventListener("click", () => {
+    if (loadedModelId) {
+      activeBackend = "ondevice";
+      updateChatHeader();
+      switchTab("chat");
+      showToast("Switched to on-phone model ✓");
+    } else {
+      reopenOnboard();
+    }
+  });
+
+  // ── More Tab: Recipes, Conformal Router, Audit Verifier ───────────────────
+  let uc = "security-patrol";
+  let cad = "*/30 * * * *";
+  function renderRecipe() {
+    const cmds = {
+      "security-patrol": "gnomon security test --json && gnomon check",
+      "overnight-watchdog": "gnomon jobs start --max-hours 12 && gnomon remote --via tailscale",
+      "team-triage-node": "gnomon team status && gnomon mcp serve"
+    };
+    const toml = [
+      "# .gnomon/recipes/mobile-" + uc + ".toml",
+      "[recipe]",
+      'name = "mobile-' + uc + '"',
+      'schedule = "' + cad + '"',
+      'mobile_model = "' + (loadedModelId || selectedModel.id) + '"',
+      "",
+      "[team]",
+      'board = ".gnomon-team/board.jsonl"',
+      'sync_mcp = "gnomon mcp serve"',
+      "",
+      "[verify]",
+      'command = "' + cmds[uc] + '"'
+    ].join("\n");
+    document.getElementById("recipe-out").textContent = toml;
+  }
+  document.querySelectorAll("#uc-chips .chip").forEach((c) => {
+    c.addEventListener("click", () => {
+      uc = c.getAttribute("data-uc");
+      document.querySelectorAll("#uc-chips .chip").forEach((x) => x.classList.toggle("active", x === c));
+      renderRecipe();
+    });
+  });
+  document.querySelectorAll("#cad-chips .chip").forEach((c) => {
+    c.addEventListener("click", () => {
+      cad = c.getAttribute("data-cad");
+      document.querySelectorAll("#cad-chips .chip").forEach((x) => x.classList.toggle("active", x === c));
+      renderRecipe();
+    });
+  });
+  document.getElementById("btn-copy-recipe").addEventListener("click", () => copyText(document.getElementById("recipe-out").textContent, "Recipe copied ✓"));
+  document.getElementById("btn-share-recipe").addEventListener("click", async () => {
+    const txt = document.getElementById("recipe-out").textContent;
+    if (navigator.share) {
+      try { await navigator.share({ title: "Gnomon Mobile Recipe", text: txt }); return; } catch {}
+    }
+    copyText(txt, "Recipe copied ✓");
+  });
+
+  // Conformal Router
+  const elKv = document.getElementById("m-kv"), elEnt = document.getElementById("m-ent"), elSpec = document.getElementById("m-spec"), elStall = document.getElementById("m-stall");
+  function evalDec() {
+    const kv = Number(elKv.value), ent = Number(elEnt.value), spec = Number(elSpec.value), stall = Number(elStall.value);
     document.getElementById("v-kv").textContent = kv + "%";
     document.getElementById("v-ent").textContent = ent.toFixed(2);
     document.getElementById("v-spec").textContent = spec.toFixed(2);
     document.getElementById("v-stall").textContent = String(stall);
-    var risk = Math.min(1, 0.25 * (kv / 100) + 0.35 * Math.min(1, ent / 2.2) + 0.20 * (1 - spec) + 0.20 * Math.min(1, stall / 4));
-    var escalate = risk >= 0.62;
-    var arc = document.getElementById("gauge-arc");
-    arc.style.strokeDashoffset = String((251.3 * (1 - risk)).toFixed(1));
-    arc.style.stroke = escalate ? "#F0B45A" : "#72C87A";
+    const risk = Math.min(1, 0.25 * (kv / 100) + 0.35 * Math.min(1, ent / 2.2) + 0.20 * (1 - spec) + 0.20 * Math.min(1, stall / 4));
+    const esc = risk >= 0.62;
+    const arc = document.getElementById("gauge-arc");
+    arc.style.strokeDashoffset = (251.3 * (1 - risk)).toFixed(1);
+    arc.style.stroke = esc ? "#F0B45A" : "#72C87A";
     document.getElementById("gauge-num").textContent = risk.toFixed(2);
-    var vt = document.getElementById("verdict-title");
-    vt.textContent = escalate ? "ESCALATE TO CLOUD" : "KEEP LOCAL ($0)";
-    vt.className = "verdict-title " + (escalate ? "warn" : "ok");
-    document.getElementById("verdict-sub").textContent = escalate
-      ? "Risk ≥ 0.62 conformal α=0.05 cutoff — hand off with failing-check-first ledger"
-      : "Risk < 0.62 conformal α=0.05 cutoff — continue local execution at $0";
+    const vt = document.getElementById("verdict-title");
+    vt.textContent = esc ? "ESCALATE TO CLOUD" : "KEEP LOCAL ($0)";
+    vt.className = "verdict-title " + (esc ? "warn" : "ok");
+    document.getElementById("verdict-sub").textContent = esc ? "Above 0.62 conformal cutoff" : "Below 0.62 conformal cutoff";
   }
-  [elKv, elEnt, elSpec, elStall].forEach(function (el) { el.addEventListener("input", evalDecision); });
-  var PRESETS = { healthy: { kv: 42, ent: 0.70, spec: 0.82, stall: 0 }, kv: { kv: 89, ent: 0.95, spec: 0.74, stall: 1 }, stall: { kv: 78, ent: 1.85, spec: 0.36, stall: 3 } };
-  document.querySelectorAll(".chip[data-preset]").forEach(function (c) {
-    c.addEventListener("click", function () {
-      var p = PRESETS[c.getAttribute("data-preset")];
-      if (!p) return;
-      elKv.value = p.kv; elEnt.value = p.ent; elSpec.value = p.spec; elStall.value = p.stall;
-      evalDecision();
-    });
-  });
-  evalDecision();
+  [elKv, elEnt, elSpec, elStall].forEach((el) => el.addEventListener("input", evalDec));
+  evalDec();
 
-  // ── Offline SHA-256 Verifier ──────────────────────────────────────────────
-  document.getElementById("sample-audit-btn").addEventListener("click", function () {
-    document.getElementById("audit-input").value = JSON.stringify({ schema: "gnomon.org-policy/1", seq: 42, event: "approval_receipt", actor: "mobile-operator", decision: "approve" });
-    document.getElementById("hash-btn").click();
-  });
-  document.getElementById("hash-btn").addEventListener("click", async function () {
-    var text = document.getElementById("audit-input").value || "";
-    var expected = (document.getElementById("audit-expected").value || "").trim().toLowerCase().replace(/^sha256:/, "");
-    var out = document.getElementById("hash-out");
-    var seal = document.getElementById("audit-seal");
-    out.hidden = false;
-    seal.hidden = false;
-    if (!crypto || !crypto.subtle) {
-      seal.className = "seal bad";
-      seal.textContent = "WebCrypto requires HTTPS (https://gnomonharness.com/mobile.html)";
-      return;
-    }
-    var buf = new TextEncoder().encode(text);
-    var digest = await crypto.subtle.digest("SHA-256", buf);
-    var hex = Array.from(new Uint8Array(digest)).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+  // Audit Verifier
+  document.getElementById("hash-btn").addEventListener("click", async () => {
+    const text = document.getElementById("audit-input").value || "";
+    const exp = (document.getElementById("audit-expected").value || "").trim().toLowerCase().replace(/^sha256:/, "");
+    const out = document.getElementById("hash-out"), seal = document.getElementById("audit-seal");
+    out.hidden = false; seal.hidden = false;
+    if (!crypto?.subtle) { seal.className = "seal bad"; seal.textContent = "Requires HTTPS"; return; }
+    const buf = new TextEncoder().encode(text);
+    const dig = await crypto.subtle.digest("SHA-256", buf);
+    const hex = Array.from(new Uint8Array(dig)).map((b) => b.toString(16).padStart(2, "0")).join("");
     out.textContent = "sha256: " + hex + "\nbytes:  " + buf.length;
-    if (expected) {
-      seal.className = "seal " + (hex === expected ? "ok" : "bad");
-      seal.textContent = hex === expected ? "✓ SEAL VERIFIED — matches expected SHA-256" : "✕ TAMPER / MISMATCH — digest differs";
+    if (exp) {
+      seal.className = "seal " + (hex === exp ? "ok" : "bad");
+      seal.textContent = hex === exp ? "✓ SEAL VERIFIED" : "✕ TAMPER / MISMATCH";
     } else {
       seal.className = "seal ok";
-      seal.textContent = "✓ Computed offline SHA-256 fingerprint (" + buf.length + " bytes)";
+      seal.textContent = "✓ Computed offline SHA-256 (" + buf.length + " bytes)";
     }
   });
-
-  // Boot
-  renderUseCases();
-  renderCadence();
-  renderModels();
-  renderMode(activeMode);
-  renderChat();
-  updateChatTargetBar();
-  runOneClickScan(true).catch(function () {});
-})();
 </script>
 </body>
 </html>
