@@ -3209,6 +3209,8 @@ export const CLI_COMMANDS: ReadonlyArray<{ name: string; aliases?: string[] }> =
   { name: "endpoint", aliases: ["endpoints"] },
   { name: "audit" },
   { name: "skill", aliases: ["skills"] },
+  { name: "recipe", aliases: ["recipes"] },
+  { name: "notify" },
   { name: "task" },
   { name: "prompt", aliases: ["run"] },
   { name: "acp" },
@@ -3265,6 +3267,7 @@ export function asksCommandHelp(command: string, rest: string[]): boolean {
   if (["guard", "dashboard", "ui", "remote", "chaos"].includes(command)) return false;
   if (["guard", "dashboard", "ui", "jobs", "chaos"].includes(command)) return false;
   if (["guard", "dashboard", "ui", "team", "mcp", "chaos"].includes(command)) return false;
+  if (["guard", "dashboard", "ui", "recipe", "recipes", "notify", "chaos"].includes(command)) return false;
   const isHelp = (a: string | undefined): boolean => a === "--help" || a === "-h";
   if (command === "session" || command === "sessions") return isHelp(rest[0]);
   const end = rest.indexOf("--");
@@ -3524,6 +3527,13 @@ Commands:
     Unified zero-dependency stdio MCP server exposing Gnomon's shared team
     board, cross-harness handoff packets, and governed .gnomon/memory/ notes
     to any MCP-capable host.
+  recipe [list|show <name>|render <name>] [--var k=v] [--dir <path>] [--json]
+    Portable, content-hashed multi-step workflows stored in .gnomon/recipes/*.toml
+    with parameterized {{var}} rendering. Alias: recipes.
+
+  notify test --kind slack|discord|telegram|generic --url-env <VAR> [--dry-run] [--json]
+    Send or preview an async ChatOps notification (reads secret webhook URL
+    exclusively from the named environment variable, never from .gnomon/).
 
   proposals [list|show <id>|accept <id>|reject <id> [--note <text>]] [--status <s>] [--kind <k>] [--dir <path>] [--json]
     The one path by which .gnomon/ changes itself. A proposal is an inert,
@@ -3954,6 +3964,19 @@ async function main(): Promise<void> {
     case "skills":
       await cmdSkill(args);
       break;
+    case "recipe":
+    case "recipes": {
+      const { cmdRecipe } = await import("./recipes_notify.js");
+      const at = process.argv.indexOf(args.command, 2);
+      process.exitCode = await cmdRecipe(process.argv.slice(at + 1));
+      return;
+    }
+    case "notify": {
+      const { cmdNotify } = await import("./recipes_notify.js");
+      const at = process.argv.indexOf("notify", 2);
+      process.exitCode = await cmdNotify(process.argv.slice(at + 1));
+      return;
+    }
     case "update":
     case "upgrade": {
       const code = await cmdUpdate({
