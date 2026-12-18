@@ -324,6 +324,23 @@ impl Desktop {
         window.navigate(url).map_err(|e| e.to_string())
     }
 
+    fn open_remote<R: Runtime>(&self, app: &AppHandle<R>, raw_link: &str) -> Res<()> {
+        let _switching = lock(&self.switching);
+        let link = gnomon_desktop_core::link::parse_sign_in_line(raw_link).ok_or_else(|| {
+            "Expected a 127.0.0.1 sign-in link (http://127.0.0.1:<port>/#k=<token>) from `gnomon dashboard` over an SSH or Tailscale tunnel.".to_string()
+        })?;
+        self.stop_server();
+        let url: Url = link
+            .url()
+            .parse()
+            .map_err(|e| format!("bad sign-in link: {e}"))?;
+        self.port.store(link.port(), SeqCst);
+        self.to_setup.store(false, SeqCst);
+        let window = main_window(app)?;
+        let _ = window.set_title(&format!("{TITLE} · remote :{}", link.port()));
+        window.navigate(url).map_err(|e| e.to_string())
+    }
+
     fn open_recent<R: Runtime>(&self, app: &AppHandle<R>, index: usize) -> Res<()> {
         let path = lock(&self.inner)
             .settings
@@ -534,6 +551,48 @@ async fn open_install_guide<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) 
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+async fn install_gnomon<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) -> Res<StatusView> {
+    from_launcher(&webview)?;
+    off_main(app, move |_, d| {
+        #[cfg(windows)]
+        let out = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "irm https://raw.githubusercontent.com/eljaplacido/gnomonharness/master/scripts/install.ps1 | iex",
+            ])
+            .output()
+            .map_err(|e| format!("Could not run PowerShell installer: {e}"))?;
+        #[cfg(not(windows))]
+        let out = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "curl -fsSL https://raw.githubusercontent.com/eljaplacido/gnomonharness/master/scripts/install.sh | sh",
+            ])
+            .output()
+            .map_err(|e| format!("Could not run shell installer: {e}"))?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            return Err(format!("Installer exited with {}: {}", out.status, stderr.trim()));
+        }
+        Ok(d.status(true))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn connect_remote<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    link: String,
+) -> Res<()> {
+    from_launcher(&webview)?;
+    off_main(app, move |app, d| d.open_remote(app, &link)).await
+}
+
 // ── Window and menu ─────────────────────────────────────────────────────────
 
 fn build_window<R: Runtime>(
@@ -696,7 +755,9 @@ fn main() {
             open_recent,
             forget_recent,
             setup_gnomon,
-            open_install_guide
+            open_install_guide,
+            install_gnomon,
+            connect_remote
         ])
         .setup(|app| {
             let settings_path = app.path().app_config_dir()?.join(settings::FILE_NAME);

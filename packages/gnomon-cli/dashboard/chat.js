@@ -114,12 +114,27 @@ function bubble(t) {
       `${t.meta.local ? "local" : "cloud"} · ${t.meta.model} · ${(t.meta.ms / 1000).toFixed(1)} s`,
       t.meta.egress ? ` · ${t.meta.egress.recorded ? `sent ${t.meta.egress.chars} chars, recorded in ${t.meta.egress.trail}` : `sent ${t.meta.egress.chars} chars, not recorded (${t.meta.egress.reason})`}` : "")
     : null;
+  const copyBtn = h("button", {
+    type: "button",
+    class: "btn small chat-copy",
+    text: "Copy",
+    "aria-label": "Copy answer",
+    onClick: async () => {
+      try {
+        await navigator.clipboard.writeText(t.text || "");
+        copyBtn.textContent = "Copied";
+        setTimeout(() => { copyBtn.textContent = "Copy"; }, 1500);
+      } catch {
+        // Ignore clipboard errors in restricted contexts.
+      }
+    },
+  });
   return h("div", { class: `chat-turn assistant${t.kind === "withheld" ? " withheld" : ""}` },
     h("p", { class: "chat-text" }, rich(t.text)),
     t.cites?.length ? h("p", { class: "chat-cites small" }, h("span", { class: "muted", text: "Cites " }), t.cites.map((k, i) => [i ? " " : "", cite(k)])) : null,
     t.records?.length ? h("p", { class: "chat-records small" }, h("span", { class: "muted", text: "Records " }), t.records.map((r, i) => [i ? " " : "", h("code", { text: r })])) : null,
     t.raw ? h("details", { class: "chat-raw small" }, h("summary", { text: "Show what the model said anyway (uncited, so unchecked)" }), h("p", { class: "chat-text muted", text: t.raw })) : null,
-    meta);
+    h("div", { class: "chat-foot" }, meta, copyBtn));
 }
 
 // ── the drawer ──────────────────────────────────────────────────────────────
@@ -202,7 +217,22 @@ function paint() {
 
   // The conversation.
   const turns = p ? turnsOf(p.id) : [];
-  els.log.replaceChildren(...(turns.length ? turns.map(bubble) : [h("p", { class: "muted small chat-empty", text: "Try: “What was refused most, and by which rule?” or “How much ran locally versus in the cloud?”" })]));
+  const starters = [
+    "What was refused most, and by which rule?",
+    "How much ran locally versus in the cloud?",
+    "Summarize the latest verify checks and degradations.",
+    "Which files changed in the latest session?",
+  ];
+  const emptyState = h("div", { class: "chat-empty-wrap" },
+    h("p", { class: "muted small chat-empty", text: "Quick questions about this project's recorded sessions & governance:" }),
+    h("div", { class: "quick-chips" }, starters.map((promptText) => h("button", {
+      type: "button",
+      class: "btn small chip-btn",
+      text: promptText,
+      disabled: st.busy || !p?.hasSurface || (!canLocal && !(cloud && st.cloud)) ? true : null,
+      onClick: () => { els.q.value = promptText; submit(); },
+    }))));
+  els.log.replaceChildren(...(turns.length ? turns.map(bubble) : [emptyState]));
   els.log.scrollTop = els.log.scrollHeight;
   els.think.replaceChildren(...(st.busy ? ["Thinking… ", h("span", { "aria-hidden": "true", class: "mono", text: `${Math.floor((Date.now() - st.since) / 1000)} s` })] : []));
 }

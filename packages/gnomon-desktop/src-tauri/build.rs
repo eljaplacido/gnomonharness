@@ -14,6 +14,8 @@ const COMMANDS: &[&str] = &[
     "forget_recent",
     "setup_gnomon",
     "open_install_guide",
+    "install_gnomon",
+    "connect_remote",
 ];
 
 fn main() {
