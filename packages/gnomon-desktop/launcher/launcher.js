@@ -167,12 +167,25 @@ function projectsCard(s) {
     list);
 }
 
-function welcomeCard(s) {
+function quickPathsCard(s) {
+  const can = s.cli.found && s.cli.dashboard && !busy;
+  const pick = (label) => () => act(label, () => invoke("pick_project"));
+  const runSetup = () => act("Choose the folder to set up in the dialog…", async () => {
+    const r = await invoke("setup_gnomon");
+    if (r.message) message = { kind: "info", text: r.message };
+  });
+  const card = (title, desc, btnLabel, onClick, primary = false) => h("div", { class: "intent-tile" },
+    h("strong", { text: title }),
+    h("p", { class: "muted small", text: desc }),
+    h("button", { class: primary ? "primary" : null, text: btnLabel, disabled: !can, onclick: onClick }));
   return h("section", { class: "card welcome" },
-    h("h2", { text: "Welcome" }),
-    h("p", null, "Pick a project folder to see what gnomon recorded there: sessions as timelines, every refusal under the rule that made it, the audit chain, contracts and token measurements. The dashboard reads; it changes nothing."),
-    h("p", { class: "muted" }, "New to gnomon in a project? Set it up first."),
-    h("div", { class: "row" }, setupButton(s, true)));
+    h("h2", { text: "Start fast — choose your goal" }),
+    h("p", { class: "muted small" }, "Run coding & research with any local or cloud model, configure multi-agent governance, or inspect cryptographic audit trails."),
+    h("div", { class: "intent-grid" },
+      card("Connect Local or Cloud Model", "Guided setup for Augur, Ollama, llama.cpp, Claude, OpenAI, OpenCode Go, or Hybrid rescue.", "Run Setup Wizard…", runSetup, s.first_run),
+      card("Code & Research", "Open a project folder for live sessions, verified diffs, and record Q&A.", "Open Project…", pick("Choose a folder to open…"), !s.first_run),
+      card("Governance & Guard", "Configure roles, kernel/Docker sandboxes, and hooks for Claude Code, Cursor & OpenCode.", "Configure Governance…", pick("Choose a project to govern…")),
+      card("Audit & Verify", "Inspect hash-chained trails, surface contracts, security probes, and compliance packs.", "Inspect Audit Trail…", pick("Choose a project to audit…"))));
 }
 
 function remoteCard() {
@@ -192,8 +205,10 @@ function remoteCard() {
     }),
   });
   return h("section", { class: "card" },
-    h("h2", { text: "Remote session (SSH / Tailscale tunnel)" }),
-    h("p", { class: "muted small" }, "Drive a remote gnomon dashboard (e.g. GX10 or RTX 5090) by forwarding its port to 127.0.0.1 and pasting its one-use sign-in link here:"),
+    h("h2", { text: "Remote GPU session (SSH / Tailscale tunnel)" }),
+    h("p", { class: "muted small" }, "Drive a remote gnomon dashboard (e.g. RTX 5090 or GX10) from your laptop. Start the tunnel on your GPU box, then paste its one-use sign-in link:"),
+    copyable("ssh -L 4173:127.0.0.1:4173 user@gpu-host \"gnomon dashboard --port 4173 --no-open\""),
+    h("div", { class: "spacer" }),
     h("div", { class: "row" }, input, go));
 }
 
@@ -208,7 +223,7 @@ function render() {
   if (busy) root.append(h("div", { class: "notice info", text: busy }));
   else if (message) root.append(h("div", { class: `notice${message.kind === "info" ? " info" : ""}` }, ...prose(message.text)));
   root.append(cliCard(state));
-  if (state.first_run && state.cli.found) root.append(welcomeCard(state));
+  if (state.cli.found) root.append(quickPathsCard(state));
   root.append(projectsCard(state));
   root.append(remoteCard());
   root.append(h("footer", null,
