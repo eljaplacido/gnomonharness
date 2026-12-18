@@ -395,10 +395,10 @@ describe("the endpoint, on the wire", () => {
 // and `cache_miss` (0 cached tokens on an append-only request, by the
 // endpoint's own count: said, counters.prefix_cache_misses). See
 // endpoint_symptoms.test.ts.
-const KNOWN_SILENT: Record<string, string> = {
-  slow_throttle:
-    "one uniformly paced reply carries no reference to be slow against; it needs a declared throughput floor, which no surface key provides (report RS3)",
-};
+// Left 2026-12-18: `slow_throttle` (streamed decode throughput floor in
+// prompt_loop.ts + `[resilience] min_stream_tokens_per_sec`, default 8 tok/s:
+// said on stderr, counters.slow_streams). Zero known-silent faults remain.
+const KNOWN_SILENT: Record<string, string> = {};
 
 describe("the ratchet: every declared fault is announced, or is a known-silent entry", () => {
   let card: ChaosScorecard;

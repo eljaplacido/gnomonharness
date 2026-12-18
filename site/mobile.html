@@ -2,177 +2,669 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Gnomon Mobile — Remote Agent Control &amp; On-Device Decision App</title>
-  <meta name="description" content="Install Gnomon Mobile directly from gnomonharness.com: scan a gnomon remote QR link to steer &amp; approve runs from your phone, scan phone hardware for small on-device LLMs, and verify audit chains offline.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+  <title>Gnomon Mobile — Local Phone Model, Computer Tracking &amp; Multi-Agent Node</title>
+  <meta name="description" content="Install Gnomon Mobile directly from gnomonharness.com: 1-click phone scan for local small LLMs, configure scheduled use cases, connect your computer/GPU endpoint to track terminal & 24h jobs, or join as a multi-agent mobile node.">
   <link rel="canonical" href="https://gnomonharness.com/mobile.html">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://gnomonharness.com/mobile.html">
-  <meta property="og:title" content="Gnomon Mobile — Remote Agent Control &amp; On-Device Decision App">
-  <meta property="og:description" content="Install Gnomon Mobile PWA from gnomonharness.com: pair with gnomon remote QR links, scan phone hardware for small on-device LLMs, and verify SHA-256 audit chains offline.">
+  <meta property="og:title" content="Gnomon Mobile — Local Phone Model, Computer Tracking &amp; Multi-Agent Node">
+  <meta property="og:description" content="1-click phone scan for local small LLMs, scheduled recipes, remote terminal tracking, multi-agent team node sync, offline conformal router &amp; SHA-256 audit verifier.">
   <meta name="twitter:card" content="summary">
-  <meta name="theme-color" content="#141310">
+  <meta name="theme-color" content="#0F0E0C">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Gnomon">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon-mobile.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/icon-mobile.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icon-mobile-180.png">
   <style>
     :root {
-      --ground: #141310;
-      --panel: #1F1E1A;
+      --bg: #0F0E0C;
+      --surface: #181714;
+      --surface-2: #22201C;
       --well: #11100D;
-      --line: #2E2C26;
-      --line-2: #3D3A32;
-      --ink: #ECE7DC;
-      --muted: #B3AC9F;
-      --clay: #E2733F;
-      --ok: #8CC876;
-      --warn: #F3C6B6;
-      --blue: #58A0DC;
-      --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      --border: rgba(236, 231, 220, 0.09);
+      --border-strong: rgba(236, 231, 220, 0.17);
+      --ink: #F4F0E8;
+      --muted: #A39D91;
+      --dim: #736E64;
+      --accent: #E2733F;
+      --accent-hi: #F08B5A;
+      --accent-soft: rgba(226, 115, 63, 0.14);
+      --ok: #72C87A;
+      --ok-soft: rgba(114, 200, 122, 0.13);
+      --warn: #F0B45A;
+      --warn-soft: rgba(240, 180, 90, 0.14);
+      --bad: #EB6E6E;
+      --bad-soft: rgba(235, 110, 110, 0.14);
+      --blue: #6AAFF0;
+      --blue-soft: rgba(106, 175, 240, 0.13);
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+      --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+      --radius: 16px;
+      --radius-sm: 11px;
       color-scheme: dark;
     }
-    * { box-sizing: border-box; }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; }
     body {
       margin: 0;
-      background: radial-gradient(ellipse 90% 45% at 50% -10%, rgba(226,115,63,0.14), transparent 70%), var(--ground);
+      background:
+        radial-gradient(ellipse 100% 36% at 50% -8%, rgba(226, 115, 63, 0.16), transparent 65%),
+        var(--bg);
       color: var(--ink);
-      font: 15px/1.55 var(--sans);
+      font: 15px/1.5 var(--sans);
       -webkit-font-smoothing: antialiased;
-      padding-bottom: env(safe-area-inset-bottom, 24px);
+      padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
     }
-    header {
-      position: sticky; top: 0; z-index: 10;
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 14px 16px;
-      background: rgba(20,19,16,0.88);
-      backdrop-filter: blur(14px);
-      border-bottom: 1px solid var(--line);
+
+    /* Top App Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+      background: rgba(15, 14, 12, 0.84);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border);
     }
-    .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
-    .brand strong { font-family: var(--mono); letter-spacing: 0.14em; font-size: 14px; text-transform: uppercase; }
-    .pill { font-family: var(--mono); font-size: 11px; padding: 3px 8px; border-radius: 999px; background: rgba(226,115,63,0.16); color: var(--clay); }
-    main { max-width: 680px; margin: 0 auto; padding: 18px 16px 48px; display: flex; flex-direction: column; gap: 16px; }
+
+    .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
+    .brand-icon { width: 30px; height: 30px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); }
+    .brand-txt { display: flex; flex-direction: column; line-height: 1.1; }
+    .brand-name { font-size: 14px; font-weight: 650; letter-spacing: 0.02em; }
+    .brand-sub { font-family: var(--mono); font-size: 10.5px; color: var(--muted); letter-spacing: 0.03em; }
+
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid rgba(226, 115, 63, 0.38);
+      background: var(--accent-soft);
+      color: var(--accent-hi);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: transform 0.14s ease;
+    }
+    .pill-btn:active { transform: scale(0.96); }
+    .pill-btn.installed { border-color: rgba(114, 200, 122, 0.35); background: var(--ok-soft); color: var(--ok); }
+
+    /* Layout */
+    main { max-width: 560px; margin: 0 auto; padding: 14px 14px 28px; }
+    .panel { display: none; flex-direction: column; gap: 13px; animation: fadeUp 0.2s ease; }
+    .panel.active { display: flex; }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(5px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Segmented Mode Switcher */
+    .seg {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 4px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font: 600 12px/1.2 var(--sans);
+      padding: 9px 6px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+      text-align: center;
+    }
+    .seg-btn.active {
+      background: var(--surface-2);
+      color: var(--ink);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 2px 8px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Cards */
     .card {
-      background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px;
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.04), 0 8px 24px rgba(0,0,0,0.28);
-      display: flex; flex-direction: column; gap: 12px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.024), rgba(255, 255, 255, 0) 40%), var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 10px 30px rgba(0, 0, 0, 0.26);
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
     }
-    .card.hero { border-color: rgba(226,115,63,0.45); background: linear-gradient(180deg, rgba(226,115,63,0.08), var(--panel) 55%); }
-    h1 { margin: 0; font-size: 24px; line-height: 1.18; letter-spacing: -0.02em; }
-    h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--clay); font-family: var(--mono); }
-    p { margin: 0; color: var(--muted); font-size: 14px; }
-    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .card.hero {
+      border-color: rgba(226, 115, 63, 0.38);
+      background:
+        radial-gradient(ellipse 90% 70% at 85% 0%, rgba(226, 115, 63, 0.16), transparent 65%),
+        var(--surface);
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 10.8px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent-hi);
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+
+    h1 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.2; }
+    h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+    p { margin: 0; color: var(--muted); font-size: 13.5px; }
+    .small { font-size: 12px; color: var(--dim); }
+
+    /* Buttons */
     .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      min-height: 44px; padding: 0 16px; border-radius: 10px;
-      border: 1px solid var(--line-2); background: rgba(255,255,255,0.04); color: var(--ink);
-      font: inherit; font-weight: 500; text-decoration: none; cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 44px;
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--ink);
+      font: 550 14px/1 var(--sans);
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.15s ease;
     }
+    .btn:active { transform: scale(0.98); }
     .btn.primary {
-      border-color: rgba(255,255,255,0.14);
-      background: linear-gradient(180deg, #EB8350, var(--clay));
-      color: #16110A; font-weight: 600;
+      border-color: rgba(255, 255, 255, 0.16);
+      background: linear-gradient(180deg, #F08B5A, var(--accent));
+      color: #160E07;
+      font-weight: 700;
+      box-shadow: 0 6px 20px rgba(226, 115, 63, 0.28);
     }
+    .btn.ok-btn { border-color: rgba(114, 200, 122, 0.36); background: var(--ok-soft); color: var(--ok); }
+    .btn.blue-btn { border-color: rgba(106, 175, 240, 0.35); background: var(--blue-soft); color: var(--blue); }
+    .btn.ghost { background: transparent; border-color: var(--border); color: var(--muted); min-height: 36px; font-size: 12.5px; padding: 0 10px; }
     .btn.full { width: 100%; }
-    input, textarea {
-      width: 100%; padding: 11px 12px; border-radius: 10px;
-      border: 1px solid var(--line-2); background: var(--well); color: var(--ink);
-      font-family: var(--mono); font-size: 13px;
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .row > .grow { flex: 1 1 130px; }
+
+    /* Progress */
+    .scan-bar { height: 5px; border-radius: 99px; background: var(--well); overflow: hidden; border: 1px solid var(--border); }
+    .scan-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+
+    /* Hardware Grid */
+    .hw-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .metric {
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
     }
-    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
-    .stat { background: var(--well); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
-    .stat .k { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; }
-    .stat .v { font-family: var(--mono); font-size: 15px; font-weight: 600; color: var(--ink); margin-top: 2px; }
-    .out {
-      background: var(--well); border: 1px solid var(--line); border-radius: 10px; padding: 12px;
-      font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere;
+    .metric .k { font-family: var(--mono); font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; }
+    .metric .v { font-family: var(--mono); font-size: 13px; font-weight: 650; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .metric .sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Selectable List Items */
+    .opt-list { display: flex; flex-direction: column; gap: 7px; }
+    .opt-item {
+      text-align: left;
+      width: 100%;
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 11px 12px;
+      color: var(--ink);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
     }
-    .ok { color: var(--ok); }
-    .warn { color: var(--warn); }
-    .blue { color: var(--blue); }
+    .opt-item:active { transform: scale(0.99); }
+    .opt-item.selected {
+      border-color: var(--accent);
+      background: linear-gradient(180deg, rgba(226, 115, 63, 0.11), var(--well));
+      box-shadow: 0 0 0 1px rgba(226, 115, 63, 0.25);
+    }
+    .opt-item.heavy { opacity: 0.6; }
+    .opt-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .opt-name { font-weight: 650; font-size: 13.8px; }
+    .opt-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .badge {
+      font-family: var(--mono);
+      font-size: 9.8px;
+      font-weight: 650;
+      padding: 3px 7px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+    .badge.opt { background: var(--ok-soft); color: var(--ok); }
+    .badge.fit { background: var(--blue-soft); color: var(--blue); }
+    .badge.tight { background: var(--warn-soft); color: var(--warn); }
+    .badge.no { background: var(--bad-soft); color: var(--bad); }
+
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .chip.active, .chip:active { border-color: var(--accent); color: var(--ink); background: var(--accent-soft); }
+
+    /* Inputs & Code */
+    input[type="url"], input[type="text"], select, textarea {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--well);
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 12.8px;
+      outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); }
     code { font-family: var(--mono); font-size: 0.9em; background: var(--well); padding: 1px 5px; border-radius: 4px; }
-    footer { text-align: center; font-family: var(--mono); font-size: 12px; color: var(--muted); padding: 12px; }
-    footer a { color: var(--clay); text-decoration: none; }
+
+    .codebox {
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 11.6px;
+      line-height: 1.5;
+      color: #DDD6C8;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    /* Gauge & Sliders */
+    .gauge-wrap {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 13px;
+    }
+    .gauge-svg { width: 92px; height: 92px; flex-shrink: 0; }
+    .gauge-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .verdict-title { font-family: var(--mono); font-size: 14px; font-weight: 700; letter-spacing: 0.03em; }
+    .verdict-title.ok { color: var(--ok); }
+    .verdict-title.warn { color: var(--warn); }
+
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 9px 12px;
+    }
+    .slider-head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 12px; }
+    .slider-head span:first-child { color: var(--muted); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); height: 6px; cursor: pointer; }
+
+    /* Camera QR */
+    .qr-box { position: relative; border-radius: 13px; overflow: hidden; background: #000; border: 1px solid var(--border-strong); }
+    .qr-box video { display: block; width: 100%; max-height: 250px; object-fit: cover; }
+    .qr-reticle { position: absolute; inset: 20% 24%; border: 2px solid var(--accent-hi); border-radius: 14px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35); pointer-events: none; }
+
+    /* Seal */
+    .seal {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      font-family: var(--mono);
+      font-size: 12px;
+      border: 1px solid var(--border);
+      background: var(--well);
+    }
+    .seal.ok { border-color: rgba(114, 200, 122, 0.4); background: var(--ok-soft); color: var(--ok); }
+    .seal.bad { border-color: rgba(235, 110, 110, 0.45); background: var(--bad-soft); color: var(--bad); }
+
+    /* Bottom Frosted Tab Bar */
+    .tabbar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 40;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+      background: rgba(15, 14, 12, 0.92);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-top: 1px solid var(--border);
+    }
+    .tab {
+      background: none;
+      border: none;
+      color: var(--dim);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      font: 550 11px/1 var(--sans);
+      padding: 5px 4px;
+      cursor: pointer;
+    }
+    .tab svg { width: 21px; height: 21px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .tab.active { color: var(--accent-hi); }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%) translateY(12px);
+      background: #23201B;
+      border: 1px solid var(--border-strong);
+      color: var(--ink);
+      font-size: 12.8px;
+      padding: 9px 14px;
+      border-radius: 999px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 60;
+      white-space: nowrap;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    footer.mini { text-align: center; font-family: var(--mono); font-size: 11px; color: var(--dim); padding: 4px 0; }
+    footer.mini a { color: var(--muted); text-decoration: none; }
   </style>
 </head>
 <body>
-  <header>
+
+  <header class="topbar">
     <a href="/" class="brand">
-      <img src="/icon-mobile.svg" width="28" height="28" alt="">
-      <strong>Gnomon Mobile</strong>
+      <img src="/icon-mobile.svg" class="brand-icon" alt="Gnomon">
+      <span class="brand-txt">
+        <span class="brand-name">Gnomon Mobile</span>
+        <span class="brand-sub" id="status-sub">Synced with Gnomon v0.6.14</span>
+      </span>
     </a>
-    <span class="pill" id="pwa-badge">PWA Ready</span>
+    <button type="button" id="install-pill" class="pill-btn">Install App</button>
   </header>
 
   <main>
-    <!-- 1. Installable PWA Card -->
-    <section class="card hero">
-      <h2>1 · Install on Your Phone (No App Store Needed)</h2>
-      <h1>Gnomon in your pocket.</h1>
-      <p>Install directly from <code>gnomonharness.com</code> as a standalone offline-capable app on Android or iOS. Zero telemetry, zero cloud account required.</p>
-      <div class="row">
-        <button type="button" id="install-pwa-btn" class="btn primary full">Install Gnomon Mobile App</button>
+
+    <!-- TAB 1: 1-CLICK PHONE SCAN, 3-MODE ROLE SETUP, USE-CASE & SCHEDULE BUILDER -->
+    <section id="panel-setup" class="panel active" role="tabpanel" aria-label="Configure">
+
+      <!-- Mode Switcher: Phone Local Model / Computer Endpoint / Multi-Agent Node -->
+      <div class="seg" role="group" aria-label="Choose mobile node mode">
+        <button type="button" class="seg-btn active" data-mode="local">Local Model</button>
+        <button type="button" class="seg-btn" data-mode="computer">My Computer</button>
+        <button type="button" class="seg-btn" data-mode="node">Agent Node</button>
       </div>
-      <p id="install-hint" style="font-size:12.5px;"></p>
+
+      <!-- Hero 1-Click Scan Card -->
+      <div class="card hero">
+        <span class="eyebrow"><span class="dot" id="hero-dot"></span><span id="hero-state">1-Click Hardware &amp; Role Setup</span></span>
+        <h1 id="hero-title">Put a Local Model to Work on Your Phone</h1>
+        <p id="hero-desc">Scans your phone&rsquo;s GPU, RAM, CPU, and storage, picks the optimal local small model, configures a real scheduled use case, and syncs it with your repo or multi-agent team.</p>
+        <div class="scan-bar" aria-hidden="true"><div class="scan-fill" id="scan-fill"></div></div>
+        <button type="button" id="btn-oneclick-scan" class="btn primary full">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+          <span id="scan-btn-label">1-Click Scan Phone &amp; Auto-Configure</span>
+        </button>
+        <p id="install-guide" class="small"></p>
+      </div>
+
+      <!-- Hardware Telemetry -->
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <h2>1 · Device Capabilities</h2>
+          <span class="badge fit" id="tier-badge">Scanning…</span>
+        </div>
+        <div class="hw-grid">
+          <div class="metric"><span class="k">GPU Engine</span><span class="v" id="hw-gpu">—</span><span class="sub" id="hw-gpu-sub">WebGPU / WebGL</span></div>
+          <div class="metric"><span class="k">RAM &amp; Cores</span><span class="v" id="hw-mem">—</span><span class="sub" id="hw-os-sub">Platform</span></div>
+          <div class="metric"><span class="k">Free Storage</span><span class="v" id="hw-storage">—</span><span class="sub">For model weights</span></div>
+          <div class="metric"><span class="k">Active Node</span><span class="v" id="hw-active">Unconfigured</span><span class="sub" id="hw-active-sub">Saved locally</span></div>
+        </div>
+      </div>
+
+      <!-- Mode-specific section: Local Model Picker (shown in local & node modes) -->
+      <div class="card" id="card-models">
+        <div class="row" style="justify-content:space-between;">
+          <h2>2 · Pick On-Device Model</h2>
+          <span class="small">Auto-ranked for your phone</span>
+        </div>
+        <div class="opt-list" id="model-list"></div>
+      </div>
+
+      <!-- Mode-specific section: Computer / Team Endpoint Binding (shown in computer & node modes) -->
+      <div class="card" id="card-endpoint" hidden>
+        <div class="row" style="justify-content:space-between;">
+          <h2 id="ep-card-title">2 · Computer / GPU Endpoint</h2>
+          <span class="badge fit" id="ep-status">Optional</span>
+        </div>
+        <p class="small" id="ep-card-desc">Point to your laptop, RTX 5090 Augur box, or Tailscale node so this phone tracks terminal turns, receives approvals, or syncs with other agents.</p>
+        <input id="setup-endpoint-url" type="url" placeholder="https://rtx5090.ts.net (or http://192.168.1.50:8000)" autocomplete="off" spellcheck="false">
+        <input id="setup-node-name" type="text" placeholder="Node name (e.g. phone-triage-node)" value="phone-node">
+        <div class="row">
+          <button type="button" id="btn-probe-setup-ep" class="btn blue-btn grow">Probe Endpoint Live</button>
+          <button type="button" id="btn-jump-remote" class="btn">Scan QR Instead</button>
+        </div>
+        <div id="setup-ep-probe-out" class="codebox" hidden></div>
+      </div>
+
+      <!-- Step 3: Put It Into Use — Real Use Case, Schedule & Sync Bundle -->
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <h2>3 · Use Case &amp; Regular Schedule</h2>
+          <span class="badge opt">Synced with .gnomon/</span>
+        </div>
+        <p class="small">Put your configured phone model or mobile node into real action: pick a workflow, choose how often it runs, and export or share it anywhere.</p>
+
+        <div class="opt-list" id="usecase-list"></div>
+
+        <div>
+          <p class="small" style="margin-bottom:6px;">Run Cadence (<code>gnomon loop</code> / <code>gnomon jobs</code>):</p>
+          <div class="chip-row" id="cadence-chips">
+            <button type="button" class="chip active" data-cadence="*/30 * * * *" data-label="Every 30m">Every 30m</button>
+            <button type="button" class="chip" data-cadence="0 * * * *" data-label="Hourly">Hourly</button>
+            <button type="button" class="chip" data-cadence="0 2 * * *" data-label="Nightly 02:00">Nightly</button>
+            <button type="button" class="chip" data-cadence="24h-worktree" data-label="24h Durable Job">24h Job</button>
+            <button type="button" class="chip" data-cadence="on-demand" data-label="On-Demand">On-Demand</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <button type="button" id="btn-generate-bundle" class="btn primary grow">Generate &amp; Save Config</button>
+          <button type="button" id="btn-native-share" class="btn ok-btn">Share / Sync</button>
+        </div>
+
+        <div id="bundle-box" hidden style="display:flex;flex-direction:column;gap:8px;">
+          <div id="config-output" class="codebox"></div>
+          <div class="row">
+            <button type="button" id="btn-copy-runtime" class="btn ok-btn grow">Copy Run / Setup Command</button>
+            <button type="button" id="btn-download-toml" class="btn">Download .toml</button>
+            <button type="button" id="btn-copy-toml" class="btn">Copy TOML</button>
+          </div>
+        </div>
+      </div>
+
+      <footer class="mini">
+        <a href="/">← gnomonharness.com</a> · <a href="/augur-synergy.html">Augur Synergy</a> · <a href="/whitepaper/gnomon-whitepaper-v0.6.14.pdf">Whitepaper</a>
+      </footer>
     </section>
 
-    <!-- 2. One-Link Remote Control Pairing -->
-    <section class="card">
-      <h2>2 · Remote-Control Your Desktop / GPU Agents</h2>
-      <p>Run <code>gnomon remote</code> on your RTX 5090, GX10, or laptop, then paste its one-use <code>https://…/#k=…</code> link here to monitor durable 24h jobs, team boards, and approve/deny writes from anywhere.</p>
-      <input id="remote-url" type="url" placeholder="https://your-box.ts.net/#k=..." aria-label="One-use gnomon remote link">
-      <div class="row">
-        <button type="button" id="open-remote-btn" class="btn primary">Open Remote Control</button>
-        <button type="button" id="scan-qr-btn" class="btn">Scan Terminal QR</button>
+    <!-- TAB 2: TRACK COMPUTER TERMINAL, LIVE ENDPOINT & MULTI-AGENT SYNC -->
+    <section id="panel-remote" class="panel" role="tabpanel" aria-label="Remote Control">
+      <div class="card hero">
+        <span class="eyebrow"><span class="dot ok"></span>Remote Terminal · 24h Jobs · Team Board</span>
+        <h1>Track Your Computer &amp; Approve Runs</h1>
+        <p>Run <code>gnomon remote</code> on your RTX 5090, GX10, or laptop. Scan its QR or paste the single-use HTTPS link to stream live terminal traces, inspect diffs, and approve/deny writes.</p>
+        <input id="remote-url" type="url" placeholder="https://your-box.ts.net/#k=..." aria-label="One-use gnomon remote link" autocomplete="off" spellcheck="false">
+        <div class="row">
+          <button type="button" id="open-remote-btn" class="btn primary grow">Open Live Terminal</button>
+          <button type="button" id="toggle-qr-btn" class="btn">Scan QR</button>
+          <button type="button" id="probe-remote-btn" class="btn blue-btn">Probe</button>
+        </div>
+        <div id="qr-container" class="qr-box" hidden>
+          <video id="qr-video" playsinline muted></video>
+          <div class="qr-reticle"></div>
+        </div>
+        <div id="remote-status" class="codebox" hidden></div>
       </div>
-      <div id="remote-status" class="out" hidden></div>
+
+      <div class="card">
+        <h2>Synced Workstation Commands (Tap to Copy)</h2>
+        <p class="small">Every feature across Gnomon stays in 1:1 sync with this mobile node:</p>
+        <div class="opt-list" id="cmd-shortcuts">
+          <button type="button" class="opt-item" data-copy="gnomon remote --via tailscale">
+            <div class="opt-top"><span class="opt-name">Start Mobile Remote Link + QR</span><span class="badge opt">remote</span></div>
+            <div class="opt-meta"><code>gnomon remote --via tailscale</code></div>
+          </button>
+          <button type="button" class="opt-item" data-copy="gnomon jobs start --max-hours 12 --dir .">
+            <div class="opt-top"><span class="opt-name">Launch 12h Durable Worktree Job</span><span class="badge fit">jobs</span></div>
+            <div class="opt-meta"><code>gnomon jobs start --max-hours 12 --dir .</code></div>
+          </button>
+          <button type="button" class="opt-item" data-copy="gnomon team status && gnomon mcp serve">
+            <div class="opt-top"><span class="opt-name">Sync Multi-Agent Board + MCP Server</span><span class="badge fit">team + mcp</span></div>
+            <div class="opt-meta"><code>gnomon team status &amp;&amp; gnomon mcp serve</code></div>
+          </button>
+          <button type="button" class="opt-item" data-copy="gnomon notify test">
+            <div class="opt-top"><span class="opt-name">Test Phone Webhook &amp; Signed Receipt</span><span class="badge tight">notify</span></div>
+            <div class="opt-meta"><code>gnomon notify test</code></div>
+          </button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <h2>Recent Workstations</h2>
+          <button type="button" id="clear-recent-btn" class="btn ghost">Clear</button>
+        </div>
+        <p class="small">Hostnames saved locally for 1-tap reconnect; single-use <code>#k=</code> tokens are never stored.</p>
+        <div id="recent-list" class="opt-list"></div>
+      </div>
     </section>
 
-    <!-- 3. Phone Hardware Scan & Small On-Device Model / Decision Runtime -->
-    <section class="card">
-      <h2>3 · Scan Phone &amp; Deploy Small On-Device Model</h2>
-      <p>Just like <code>gnomon doctor</code>: probes your phone's WebGPU, RAM, and CPU cores to recommend an on-device small LLM or instant conformal decision model.</p>
-      <div class="grid-2" id="hw-grid">
-        <div class="stat"><div class="k">WebGPU</div><div class="v" id="hw-gpu">Scanning…</div></div>
-        <div class="stat"><div class="k">Device RAM</div><div class="v" id="hw-ram">Scanning…</div></div>
-        <div class="stat"><div class="k">CPU Cores</div><div class="v" id="hw-cpu">Scanning…</div></div>
-        <div class="stat"><div class="k">Recommended</div><div class="v blue" id="hw-rec">…</div></div>
+    <!-- TAB 3: OFFLINE CONFORMAL DECISION COCKPIT -->
+    <section id="panel-decide" class="panel" role="tabpanel" aria-label="Decision Router">
+      <div class="card">
+        <span class="eyebrow"><span class="dot ok"></span>0 MB · Works in Airplane Mode</span>
+        <h1>Conformal Escalation Router</h1>
+        <p>Same split-conformal calibration used in Gnomon&rsquo;s 72-run Augur shadow benchmark (<code>3.8%</code> FPR at <code>&alpha;=0.05</code> vs <code>54.5%</code> length-only).</p>
+
+        <div class="gauge-wrap">
+          <svg class="gauge-svg" viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="9"/>
+            <circle id="gauge-arc" cx="50" cy="50" r="40" fill="none" stroke="#72C87A" stroke-width="9" stroke-linecap="round"
+                    stroke-dasharray="251.3" stroke-dashoffset="180" transform="rotate(-90 50 50)"/>
+            <text id="gauge-num" x="50" y="54" text-anchor="middle" font-family="SF Mono, monospace" font-size="18" font-weight="700" fill="#F4F0E8">0.34</text>
+          </svg>
+          <div class="gauge-info">
+            <div class="verdict-title ok" id="verdict-title">KEEP LOCAL ($0)</div>
+            <p class="small" id="verdict-sub">Risk below conformal cutoff (0.62)</p>
+            <div class="chip-row" style="margin-top:4px;">
+              <button type="button" class="chip" data-preset="healthy">Healthy Turn</button>
+              <button type="button" class="chip" data-preset="kv">KV Contention</button>
+              <button type="button" class="chip" data-preset="stall">Stalled Loop</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-head"><span>KV Cache Pressure</span><strong id="v-kv">42%</strong></div>
+          <input id="m-kv" type="range" min="0" max="100" step="1" value="42">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Mean Token Entropy</span><strong id="v-ent">0.70</strong></div>
+          <input id="m-ent" type="range" min="0" max="3.0" step="0.05" value="0.70">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Speculative Accept Rate</span><strong id="v-spec">0.82</strong></div>
+          <input id="m-spec" type="range" min="0" max="1" step="0.02" value="0.82">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span>Consecutive Stall Steps</span><strong id="v-stall">0</strong></div>
+          <input id="m-stall" type="range" min="0" max="8" step="1" value="0">
+        </div>
       </div>
-      <div id="hw-plan" class="out"></div>
-      <button type="button" id="copy-termux-btn" class="btn">Copy Android Termux Local Runtime Command</button>
     </section>
 
-    <!-- 4. Offline On-Device Conformal Escalation Decision Scorer -->
-    <section class="card">
-      <h2>4 · On-Device Conformal Decision Scorer (Works Offline)</h2>
-      <p>Test Gnomon's anytime-valid escalation scorer right on your phone — zero server, zero API cost.</p>
-      <div class="grid-2">
-        <label class="stat"><div class="k">KV Used (%)</div><input id="m-kv" type="number" min="0" max="100" value="62"></label>
-        <label class="stat"><div class="k">Mean Entropy</div><input id="m-ent" type="number" step="0.05" min="0" max="5" value="0.85"></label>
-        <label class="stat"><div class="k">Spec Accept (0–1)</div><input id="m-spec" type="number" step="0.05" min="0" max="1" value="0.78"></label>
-        <label class="stat"><div class="k">Stall Steps</div><input id="m-stall" type="number" min="0" max="50" value="1"></label>
+    <!-- TAB 4: OFFLINE SHA-256 AUDIT, RECEIPT & ORG POLICY BUNDLE VERIFIER -->
+    <section id="panel-audit" class="panel" role="tabpanel" aria-label="Audit Verifier">
+      <div class="card">
+        <span class="eyebrow"><span class="dot ok"></span>WebCrypto SHA-256 · Offline</span>
+        <h1>Audit, Receipt &amp; Policy Seal Verifier</h1>
+        <p>Verify any <code>.gnomon-audit/*.jsonl</code> line, signed <code>gnomon notify</code> approval receipt, or hash-pinned Org Policy Bundle offline on-device.</p>
+        <textarea id="audit-input" rows="4" placeholder="Paste any JSONL audit record, approval receipt, or org policy bundle…"></textarea>
+        <input id="audit-expected" type="text" placeholder="Optional: expected SHA-256 digest to verify match" autocomplete="off" spellcheck="false">
+        <div class="row">
+          <button type="button" id="hash-btn" class="btn primary grow">Verify SHA-256 Seal</button>
+          <button type="button" id="sample-audit-btn" class="btn">Load Sample</button>
+        </div>
+        <div id="audit-seal" class="seal" hidden></div>
+        <div id="hash-out" class="codebox" hidden></div>
       </div>
-      <button type="button" id="score-btn" class="btn primary">Evaluate Escalation Decision</button>
-      <div id="score-out" class="out"></div>
     </section>
 
-    <!-- 5. Offline SHA-256 Audit Chain Verifier -->
-    <section class="card">
-      <h2>5 · Offline Audit Record Verifier (SHA-256)</h2>
-      <p>Verify any Gnomon audit snippet or approval receipt digest locally on-device using WebCrypto SHA-256.</p>
-      <textarea id="audit-input" rows="3" placeholder="Paste any JSON line or text to compute its SHA-256 fingerprint…"></textarea>
-      <button type="button" id="hash-btn" class="btn">Compute SHA-256 Fingerprint</button>
-      <div id="hash-out" class="out" hidden></div>
-    </section>
   </main>
 
-  <footer>
-    <a href="/">← gnomonharness.com</a> · <a href="/augur-synergy.html">Augur Synergy</a> · <a href="/whitepaper/gnomon-whitepaper-v0.6.14.pdf">Whitepaper (PDF)</a> · MIT Open Source
-  </footer>
+  <nav class="tabbar" role="tablist" aria-label="Primary sections">
+    <button type="button" class="tab active" data-tab="setup" role="tab" aria-selected="true">
+      <svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+      Configure
+    </button>
+    <button type="button" class="tab" data-tab="remote" role="tab" aria-selected="false">
+      <svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+      Remote
+    </button>
+    <button type="button" class="tab" data-tab="decide" role="tab" aria-selected="false">
+      <svg viewBox="0 0 24 24"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
+      Decide
+    </button>
+    <button type="button" class="tab" data-tab="audit" role="tab" aria-selected="false">
+      <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+      Audit
+    </button>
+  </nav>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script>
 (function () {
@@ -180,55 +672,554 @@
     navigator.serviceWorker.register("/sw.js").catch(function () {});
   }
 
-  // 1. PWA Install Prompt (Android Chrome / Desktop Chromium + iOS Safari guidance)
+  var toastEl = document.getElementById("toast");
+  var toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove("show"); }, 2300);
+  }
+
+  function copyText(text, label) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        showToast(label || "Copied to clipboard");
+      }).catch(function () { showToast("Copy blocked by browser"); });
+    }
+  }
+
+  // ── Tabs ──────────────────────────────────────────────────────────────────
+  var tabs = document.querySelectorAll(".tab[data-tab]");
+  var panels = {
+    setup: document.getElementById("panel-setup"),
+    remote: document.getElementById("panel-remote"),
+    decide: document.getElementById("panel-decide"),
+    audit: document.getElementById("panel-audit")
+  };
+  function switchTab(id) {
+    tabs.forEach(function (x) {
+      var on = x.getAttribute("data-tab") === id;
+      x.classList.toggle("active", on);
+      x.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    Object.keys(panels).forEach(function (k) {
+      panels[k].classList.toggle("active", k === id);
+    });
+    if (id !== "remote") stopQrCamera();
+  }
+  tabs.forEach(function (t) {
+    t.addEventListener("click", function () { switchTab(t.getAttribute("data-tab")); });
+  });
+
+  // ── PWA Install ───────────────────────────────────────────────────────────
   var deferredPrompt = null;
-  var installBtn = document.getElementById("install-pwa-btn");
-  var installHint = document.getElementById("install-hint");
-  var badge = document.getElementById("pwa-badge");
-  var isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || "");
+  var installPill = document.getElementById("install-pill");
+  var installGuide = document.getElementById("install-guide");
+  var ua = navigator.userAgent || "";
+  var isIos = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var isAndroid = /android/i.test(ua);
   var isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
   if (isStandalone) {
-    badge.textContent = "Installed ✓";
-    installBtn.textContent = "Running as Installed App ✓";
-    installBtn.disabled = true;
+    installPill.textContent = "Installed ✓";
+    installPill.classList.add("installed");
+    installGuide.textContent = "Running as installed standalone mobile app.";
   } else if (isIos) {
-    installHint.textContent = "On iPhone/iPad Safari: tap the Share button (□↑) and choose “Add to Home Screen”.";
+    installGuide.textContent = "iPhone/iPad: tap Safari Share (□↑) → Add to Home Screen for full-screen native app.";
+  } else if (isAndroid) {
+    installGuide.textContent = "Android: tap Install App above for 1-tap home-screen install.";
   }
 
   window.addEventListener("beforeinstallprompt", function (e) {
     e.preventDefault();
     deferredPrompt = e;
-    installHint.textContent = "Ready for 1-tap native home-screen installation.";
+    installGuide.textContent = "1-tap home-screen install is ready.";
   });
 
-  installBtn.addEventListener("click", function () {
+  installPill.addEventListener("click", function () {
+    if (isStandalone) { showToast("Already installed on home screen"); return; }
     if (deferredPrompt) {
       deferredPrompt.prompt();
       deferredPrompt.userChoice.then(function (choice) {
         if (choice && choice.outcome === "accepted") {
-          badge.textContent = "Installed ✓";
-          installHint.textContent = "Gnomon Mobile added to your home screen.";
+          installPill.textContent = "Installed ✓";
+          installPill.classList.add("installed");
+          showToast("Gnomon Mobile installed");
         }
         deferredPrompt = null;
       });
     } else if (isIos) {
-      installHint.textContent = "Tap Safari's Share icon (□↑) at the bottom, then tap “Add to Home Screen”.";
+      showToast("Tap Safari Share (□↑) → Add to Home Screen");
     } else {
-      installHint.textContent = "Open your browser menu (⋮) and tap “Install app” or “Add to Home screen”.";
+      showToast("Open browser menu (⋮) → Install App");
     }
   });
 
-  // 2. Remote Control Link + Camera QR Scan (where BarcodeDetector is supported)
+  // ── 3-Mode Role Switcher (Local Model / My Computer / Multi-Agent Node) ───
+  var activeMode = localStorage.getItem("gnomon.mobile.mode") || "local";
+  var MODE_COPY = {
+    local: {
+      title: "Put a Local Model to Work on Your Phone",
+      desc: "Scans your phone's GPU, RAM, CPU, and storage, picks the optimal local small model, configures a real scheduled use case, and syncs it with your repo.",
+      showModels: true,
+      showEndpoint: false
+    },
+    computer: {
+      title: "Connect Your Computer & Track Terminal Live",
+      desc: "Pair your phone with your RTX 5090, GX10, or laptop via Tailscale, Cloudflared, or LAN endpoint to track live terminal turns, 24h jobs, and approve writes.",
+      showModels: false,
+      showEndpoint: true,
+      epTitle: "2 · Computer / GPU Endpoint",
+      epDesc: "Enter your desktop Tailscale URL (gnomon remote) or local Augur/Ollama server URL to probe & bind."
+    },
+    node: {
+      title: "Run Phone as a Multi-Agent Team Node",
+      desc: "Join your phone as an active triage, approval, or verifier node alongside Claude Code, Codex, OpenCode, Goose, Hermes, and Desktop Gnomon via `gnomon team` + `mcp serve`.",
+      showModels: true,
+      showEndpoint: true,
+      epTitle: "2b · Team Hub / Workstation Sync URL",
+      epDesc: "Connect to the workstation hosting `.gnomon-team/` & `gnomon mcp serve`, so this phone claims tasks & sends signed approvals."
+    }
+  };
+
+  var segBtns = document.querySelectorAll(".seg-btn[data-mode]");
+  function renderMode(mode) {
+    activeMode = mode;
+    localStorage.setItem("gnomon.mobile.mode", mode);
+    var cfg = MODE_COPY[mode] || MODE_COPY.local;
+    segBtns.forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-mode") === mode); });
+    document.getElementById("hero-title").textContent = cfg.title;
+    document.getElementById("hero-desc").textContent = cfg.desc;
+    document.getElementById("card-models").hidden = !cfg.showModels;
+    document.getElementById("card-endpoint").hidden = !cfg.showEndpoint;
+    if (cfg.epTitle) document.getElementById("ep-card-title").textContent = cfg.epTitle;
+    if (cfg.epDesc) document.getElementById("ep-card-desc").textContent = cfg.epDesc;
+    generateBundle(true);
+  }
+  segBtns.forEach(function (b) {
+    b.addEventListener("click", function () { renderMode(b.getAttribute("data-mode")); });
+  });
+
+  // ── Phone Model Catalog & Use-Case Catalog ────────────────────────────────
+  var MODEL_CATALOG = [
+    { id: "qwen3-1.7b-q4", name: "Qwen3-1.7B-Instruct (q4)", sizeGb: 1.15, minRamGb: 8, needsGpu: true, tps: "14–28 tok/s", role: "On-device coding triage & planning", ollamaTag: "qwen3:1.7b", hfRepo: "Qwen/Qwen3-1.7B-GGUF" },
+    { id: "llama-3.2-1b-q4", name: "Llama-3.2-1B-Instruct (q4)", sizeGb: 0.76, minRamGb: 6, needsGpu: false, tps: "18–35 tok/s", role: "Compact reasoning & PR summary", ollamaTag: "llama3.2:1b", hfRepo: "bartowski/Llama-3.2-1B-Instruct-GGUF" },
+    { id: "qwen3-0.6b-q4", name: "Qwen3-0.6B-Instruct (q4)", sizeGb: 0.42, minRamGb: 4, needsGpu: false, tps: "28–55 tok/s", role: "Fast local triage & routing", ollamaTag: "qwen3:0.6b", hfRepo: "Qwen/Qwen3-0.6B-GGUF" },
+    { id: "smollm2-360m-q4", name: "SmolLM2-360M-Instruct (q4)", sizeGb: 0.24, minRamGb: 3, needsGpu: false, tps: "45–80 tok/s", role: "Ultra-lightweight offline triage", ollamaTag: "smollm2:360m", hfRepo: "HuggingFaceTB/SmolLM2-360M-Instruct-GGUF" },
+    { id: "conformal-router-0mb", name: "Conformal Decision Engine", sizeGb: 0, minRamGb: 1, needsGpu: false, tps: "<1 ms", role: "0 MB offline escalation scorer + remote control", ollamaTag: null, hfRepo: null }
+  ];
+
+  var USE_CASES = [
+    {
+      id: "security-patrol",
+      name: "Scheduled Security & Semantic Diff Patrol",
+      badge: "recipe + loop",
+      desc: "Runs `gnomon security test`, checks PR diffs for skipped tests/secrets/empty catches, and sends alerts to your phone.",
+      cmd: "gnomon security test --json && gnomon check"
+    },
+    {
+      id: "overnight-watchdog",
+      name: "Overnight 24h Worktree Watchdog",
+      badge: "jobs + notify",
+      desc: "Monitors durable 4–24h `gnomon jobs` in isolated worktrees and pings your phone for signed SHA-256 approvals.",
+      cmd: "gnomon jobs start --max-hours 12 && gnomon remote --via tailscale"
+    },
+    {
+      id: "team-triage-node",
+      name: "Multi-Agent Team Triage & Handoff Node",
+      badge: "team + mcp",
+      desc: "Claims triage/review tasks on `.gnomon-team/` shared JSONL board and coordinates Claude Code, Codex, OpenCode & Gnomon.",
+      cmd: "gnomon team status && gnomon mcp serve"
+    },
+    {
+      id: "local-hybrid-router",
+      name: "Local-First Triage → GPU/Cloud Escalation",
+      badge: "conformal α=0.05",
+      desc: "Handles routine queries locally at $0 and escalates hard tasks to your RTX 5090 / cloud with failing-check-first handover.",
+      cmd: "gnomon recipe run mobile-local-hybrid-router"
+    }
+  ];
+
+  var deviceProfile = {
+    scanned: false,
+    platform: isIos ? "iOS / iPadOS" : (isAndroid ? "Android" : "Desktop / Mobile Web"),
+    hasWebGpu: false,
+    gpuName: "Unknown",
+    maxBufMb: 0,
+    ramGb: null,
+    estRamGb: 4,
+    cores: navigator.hardwareConcurrency || 4,
+    freeGb: null,
+    tier: "C"
+  };
+
+  var selectedModelId = localStorage.getItem("gnomon.mobile.model") || "qwen3-0.6b-q4";
+  var selectedUseCaseId = localStorage.getItem("gnomon.mobile.usecase") || "security-patrol";
+  var selectedCadence = localStorage.getItem("gnomon.mobile.cadence") || "*/30 * * * *";
+
+  function probeWebGLRenderer() {
+    try {
+      var c = document.createElement("canvas");
+      var gl = c.getContext("webgl2") || c.getContext("webgl");
+      if (!gl) return null;
+      var ext = gl.getExtension("WEBGL_debug_renderer_info");
+      return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    } catch (e) { return null; }
+  }
+
+  function fitOf(model) {
+    if (model.sizeGb === 0) return { cls: "opt", label: "Always Ready", rank: 1 };
+    var ram = deviceProfile.estRamGb;
+    var hasSpace = deviceProfile.freeGb === null || deviceProfile.freeGb >= model.sizeGb * 1.4;
+    if (!hasSpace) return { cls: "no", label: "Low Storage", rank: 4 };
+    if (ram >= model.minRamGb && (!model.needsGpu || deviceProfile.hasWebGpu || isIos)) return { cls: "opt", label: "Optimal Fit", rank: 0 };
+    if (ram >= model.minRamGb - 2) return { cls: "tight", label: "Tight RAM", rank: 2 };
+    return { cls: "no", label: "Too Heavy", rank: 3 };
+  }
+
+  function renderModels() {
+    var list = document.getElementById("model-list");
+    list.innerHTML = "";
+    MODEL_CATALOG.forEach(function (m) {
+      var fit = fitOf(m);
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "opt-item" + (m.id === selectedModelId ? " selected" : "") + (fit.cls === "no" ? " heavy" : "");
+      btn.innerHTML =
+        '<div class="opt-top"><span class="opt-name">' + m.name + '</span><span class="badge ' + fit.cls + '">' + fit.label + '</span></div>' +
+        '<div class="opt-meta"><span>' + (m.sizeGb ? m.sizeGb + ' GB' : '0 MB') + '</span><span>·</span><span>' + m.tps + '</span><span>·</span><span>' + m.role + '</span></div>';
+      btn.addEventListener("click", function () {
+        selectedModelId = m.id;
+        localStorage.setItem("gnomon.mobile.model", m.id);
+        renderModels();
+        generateBundle(true);
+      });
+      list.appendChild(btn);
+    });
+  }
+
+  function renderUseCases() {
+    var list = document.getElementById("usecase-list");
+    list.innerHTML = "";
+    USE_CASES.forEach(function (u) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "opt-item" + (u.id === selectedUseCaseId ? " selected" : "");
+      btn.innerHTML =
+        '<div class="opt-top"><span class="opt-name">' + u.name + '</span><span class="badge fit">' + u.badge + '</span></div>' +
+        '<div class="opt-meta">' + u.desc + '</div>';
+      btn.addEventListener("click", function () {
+        selectedUseCaseId = u.id;
+        localStorage.setItem("gnomon.mobile.usecase", u.id);
+        renderUseCases();
+        generateBundle(true);
+      });
+      list.appendChild(btn);
+    });
+  }
+
+  var cadenceChips = document.querySelectorAll("#cadence-chips .chip");
+  function renderCadence() {
+    cadenceChips.forEach(function (c) {
+      c.classList.toggle("active", c.getAttribute("data-cadence") === selectedCadence);
+    });
+  }
+  cadenceChips.forEach(function (c) {
+    c.addEventListener("click", function () {
+      selectedCadence = c.getAttribute("data-cadence");
+      localStorage.setItem("gnomon.mobile.cadence", selectedCadence);
+      renderCadence();
+      generateBundle(true);
+    });
+  });
+
+  function buildSyncedToml() {
+    var model = MODEL_CATALOG.find(function (m) { return m.id === selectedModelId; }) || MODEL_CATALOG[2];
+    var uc = USE_CASES.find(function (u) { return u.id === selectedUseCaseId; }) || USE_CASES[0];
+    var epUrl = (document.getElementById("setup-endpoint-url").value || "").trim() || "http://127.0.0.1:11434/v1/chat/completions";
+    var nodeName = (document.getElementById("setup-node-name").value || "phone-node").trim().replace(/[^a-zA-Z0-9_-]/g, "-");
+    var isLocal = activeMode === "local";
+    var lines = [
+      "# .gnomon/recipes/mobile-" + uc.id + ".toml",
+      "# Generated by Gnomon Mobile (v0.6.14) · Mode: " + activeMode + " · Device Tier " + deviceProfile.tier,
+      "",
+      "[recipe]",
+      'name = "mobile-' + uc.id + '"',
+      'description = "' + uc.name + '"',
+      'node = "' + nodeName + '"',
+      'schedule = "' + selectedCadence + '"',
+      "",
+      "[endpoints." + (isLocal ? "phone_local" : "workstation_remote") + "]",
+      'kind = "openai"',
+      'url = "' + (isLocal ? "http://127.0.0.1:11434/v1/chat/completions" : epUrl) + '"',
+      "",
+      "[roles." + nodeName + "]",
+      'endpoint = "' + (isLocal ? "phone_local" : "workstation_remote") + '"',
+      'model = "' + (isLocal ? (model.ollamaTag || "conformal-local") : "auto") + '"',
+      'tools = ["read", "search"]',
+      "",
+      "[roles." + nodeName + ".escalate]",
+      'to = "workstation_gpu"',
+      "conformal_alpha = 0.05",
+      "",
+      "[team]",
+      'board = ".gnomon-team/board.jsonl"',
+      'member = "' + nodeName + '"',
+      'sync_mcp = "gnomon mcp serve"',
+      "",
+      "[verify]",
+      'command = "' + uc.cmd + '"',
+      "require_change = false"
+    ];
+    return lines.join("\n");
+  }
+
+  function buildRuntimeCommand() {
+    var model = MODEL_CATALOG.find(function (m) { return m.id === selectedModelId; }) || MODEL_CATALOG[2];
+    var uc = USE_CASES.find(function (u) { return u.id === selectedUseCaseId; }) || USE_CASES[0];
+    if (activeMode === "computer") {
+      return "gnomon remote --via tailscale  # then scan QR in Remote tab";
+    }
+    if (activeMode === "node") {
+      return "gnomon team status && gnomon mcp serve & gnomon remote --via tailscale";
+    }
+    var scheduleCmd = selectedCadence === "24h-worktree"
+      ? "gnomon jobs start --max-hours 24 --recipe mobile-" + uc.id
+      : (selectedCadence === "on-demand"
+        ? "gnomon recipe run mobile-" + uc.id
+        : 'gnomon loop add --cron "' + selectedCadence + '" --recipe mobile-' + uc.id);
+    if (isAndroid && model.ollamaTag) {
+      return "pkg install -y nodejs-lts git ollama && ollama serve & sleep 2 && ollama pull " + model.ollamaTag + " && npm i -g gnomon-harness && " + scheduleCmd;
+    }
+    if (isIos && model.hfRepo) {
+      return "# iOS on-device weights (" + model.sizeGb + " GB): PocketPal AI / MLC Chat → " + model.hfRepo + "\n# Sync recipe on your Mac/GPU box:\n" + scheduleCmd;
+    }
+    return (model.ollamaTag ? "ollama pull " + model.ollamaTag + " && " : "") + scheduleCmd;
+  }
+
+  function generateBundle(silent) {
+    var model = MODEL_CATALOG.find(function (m) { return m.id === selectedModelId; }) || MODEL_CATALOG[2];
+    var uc = USE_CASES.find(function (u) { return u.id === selectedUseCaseId; }) || USE_CASES[0];
+    document.getElementById("hw-active").textContent = activeMode === "computer" ? "Remote Tracker" : model.name.replace(" (q4)", "");
+    document.getElementById("hw-active-sub").textContent = uc.badge + " · " + selectedCadence;
+    document.getElementById("status-sub").textContent = activeMode + " · " + uc.id;
+
+    var toml = buildSyncedToml();
+    document.getElementById("config-output").textContent = toml;
+    document.getElementById("bundle-box").hidden = false;
+    if (!silent) showToast("Synced recipe & node config ready ✓");
+  }
+
+  async function runOneClickScan() {
+    var fill = document.getElementById("scan-fill");
+    var label = document.getElementById("scan-btn-label");
+    var state = document.getElementById("hero-state");
+    var dot = document.getElementById("hero-dot");
+
+    label.textContent = "Scanning phone hardware…";
+    state.textContent = "Probing GPU, RAM & storage";
+    fill.style.width = "30%";
+
+    var hasWebGpu = false;
+    var gpuName = probeWebGLRenderer() || "CPU / Software";
+    var maxBufMb = 0;
+    if (navigator.gpu && navigator.gpu.requestAdapter) {
+      try {
+        var adapter = await navigator.gpu.requestAdapter();
+        if (adapter) {
+          hasWebGpu = true;
+          var info = adapter.info || {};
+          gpuName = info.description || info.device || info.architecture || info.vendor || gpuName || "WebGPU Active";
+          if (adapter.limits && adapter.limits.maxBufferSize) maxBufMb = Math.round(adapter.limits.maxBufferSize / (1024 * 1024));
+        }
+      } catch (e) {}
+    }
+    fill.style.width = "65%";
+
+    var ramGb = navigator.deviceMemory || null;
+    var cores = navigator.hardwareConcurrency || 4;
+    var estRamGb = ramGb || (isIos ? (cores >= 6 ? 8 : 6) : (cores >= 8 ? 8 : 4));
+    var freeGb = null;
+    if (navigator.storage && navigator.storage.estimate) {
+      try {
+        var est = await navigator.storage.estimate();
+        if (est && typeof est.quota === "number") freeGb = +(((est.quota - (est.usage || 0)) / (1024 * 1024 * 1024))).toFixed(1);
+      } catch (e) {}
+    }
+    fill.style.width = "95%";
+
+    var tier = (hasWebGpu && estRamGb >= 8) ? "A" : (estRamGb >= 6 ? "B" : "C");
+    deviceProfile = {
+      scanned: true,
+      platform: isIos ? "iOS / iPadOS" : (isAndroid ? "Android" : "Desktop / Mobile Web"),
+      hasWebGpu: hasWebGpu,
+      gpuName: String(gpuName).replace(/ANGLE \(([^)]+)\)/, "$1").slice(0, 32),
+      maxBufMb: maxBufMb,
+      ramGb: ramGb,
+      estRamGb: estRamGb,
+      cores: cores,
+      freeGb: freeGb,
+      tier: tier
+    };
+
+    document.getElementById("hw-gpu").textContent = hasWebGpu ? "WebGPU ✓" : (gpuName ? "WebGL" : "CPU");
+    document.getElementById("hw-gpu-sub").textContent = deviceProfile.gpuName + (maxBufMb ? " · " + maxBufMb + " MB" : "");
+    document.getElementById("hw-mem").textContent = (ramGb ? ramGb + " GB" : "~" + estRamGb + " GB") + " · " + cores + "c";
+    document.getElementById("hw-os-sub").textContent = deviceProfile.platform + (ramGb ? "" : " (est)");
+    document.getElementById("hw-storage").textContent = freeGb !== null ? freeGb + " GB free" : "Browser managed";
+
+    var tierBadge = document.getElementById("tier-badge");
+    tierBadge.textContent = "Tier " + tier + (tier === "A" ? " · Flagship" : (tier === "B" ? " · Mid-Range" : " · Compact"));
+    tierBadge.className = "badge " + (tier === "A" ? "opt" : (tier === "B" ? "fit" : "tight"));
+
+    var best = MODEL_CATALOG.find(function (m) { return fitOf(m).rank === 0; }) || MODEL_CATALOG[MODEL_CATALOG.length - 1];
+    selectedModelId = best.id;
+    renderModels();
+    generateBundle(true);
+
+    fill.style.width = "100%";
+    dot.classList.add("ok");
+    state.textContent = "Configured · " + best.name;
+    label.textContent = "Re-Scan Phone & Refresh";
+    showToast("Auto-configured " + best.name + " ✓");
+  }
+
+  document.getElementById("btn-oneclick-scan").addEventListener("click", runOneClickScan);
+  document.getElementById("btn-generate-bundle").addEventListener("click", function () { generateBundle(false); });
+  document.getElementById("btn-copy-toml").addEventListener("click", function () {
+    copyText(document.getElementById("config-output").textContent, "Recipe TOML copied ✓");
+  });
+  document.getElementById("btn-copy-runtime").addEventListener("click", function () {
+    copyText(buildRuntimeCommand(), "Run / sync command copied ✓");
+  });
+  document.getElementById("btn-download-toml").addEventListener("click", function () {
+    var blob = new Blob([buildSyncedToml() + "\n"], { type: "text/plain" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "mobile-" + selectedUseCaseId + ".toml";
+    a.click();
+    showToast("Downloaded mobile-" + selectedUseCaseId + ".toml");
+  });
+  document.getElementById("btn-native-share").addEventListener("click", async function () {
+    var toml = buildSyncedToml();
+    var cmd = buildRuntimeCommand();
+    var payload = toml + "\n\n# Run / sync:\n" + cmd;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Gnomon Mobile Node Config", text: payload });
+        showToast("Shared Gnomon node config ✓");
+        return;
+      } catch (e) {}
+    }
+    copyText(payload, "Full sync bundle copied ✓");
+  });
+  document.getElementById("btn-jump-remote").addEventListener("click", function () { switchTab("remote"); });
+
+  // Live Endpoint Probe (shared by Setup + Remote)
+  async function probeEndpointUrl(rawUrl, outEl, badgeEl) {
+    outEl.hidden = false;
+    var trimmed = (rawUrl || "").trim();
+    if (!trimmed) { outEl.textContent = "Enter an https:// or LAN http:// endpoint URL first."; return; }
+    try {
+      var u = new URL(trimmed);
+      var target = u.origin + "/v1/models";
+      outEl.textContent = "Probing " + target + " …";
+      var t0 = performance.now();
+      var ctrl = new AbortController();
+      var timer = setTimeout(function () { ctrl.abort(); }, 4500);
+      var res = await fetch(target, { signal: ctrl.signal });
+      clearTimeout(timer);
+      var ms = Math.round(performance.now() - t0);
+      if (res.ok) {
+        var json = await res.json().catch(function () { return null; });
+        var models = json && Array.isArray(json.data) ? json.data.slice(0, 4).map(function (m) { return m.id; }).join(", ") : "reachable";
+        outEl.textContent = "✓ Endpoint LIVE (" + ms + " ms)\n  URL: " + u.origin + "\n  Models: " + models;
+        if (badgeEl) { badgeEl.textContent = "Online · " + ms + "ms"; badgeEl.className = "badge opt"; }
+        saveRecentHost(u.origin);
+      } else {
+        outEl.textContent = "Reachable (" + res.status + ", " + ms + " ms). If this is a `gnomon remote` link, tap Open Live Terminal directly.";
+        if (badgeEl) { badgeEl.textContent = "HTTP " + res.status; badgeEl.className = "badge tight"; }
+      }
+    } catch (err) {
+      outEl.textContent = "Direct browser probe blocked (CORS/TLS or offline): " + err.message + "\nTip: for `gnomon remote` links, tap Open Live Terminal directly — no CORS needed.";
+      if (badgeEl) { badgeEl.textContent = "Use Remote Link"; badgeEl.className = "badge tight"; }
+    }
+  }
+
+  document.getElementById("btn-probe-setup-ep").addEventListener("click", function () {
+    probeEndpointUrl(
+      document.getElementById("setup-endpoint-url").value,
+      document.getElementById("setup-ep-probe-out"),
+      document.getElementById("ep-status")
+    );
+  });
+
+  // ── Remote Tab, QR Scanner & Shortcuts ────────────────────────────────────
   var remoteInput = document.getElementById("remote-url");
   var remoteStatus = document.getElementById("remote-status");
+  var qrBox = document.getElementById("qr-container");
+  var qrVideo = document.getElementById("qr-video");
+  var qrStream = null;
+  var qrLoop = null;
+
+  document.querySelectorAll("#cmd-shortcuts [data-copy]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      copyText(btn.getAttribute("data-copy"), "Command copied ✓");
+    });
+  });
+
+  function loadRecents() {
+    try { return JSON.parse(localStorage.getItem("gnomon.mobile.recents") || "[]"); } catch (e) { return []; }
+  }
+  function saveRecentHost(origin) {
+    var list = loadRecents().filter(function (x) { return x !== origin; });
+    list.unshift(origin);
+    localStorage.setItem("gnomon.mobile.recents", JSON.stringify(list.slice(0, 5)));
+    renderRecents();
+  }
+  function renderRecents() {
+    var wrap = document.getElementById("recent-list");
+    var list = loadRecents();
+    wrap.innerHTML = "";
+    if (!list.length) {
+      wrap.innerHTML = '<div class="small">No workstations paired yet. Run <code>gnomon remote</code> on your GPU box.</div>';
+      return;
+    }
+    list.forEach(function (origin) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "opt-item";
+      b.innerHTML = '<div class="opt-top"><span class="opt-name">' + origin.replace(/^https?:\/\//, "") + '</span><span class="badge fit">Reconnect</span></div>';
+      b.addEventListener("click", function () {
+        remoteInput.value = origin + "/#k=";
+        remoteInput.focus();
+      });
+      wrap.appendChild(b);
+    });
+  }
+  renderRecents();
+  document.getElementById("clear-recent-btn").addEventListener("click", function () {
+    localStorage.removeItem("gnomon.mobile.recents");
+    renderRecents();
+    showToast("Cleared recent workstations");
+  });
+
+  function stopQrCamera() {
+    if (qrLoop) { cancelAnimationFrame(qrLoop); qrLoop = null; }
+    if (qrStream) { qrStream.getTracks().forEach(function (t) { t.stop(); }); qrStream = null; }
+    qrBox.hidden = true;
+    document.getElementById("toggle-qr-btn").textContent = "Scan QR";
+  }
+
   document.getElementById("open-remote-btn").addEventListener("click", function () {
     var raw = (remoteInput.value || "").trim();
     try {
       var u = new URL(raw);
       if (u.protocol !== "https:" && u.hostname !== "127.0.0.1" && u.hostname !== "localhost") {
-        throw new Error("Remote control links must use https:// (or 127.0.0.1 for local testing).");
+        throw new Error("Remote control links must use https:// (or 127.0.0.1 for local dev).");
       }
+      saveRecentHost(u.origin);
       window.location.href = u.href;
     } catch (err) {
       remoteStatus.hidden = false;
@@ -236,106 +1227,136 @@
     }
   });
 
-  document.getElementById("scan-qr-btn").addEventListener("click", function () {
-    remoteStatus.hidden = false;
-    if (!("BarcodeDetector" in window)) {
-      remoteStatus.textContent = "Tip: point your phone's built-in Camera app straight at the QR code printed by `gnomon remote` — it opens the one-use HTTPS link directly!";
+  document.getElementById("probe-remote-btn").addEventListener("click", function () {
+    probeEndpointUrl(remoteInput.value, remoteStatus, null);
+  });
+
+  document.getElementById("toggle-qr-btn").addEventListener("click", async function () {
+    if (qrStream) { stopQrCamera(); return; }
+    if (!("BarcodeDetector" in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      remoteStatus.hidden = false;
+      remoteStatus.textContent = "Tip: point your iPhone or Android built-in Camera straight at the QR printed by `gnomon remote` — it opens the one-use HTTPS link directly!";
       return;
     }
-    remoteStatus.textContent = "Tip: your phone's native Camera app scans `gnomon remote` QR codes directly with zero extra permissions, or paste the link above.";
-  });
-
-  // 3. On-Device Phone Hardware Probe & Small LLM Recommendation
-  async function scanPhone() {
-    var ram = navigator.deviceMemory || null;
-    var cores = navigator.hardwareConcurrency || null;
-    var gpuLabel = "Unavailable";
-    var hasWebGpu = false;
-    if (navigator.gpu && navigator.gpu.requestAdapter) {
-      try {
-        var adapter = await navigator.gpu.requestAdapter();
-        if (adapter) {
-          hasWebGpu = true;
-          var info = adapter.info || {};
-          gpuLabel = info.architecture || info.vendor || "WebGPU Active";
-        }
-      } catch (e) {}
-    }
-    document.getElementById("hw-gpu").textContent = gpuLabel;
-    document.getElementById("hw-ram").textContent = ram ? ram + " GiB" : "Protected by browser";
-    document.getElementById("hw-cpu").textContent = cores ? cores + " cores" : "Unknown";
-
-    var rec, plan;
-    if (hasWebGpu && (!ram || ram >= 8)) {
-      rec = "Qwen3-1.7B-q4 + Decision";
-      plan = "Tier A (WebGPU + >=8 GB RAM):\n"
-        + "  • On-device model: Qwen3-1.7B-Instruct (q4, ~1.1 GB) for fast local triage\n"
-        + "  • Decision engine: Built-in Gnomon Conformal Escalation Scorer (0 MB, instant)\n"
-        + "  • Heavy coding: Pair with `gnomon remote` on your RTX 5090 / GX10 box";
-    } else if (hasWebGpu && ram >= 4) {
-      rec = "Qwen3-0.6B-q4 / SmolLM2";
-      plan = "Tier B (WebGPU + 4–6 GB RAM):\n"
-        + "  • On-device model: Qwen3-0.6B-q4 (~420 MB) or SmolLM2-360M-q4\n"
-        + "  • Decision engine: Built-in Conformal Scorer (offline, 0 MB)\n"
-        + "  • Heavy coding: Pair with `gnomon remote`";
-    } else {
-      rec = "Offline Decision + Remote GPU";
-      plan = "Tier C (No WebGPU or compact RAM):\n"
-        + "  • On-device: Built-in Conformal Escalation Scorer & SHA-256 Audit Verifier (0 MB)\n"
-        + "  • Android power option: Run `llama.cpp` / Ollama in Termux locally\n"
-        + "  • Full coding agent: Scan `gnomon remote` QR from your workstation";
-    }
-    document.getElementById("hw-rec").textContent = rec;
-    document.getElementById("hw-plan").textContent = plan;
-  }
-  scanPhone();
-
-  document.getElementById("copy-termux-btn").addEventListener("click", function () {
-    var cmd = "pkg install -y nodejs-lts git && npm i -g gnomon-harness && gnomon doctor";
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(cmd);
-      this.textContent = "Copied Termux Command ✓";
-      var self = this;
-      setTimeout(function () { self.textContent = "Copy Android Termux Local Runtime Command"; }, 1800);
+    try {
+      qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      qrVideo.srcObject = qrStream;
+      await qrVideo.play();
+      qrBox.hidden = false;
+      this.textContent = "Stop";
+      var detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+      var tick = async function () {
+        if (!qrStream) return;
+        try {
+          var codes = await detector.detect(qrVideo);
+          if (codes && codes.length && codes[0].rawValue) {
+            remoteInput.value = codes[0].rawValue;
+            stopQrCamera();
+            showToast("QR link captured — tap Open Live Terminal");
+            return;
+          }
+        } catch (e) {}
+        qrLoop = requestAnimationFrame(tick);
+      };
+      qrLoop = requestAnimationFrame(tick);
+    } catch (err) {
+      remoteStatus.hidden = false;
+      remoteStatus.textContent = "Camera unavailable (" + err.message + "). Use your native Camera app on the terminal QR or paste the link above.";
     }
   });
 
-  // 4. Built-in Conformal Escalation Decision Scorer (matches Gnomon shadow router)
+  // ── Conformal Decision Cockpit ────────────────────────────────────────────
+  var elKv = document.getElementById("m-kv");
+  var elEnt = document.getElementById("m-ent");
+  var elSpec = document.getElementById("m-spec");
+  var elStall = document.getElementById("m-stall");
+
   function evalDecision() {
-    var kv = Math.max(0, Math.min(100, Number(document.getElementById("m-kv").value) || 0));
-    var ent = Math.max(0, Number(document.getElementById("m-ent").value) || 0);
-    var spec = Math.max(0, Math.min(1, Number(document.getElementById("m-spec").value) || 0));
-    var stall = Math.max(0, Number(document.getElementById("m-stall").value) || 0);
-    // Calibrated linear risk score (aligned with Gnomon v0.6.13 shadow router weights)
-    var risk = 0.25 * (kv / 100) + 0.35 * Math.min(1, ent / 2.2) + 0.20 * (1 - spec) + 0.20 * Math.min(1, stall / 4);
-    var threshold = 0.62; // Conformal alpha=0.05 calibrated cutoff
-    var escalate = risk >= threshold;
-    var el = document.getElementById("score-out");
-    el.innerHTML = "";
-    var line = document.createElement("span");
-    line.className = escalate ? "warn" : "ok";
-    line.textContent = (escalate ? "VERDICT: ESCALATE TO CLOUD" : "VERDICT: KEEP LOCAL ($0)")
-      + "\n  risk_score = " + risk.toFixed(3) + "  (conformal α=0.05 cutoff = " + threshold.toFixed(2) + ")"
-      + "\n  signals    = kv:" + kv + "% · entropy:" + ent.toFixed(2) + " · spec_accept:" + spec.toFixed(2) + " · stalls:" + stall;
-    el.appendChild(line);
+    var kv = Number(elKv.value);
+    var ent = Number(elEnt.value);
+    var spec = Number(elSpec.value);
+    var stall = Number(elStall.value);
+    document.getElementById("v-kv").textContent = kv + "%";
+    document.getElementById("v-ent").textContent = ent.toFixed(2);
+    document.getElementById("v-spec").textContent = spec.toFixed(2);
+    document.getElementById("v-stall").textContent = String(stall);
+    var risk = Math.min(1, 0.25 * (kv / 100) + 0.35 * Math.min(1, ent / 2.2) + 0.20 * (1 - spec) + 0.20 * Math.min(1, stall / 4));
+    var escalate = risk >= 0.62;
+    var arc = document.getElementById("gauge-arc");
+    arc.style.strokeDashoffset = String((251.3 * (1 - risk)).toFixed(1));
+    arc.style.stroke = escalate ? "#F0B45A" : "#72C87A";
+    document.getElementById("gauge-num").textContent = risk.toFixed(2);
+    var vt = document.getElementById("verdict-title");
+    vt.textContent = escalate ? "ESCALATE TO CLOUD" : "KEEP LOCAL ($0)";
+    vt.className = "verdict-title " + (escalate ? "warn" : "ok");
+    document.getElementById("verdict-sub").textContent = escalate
+      ? "Risk ≥ 0.62 conformal α=0.05 cutoff — hand off with failing-check-first ledger"
+      : "Risk < 0.62 conformal α=0.05 cutoff — continue local execution at $0";
   }
-  document.getElementById("score-btn").addEventListener("click", evalDecision);
+  [elKv, elEnt, elSpec, elStall].forEach(function (el) { el.addEventListener("input", evalDecision); });
+  var PRESETS = {
+    healthy: { kv: 42, ent: 0.70, spec: 0.82, stall: 0 },
+    kv:      { kv: 89, ent: 0.95, spec: 0.74, stall: 1 },
+    stall:   { kv: 78, ent: 1.85, spec: 0.36, stall: 3 }
+  };
+  document.querySelectorAll(".chip[data-preset]").forEach(function (c) {
+    c.addEventListener("click", function () {
+      var p = PRESETS[c.getAttribute("data-preset")];
+      if (!p) return;
+      elKv.value = p.kv; elEnt.value = p.ent; elSpec.value = p.spec; elStall.value = p.stall;
+      evalDecision();
+    });
+  });
   evalDecision();
 
-  // 5. Offline WebCrypto SHA-256 Audit Verifier
+  // ── Offline SHA-256 Verifier ──────────────────────────────────────────────
+  document.getElementById("sample-audit-btn").addEventListener("click", function () {
+    document.getElementById("audit-input").value = JSON.stringify({
+      schema: "gnomon.org-policy/1",
+      seq: 42,
+      event: "approval_receipt",
+      actor: "mobile-operator",
+      decision: "approve"
+    });
+    document.getElementById("hash-btn").click();
+  });
+
   document.getElementById("hash-btn").addEventListener("click", async function () {
     var text = document.getElementById("audit-input").value || "";
+    var expected = (document.getElementById("audit-expected").value || "").trim().toLowerCase().replace(/^sha256:/, "");
     var out = document.getElementById("hash-out");
+    var seal = document.getElementById("audit-seal");
     out.hidden = false;
+    seal.hidden = false;
     if (!crypto || !crypto.subtle) {
-      out.textContent = "WebCrypto requires HTTPS (available on https://gnomonharness.com/mobile.html).";
+      seal.className = "seal bad";
+      seal.textContent = "WebCrypto requires HTTPS (open via https://gnomonharness.com/mobile.html)";
       return;
     }
     var buf = new TextEncoder().encode(text);
     var digest = await crypto.subtle.digest("SHA-256", buf);
     var hex = Array.from(new Uint8Array(digest)).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
-    out.textContent = "sha256: " + hex + "\nbytes:  " + buf.length + " (verified offline on-device)";
+    out.textContent = "sha256: " + hex + "\nbytes:  " + buf.length;
+    if (expected) {
+      if (hex === expected) {
+        seal.className = "seal ok";
+        seal.textContent = "✓ SEAL VERIFIED — digest matches expected SHA-256";
+      } else {
+        seal.className = "seal bad";
+        seal.textContent = "✕ TAMPER / MISMATCH — computed digest differs from expected";
+      }
+    } else {
+      seal.className = "seal ok";
+      seal.textContent = "✓ Computed offline SHA-256 fingerprint (" + buf.length + " bytes)";
+    }
   });
+
+  // Boot initial UI state
+  renderUseCases();
+  renderCadence();
+  renderModels();
+  renderMode(activeMode);
+  runOneClickScan().catch(function () {});
 })();
 </script>
 </body>

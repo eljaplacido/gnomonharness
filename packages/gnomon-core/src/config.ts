@@ -2367,6 +2367,8 @@ export interface RouteTarget {
   streamTotalMs?: number;
   /** `[resilience] first_token_timeout_ms`, for a streamed call; absent when 0 (off) */
   firstTokenMs?: number;
+  /** `[resilience] min_stream_tokens_per_sec`, declared throughput floor (0 = off); absent when undeclared (defaults to 8 tok/s). */
+  minStreamTps?: number;
   /**
    * `[turn] max_reasoning_tokens_without_action` (think_cap.ts), for a streamed
    * call: the reply is stopped once its reasoning passes this many tokens with
@@ -3301,6 +3303,7 @@ export const BLOCK_KEYS: ReadonlyArray<readonly [file: "config.toml" | "policy.t
       "stream_idle_timeout_ms",
       "stream_total_timeout_ms",
       "first_token_timeout_ms",
+      "min_stream_tokens_per_sec",
     ],
   ],
   [
@@ -5748,6 +5751,7 @@ export function routeRole(
     streamIdleMs: resilience.stream_idle_timeout_ms,
     streamTotalMs: resilience.stream_total_timeout_ms,
     ...firstTokenOf(resilience),
+    ...minStreamTpsOf(resilience),
     maxTokens: resolveMaxTokens(config, roleDef, endpoint),
     ...contextWindowOf(config, endpoint.max_context_tokens, { url, kind, model }),
     ...numCtxOf(endpoint.num_ctx, kind),
@@ -5785,6 +5789,7 @@ export function routeRole(
       streamIdleMs: resilience.stream_idle_timeout_ms,
       streamTotalMs: resilience.stream_total_timeout_ms,
       ...firstTokenOf(resilience),
+    ...minStreamTpsOf(resilience),
       maxTokens: resolveMaxTokens(config, roleDef, fbEndpoint),
       ...contextWindowOf(config, fbEndpoint?.max_context_tokens, { url: fbUrl, kind: fbKind, model: fb.model }),
       ...numCtxOf(fbEndpoint?.num_ctx, fbKind),
@@ -5824,6 +5829,7 @@ export function routeRole(
       streamIdleMs: resilience.stream_idle_timeout_ms,
       streamTotalMs: resilience.stream_total_timeout_ms,
       ...firstTokenOf(resilience),
+    ...minStreamTpsOf(resilience),
       maxTokens: resolveMaxTokens(config, roleDef, escEndpoint),
       ...contextWindowOf(config, escEndpoint?.max_context_tokens, { url: escUrl, kind: escKind, model: esc.model }),
       ...numCtxOf(escEndpoint?.num_ctx, escKind),
@@ -6406,6 +6412,14 @@ export interface ResolvedResilience {
    * wait for the first byte, as before. Unstreamed calls never read it.
    */
   first_token_timeout_ms: number;
+  /**
+   * Minimum acceptable streamed decode throughput in tokens/sec (default 8; 0
+   * disables). Streams lasting >= 1000 ms with >= 4 completion tokens below this
+   * floor announce a slow-throughput warning on stderr and increment
+   * `counters.slow_streams`.
+   */
+  min_stream_tokens_per_sec: number;
+  min_stream_tps_declared: boolean;
 }
 
 /**
@@ -6444,6 +6458,11 @@ function firstTokenOf(r: ResolvedResilience): { firstTokenMs?: number } {
   return r.first_token_timeout_ms > 0 ? { firstTokenMs: r.first_token_timeout_ms } : {};
 }
 
+/** `[resilience] min_stream_tokens_per_sec` on a route target: absent when undeclared so existing route snapshots stay unchanged. */
+function minStreamTpsOf(r: ResolvedResilience): { minStreamTps?: number } {
+  return r.min_stream_tps_declared ? { minStreamTps: r.min_stream_tokens_per_sec } : {};
+}
+
 export function resolveResilience(config: GnomonConfig): ResolvedResilience {
   const r = (config.config as { resilience?: Record<string, unknown> } | undefined)
     ?.resilience;
@@ -6477,6 +6496,8 @@ export function resolveResilience(config: GnomonConfig): ResolvedResilience {
     // mostly to provider first-token stalls: one request waited out the 300 s
     // request timeout, and its retry got its first token at 537 s.
     first_token_timeout_ms: Math.floor(num(r?.first_token_timeout_ms, 0)),
+    min_stream_tokens_per_sec: num(r?.min_stream_tokens_per_sec, 8),
+    min_stream_tps_declared: num(r?.min_stream_tokens_per_sec, -1) >= 0,
   };
 }
 
