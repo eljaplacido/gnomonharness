@@ -151,3 +151,6 @@ export * from "./team_board.js";
 export * from "./notify.js";
 export * from "./recipes.js";
 export * from "./computer_use.js";
+export * from "./policy_bundle.js";
+export * from "./semantic_diff.js";
+export * from "./ablate_sequential.js";

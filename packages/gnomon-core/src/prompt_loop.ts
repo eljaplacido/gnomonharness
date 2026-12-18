@@ -1182,6 +1182,10 @@ interface InferenceResult {
   contentParts?: boolean;
   /** Streamed `data:` lines that were not JSON: pieces of the reply that are missing from it. */
   droppedChunks?: number;
+  /** Elapsed milliseconds from first streamed byte to stream completion (streamed replies only). */
+  streamDecodeMs?: number;
+  /** Observed decode throughput in completion tokens/sec when streamDecodeMs >= 1000 and tokens >= 4. */
+  streamTps?: number;
 }
 
 /** Content-part types that carry reasoning, not answer. */
@@ -2688,10 +2692,22 @@ async function callEndpointOnce(
       const promoted = !(s.content !== "" || raw.length > 0 || isEmptyReasoning(s.reasoning));
       const content = promoted ? s.reasoning : s.content;
       const engineTelemetry = extractEngineTelemetry(res.headers, s.engineTelemetry);
+      const streamDecodeMs =
+        trace.firstByteAt !== undefined ? Math.max(0, Date.now() - trace.firstByteAt) : 0;
+      const estTokens = Math.max(
+        1,
+        Math.ceil((content.length + (s.reasoning?.length ?? 0)) / 4)
+      );
+      const streamTokens = s.usage?.output ?? estTokens;
+      const streamTps =
+        streamDecodeMs >= 1000 && streamTokens >= 4
+          ? +(streamTokens / (streamDecodeMs / 1000)).toFixed(2)
+          : undefined;
       return {
         content,
         ...(promoted && content ? { reasoningOnly: true } : {}),
         ...(s.unparsed > 0 ? { droppedChunks: s.unparsed } : {}),
+        ...(streamDecodeMs >= 1000 && streamTps !== undefined ? { streamDecodeMs, streamTps } : {}),
         code: 0,
         toolCalls: normaliseToolCalls(raw),
         rawToolCalls: raw,
@@ -5851,6 +5867,12 @@ export interface TurnCounters {
    */
   handback_unheeded?: number;
   /**
+   * Streamed replies lasting >= 1 s whose decode throughput fell below the
+   * configured `[resilience] min_stream_tokens_per_sec` floor (default 8 tok/s).
+   * Said once per turn on stderr. Absent when none were.
+   */
+  slow_streams?: number;
+  /**
    * Calls `[approval] after_refusal` sent to a person: each named something a
    * call refused earlier in the turn had named, and would otherwise have run
    * unasked. Absent when none were, which is every turn of a surface that
@@ -7928,6 +7950,7 @@ async function agenticTurn(
   // system messages looks like from here (gnomon chaos: late_system_dropped).
   let systemHandBack: { stage: EndOfTurnHandBack["stage"]; answer: string } | null = null;
   let saidHandBackUnheeded = false;
+  let saidSlowStream = false;
 
   /**
    * The record guard, created on the session's first tool call so its
@@ -8701,6 +8724,29 @@ async function agenticTurn(
             `and were dropped — the reply may be missing text`
         )
       );
+    }
+    if (
+      result.code === 0 &&
+      result.streamDecodeMs !== undefined &&
+      result.streamDecodeMs >= 1000 &&
+      result.streamTps !== undefined
+    ) {
+      const minTps = active.minStreamTps ?? 8;
+      if (minTps > 0 && result.streamTps < minTps) {
+        counters.slow_streams = (counters.slow_streams ?? 0) + 1;
+        if (!saidSlowStream) {
+          saidSlowStream = true;
+          warn(
+            paint(
+              deps.ui,
+              "yellow",
+              `  [endpoint] ${usedModel} streamed slowly at ${result.streamTps.toFixed(1)} tok/s ` +
+                `(below ${minTps} tok/s throughput floor over ${(result.streamDecodeMs / 1000).toFixed(1)}s — ` +
+                `said once per turn; counters.slow_streams counts them)`
+            )
+          );
+        }
+      }
     }
 
     // Two things a reply can say about the request it answers, both invisible
