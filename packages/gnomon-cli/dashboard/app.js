@@ -1727,11 +1727,38 @@ function projectPanel() {
       }
     } finally { ip.busy = false; if (S.screen === "setup") render(); }
   };
+  const browse = async () => {
+    ip.busy = true;
+    ip.note = "Waiting for the native folder picker…";
+    render();
+    try {
+      const res = await fetch("/api/pick-folder", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${S.token}` },
+        credentials: "omit",
+      });
+      const data = await res.json();
+      if (data && data.path) {
+        ip.dir = data.path;
+        ip.note = `Selected ${data.path}. Click Initialise… to create .gnomon/.`;
+      } else if (data && data.cancelled) {
+        ip.note = "";
+      } else {
+        ip.note = (data && data.error) || "Folder picker unavailable on this machine; type or paste the path instead.";
+      }
+    } catch (e) {
+      ip.note = `Could not open folder picker: ${e.message}`;
+    } finally {
+      ip.busy = false;
+      if (S.screen === "setup") render();
+    }
+  };
   return h("section", { class: "panel", "aria-labelledby": "ip-h" },
     h("h2", { id: "ip-h", text: "Add a project" }),
-    h("p", { class: "lede", text: "Runs `gnomon init` in a directory: a content-hashed .gnomon/ with the models this machine can run. It refuses where one exists, and asks first." }),
+    h("p", { class: "lede", text: "Pick a project folder (or paste its path) to run `gnomon init`: creates a content-hashed .gnomon/ with the models this machine can run. It refuses where one exists, and asks first." }),
     h("div", { class: "row end" },
-      h("label", { class: "picker" }, "Directory (an absolute path)", input),
+      h("label", { class: "picker" }, "Project folder", input),
+      h("button", { type: "button", class: "btn", text: "Browse…", disabled: ip.busy ? true : null, title: "Open native folder picker", onClick: browse }),
       h("button", { type: "button", class: "btn primary", text: "Initialise…", disabled: ip.busy ? true : null, title: "asks you first · gnomon init --dir <directory>", onClick: run })),
     ip.note ? h("p", { class: "muted small", role: "status", text: ip.note }) : null);
 }
