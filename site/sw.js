@@ -1,8 +1,9 @@
 // Gnomon Mobile PWA Service Worker — zero dependencies, offline-first cache
 // for the mobile shell so policy checks, conformal routing, and audit hash
 // verification work even in Airplane Mode.
-const CACHE = "gnomon-mobile-v1";
+const CACHE = "gnomon-mobile-v2";
 const ASSETS = ["/mobile.html", "/manifest.webmanifest", "/icon-mobile.svg"];
+const ASSET_SET = new Set(ASSETS);
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -23,7 +24,18 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Scope interception strictly to mobile PWA assets so index.html,
+  // augur-synergy.html, whitepaper PDFs, and llms.txt are never hijacked.
+  if (!ASSET_SET.has(url.pathname)) return;
   event.respondWith(
-    caches.match(req).then((cached) => cached || fetch(req).catch(() => caches.match("/mobile.html")))
+    fetch(req)
+      .then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(req).then((c) => c || caches.match("/mobile.html")))
   );
 });
