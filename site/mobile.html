@@ -1340,7 +1340,9 @@
     const raw = (remoteInput.value || "").trim();
     try {
       const u = new URL(raw);
-      if (u.protocol !== "https:" && u.hostname !== "127.0.0.1" && u.hostname !== "localhost") {
+      const isHttps = u.protocol === "https:";
+      const isLocalHttp = u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
+      if (!isHttps && !isLocalHttp) {
         throw new Error("Remote control links must use https://");
       }
       window.location.href = u.href;

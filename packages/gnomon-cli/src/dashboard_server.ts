@@ -32,7 +32,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { harnessBuild, loadTrust, trustPath as defaultTrustPath, getItem as getInboxItem, INBOX_DIR, collectLocalNetworkSnapshot, fetchPeerNetworkSnapshots, mergeNetworkSnapshots } from "gnomon-core";
+import { harnessBuild, loadTrust, trustPath as defaultTrustPath, getItem as getInboxItem, INBOX_DIR, collectLocalNetworkSnapshot, fetchPeerNetworkSnapshots, mergeNetworkSnapshots, isAllowedPeerUrl } from "gnomon-core";
 import { touchesTrials, TRIAL_JUDGE_WARNING, acceptProposal, rejectProposal, readProposal, renderDiff, proposalPaths, sha256Hex, SkillRefusal } from "gnomon-core";
 import {
   contractsView,
@@ -847,6 +847,8 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
       return;
     }
     if (req.method === "POST" && (path === "/api/live/prompt" || path === "/api/live/approve" || path === "/api/live/abort")) {
+      if (!/^application\/json\b/.test(req.headers["content-type"] ?? "")) return fail(res, 415, "send JSON");
+      if (req.headers.origin === undefined) return fail(res, 403, "live terminal actions must be asked from this page (no Origin)");
       if (!resolvedLiveBridge) return fail(res, 409, "no live terminal session attached — run /remote-control inside gnomon launch");
       let body: Record<string, unknown> = {};
       if (path !== "/api/live/abort") {
@@ -874,7 +876,7 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
       const rawPeers = (url.searchParams.get("nodes") ?? "")
         .split(",")
         .map((s) => s.trim())
-        .filter((s) => /^https:\/\/|^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\b/i.test(s))
+        .filter((s) => isAllowedPeerUrl(s))
         .slice(0, 8);
       if (rawPeers.length > 0) {
         const peers = await fetchPeerNetworkSnapshots(rawPeers);

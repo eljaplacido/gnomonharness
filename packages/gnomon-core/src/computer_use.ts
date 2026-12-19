@@ -105,18 +105,23 @@ export function evaluateComputerUseCall(
     return verdict("deny", "computer_use:protected_app", `target app "${call.targetApp}" is protected from automated computer use`);
   }
 
-  if (policy.allowApps && policy.allowApps.length > 0 && appLower) {
+  if (policy.allowApps && policy.allowApps.length > 0) {
+    if (!appLower) {
+      return verdict("deny", "computer_use:app_not_allowed", "targetApp is required when [computer_use] allow_apps is configured");
+    }
     const allowed = policy.allowApps.map((a) => a.toLowerCase());
     if (!allowed.some((a) => appLower.includes(a))) {
       return verdict("deny", "computer_use:app_not_allowed", `target app "${call.targetApp}" is not in [computer_use] allow_apps`);
     }
   }
 
-  // Bounds enforcement on pointer actions
+  // Bounds enforcement on pointer actions (must reject NaN/Infinity as well)
   if ((call.action === "click" || call.action === "double_click" || call.action === "scroll") && policy.bounds) {
     if (
       typeof call.x !== "number" ||
       typeof call.y !== "number" ||
+      !Number.isFinite(call.x) ||
+      !Number.isFinite(call.y) ||
       call.x < 0 ||
       call.y < 0 ||
       call.x > policy.bounds.width ||
