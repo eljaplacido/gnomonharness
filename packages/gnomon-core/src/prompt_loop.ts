@@ -294,6 +294,7 @@ import { listItems as listInboxItems, getItem as getInboxItem, resolveId as reso
 import { listJobCheckpoints, readJobCheckpoint } from "./checkpoint.js";
 import { readTeamState, postTeamTask, postTeamMessage } from "./team_board.js";
 import { listRecipes } from "./recipes.js";
+import { collectLocalNetworkSnapshot, formatNetworkTable } from "./network_monitor.js";
 import { applyCredentials } from "./credentials.js";
 import { assertContainableRoot, mcpSpawnDir, clampToDefaults, recordExecFloor, pinSessionRepository, type TrustOutcome } from "./trust.js";
 import {
@@ -12909,7 +12910,7 @@ export const LIVE_SAFE_COMMANDS = new Set([
   // "what has it actually done". It touches display state only.
   "/expand",
   // Read-only / out-of-band inspection & session sharing.
-  "/jobs", "/recipe", "/notify",
+  "/jobs", "/recipe", "/notify", "/fleet", "/mcp",
 ]);
 
 /**
@@ -12965,6 +12966,8 @@ export const COMMANDS: CommandSpec[] = [
   { name: "/team", arg: "[status|post <title>|msg <text>]", help: "Inspect or post to the multi-agent shared task board & mailbox (.gnomon-team/)" },
   { name: "/recipe", arg: "[list|show <name>]", help: "List or inspect portable content-hashed workflows (.gnomon/recipes/*.toml)" },
   { name: "/notify", help: "Show ChatOps webhook & signed human-approval receipt commands (gnomon notify)" },
+  { name: "/fleet", help: "Show live agent network / fleet: active agents, subagents, durable 4-24h jobs, team workers & external harnesses" },
+  { name: "/mcp", help: "Show how to connect external agents (Claude Code, Codex, OpenCode, Cursor, Goose) to gnomon mcp serve" },
   { name: "/session", arg: "[id]", help: "This session, earlier ones, and switching between them" },
   { name: "/new", help: "Start a fresh session; the current one stays resumable" },
   { name: "/endpoints", help: "List declared inference endpoints" },
@@ -14269,6 +14272,25 @@ export function processCommand(cmd: string, state: PromptState): boolean {
           "  Webhook secrets live in env / OS key store (never inside .gnomon/).\n" +
           "  Test dry-run: gnomon notify test --kind slack --url-env SLACK_WEBHOOK_URL --dry-run\n" +
           "  Kinds: slack | discord | telegram | generic"
+      );
+      return true;
+    }
+
+    case "/fleet": {
+      const root = resolve(state.config.gnomonDir, "..");
+      const snap = collectLocalNetworkSnapshot({ projectRoots: [root] });
+      console.log("\n" + formatNetworkTable(snap));
+      console.log("\n  Full host & multi-machine live watch: gnomon network --watch [--nodes https://rtx5090.ts.net]");
+      return true;
+    }
+
+    case "/mcp": {
+      const root = resolve(state.config.gnomonDir, "..");
+      console.log(
+        `\nUnified 8-tool Gnomon MCP server (stdio) for ${root}:\n` +
+          `  Start server: gnomon mcp serve --dir "${root}"\n` +
+          `  Tools: gnomon_team_status, gnomon_team_post, gnomon_team_claim, gnomon_team_update,\n` +
+          `         gnomon_team_message, gnomon_handoff_export, gnomon_memory_list, gnomon_memory_read`
       );
       return true;
     }

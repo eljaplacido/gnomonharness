@@ -23,7 +23,7 @@ function makeTempProject(): string {
 describe("interactive frontier slash commands (/remote, /remote-control, /jobs, /team, /recipe, /notify)", () => {
   it("registers all frontier slash commands in COMMANDS", () => {
     const names = new Set(COMMANDS.map((c) => c.name));
-    for (const cmd of ["/remote", "/remote-control", "/jobs", "/team", "/recipe", "/notify"]) {
+    for (const cmd of ["/remote", "/remote-control", "/jobs", "/team", "/recipe", "/notify", "/fleet", "/mcp"]) {
       expect(names.has(cmd)).toBe(true);
     }
   });
@@ -45,6 +45,8 @@ describe("interactive frontier slash commands (/remote, /remote-control, /jobs, 
       expect(processCommand("/recipe", state)).toBe(true);
       expect(processCommand("/recipe show patrol", state)).toBe(true);
       expect(processCommand("/notify", state)).toBe(true);
+      expect(processCommand("/fleet", state)).toBe(true);
+      expect(processCommand("/mcp", state)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

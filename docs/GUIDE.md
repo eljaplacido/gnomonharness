@@ -1265,6 +1265,7 @@ Press **Tab** after `/` to list everything. These matter most:
 | `/remote [via\|status\|stop]` · `/remote-control` | Open a one-use HTTPS + QR remote-control session right inside `gnomon launch` (`status` / `stop` to manage it) |
 | `/jobs [list\|status ID]` · `/team [status\|post\|msg]` | Inspect durable 4–24h worktree jobs (`.gnomon-jobs/`) and post to or check the shared multi-agent board (`.gnomon-team/`) |
 | `/recipe [list\|show NAME]` · `/notify` | Inspect `.gnomon/recipes/*.toml` workflows and webhook notification settings |
+| `/fleet` · `/mcp` | Show live agents, subagents, durable 24h jobs, team workers & external harnesses (`gnomon network --watch` for multi-host); show `gnomon mcp serve` setup |
 | `/quit` | Leave. See the note on sealing in [section 9](#9-troubleshooting). |
 
 **Skills in the live trace.** `◆ skills  name ("word") ~420 tok  · ~420 tok`
