@@ -32,7 +32,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { harnessBuild, loadTrust, trustPath as defaultTrustPath, getItem as getInboxItem, INBOX_DIR } from "gnomon-core";
+import { harnessBuild, loadTrust, trustPath as defaultTrustPath, getItem as getInboxItem, INBOX_DIR, collectLocalNetworkSnapshot, fetchPeerNetworkSnapshots, mergeNetworkSnapshots } from "gnomon-core";
 import { touchesTrials, TRIAL_JUDGE_WARNING, acceptProposal, rejectProposal, readProposal, renderDiff, proposalPaths, sha256Hex, SkillRefusal } from "gnomon-core";
 import {
   contractsView,
@@ -117,6 +117,7 @@ export const DASHBOARD_ROUTES = {
   api: [
     "GET /api/meta",
     "GET /api/projects",
+    "GET /api/network",
     "GET /api/setup",
     "GET /api/p/<id>/surface",
     "GET /api/p/<id>/sessions",
@@ -769,6 +770,20 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
     if (req.method === "GET" && path === "/api/projects") {
       projects.forEach(refresh);
       return json(res, 200, { projects: projects.map((p) => projectOverview(p, { trustPath: opts.trustPath })) });
+    }
+    if (req.method === "GET" && path === "/api/network") {
+      projects.forEach(refresh);
+      const local = collectLocalNetworkSnapshot({ projectRoots: projects.map((p) => p.root) });
+      const rawPeers = (url.searchParams.get("nodes") ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => /^https:\/\/|^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\b/i.test(s))
+        .slice(0, 8);
+      if (rawPeers.length > 0) {
+        const peers = await fetchPeerNetworkSnapshots(rawPeers);
+        return json(res, 200, mergeNetworkSnapshots(local, peers));
+      }
+      return json(res, 200, local);
     }
     if (req.method === "GET" && path === "/api/setup") {
       const have = await cliCommands();

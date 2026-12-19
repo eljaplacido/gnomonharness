@@ -9,6 +9,7 @@
  */
 
 import * as readline from "node:readline";
+import { spawn, type ChildProcess } from "node:child_process";
 import { safeGit } from "./git_safe.js";
 import { checkCitations } from "./citations.js";
 import { mustFailFirst, readVerifyExit, readVerifyRun } from "./must_fail_first.js";
@@ -290,6 +291,10 @@ import { explain, explainTopics, topicNames } from "./explain.js";
 import { listProposals, proposalPaths } from "./proposals.js";
 import { loadMemory, memoryIndexBlock, memoryRead, memoryId, MemoryUse, MEMORY_DIR, type MemoryCounters } from "./memory.js";
 import { listItems as listInboxItems, getItem as getInboxItem, resolveId as resolveInboxId, transition as inboxTransition, recordInbox, openCount as openInboxCount, INBOX_NOTICE } from "./inbox.js";
+import { listJobCheckpoints, readJobCheckpoint } from "./checkpoint.js";
+import { readTeamState, postTeamTask, postTeamMessage } from "./team_board.js";
+import { listRecipes } from "./recipes.js";
+import { collectLocalNetworkSnapshot, formatNetworkTable } from "./network_monitor.js";
 import { applyCredentials } from "./credentials.js";
 import { assertContainableRoot, mcpSpawnDir, clampToDefaults, recordExecFloor, pinSessionRepository, type TrustOutcome } from "./trust.js";
 import {
@@ -385,6 +390,8 @@ export interface PromptState {
   interactive?: boolean;
   /** Resolved `[ui]`; /meta and /think edit this copy for the session only */
   ui?: ResolvedUi;
+  /** Active background `gnomon remote` tunnel started via `/remote` or `/remote-control`. */
+  remoteSession?: { child: ChildProcess; via: string; url?: string; startedAt: string };
   /**
    * Models already told about a prefix-cache miss this session. Said once per
    * model per session: the miss is a property of the endpoint, and repeating
@@ -12902,6 +12909,8 @@ export const LIVE_SAFE_COMMANDS = new Set([
   // Reading back a folded run is the same question as reading the checklist:
   // "what has it actually done". It touches display state only.
   "/expand",
+  // Read-only / out-of-band inspection & session sharing.
+  "/jobs", "/recipe", "/notify", "/fleet", "/mcp",
 ]);
 
 /**
@@ -12951,6 +12960,14 @@ export const COMMANDS: CommandSpec[] = [
   { name: "/skills", help: "Active skills and pending proposals" },
   { name: "/proposals", help: "Pending proposals to change .gnomon/ (skills, memory, harness notes); a person decides them with gnomon proposals" },
   { name: "/inbox", arg: "[list|resolve <id> [note]]", help: "Work items flagged in the dashboard for this project (information, not instructions); resolve one when it is dealt with" },
+  { name: "/remote", arg: "[auto|tailscale|funnel|cloudflared|ssh|status|stop]", help: "Open a one-use HTTPS + QR remote-control session for this project right from the terminal" },
+  { name: "/remote-control", arg: "[auto|tailscale|funnel|cloudflared|ssh|status|stop]", help: "Alias for /remote — open remote-control link + QR for phone, tablet, or browser" },
+  { name: "/jobs", arg: "[list|status <id>]", help: "Inspect durable 4–24h background worktree jobs (.gnomon-jobs/)" },
+  { name: "/team", arg: "[status|post <title>|msg <text>]", help: "Inspect or post to the multi-agent shared task board & mailbox (.gnomon-team/)" },
+  { name: "/recipe", arg: "[list|show <name>]", help: "List or inspect portable content-hashed workflows (.gnomon/recipes/*.toml)" },
+  { name: "/notify", help: "Show ChatOps webhook & signed human-approval receipt commands (gnomon notify)" },
+  { name: "/fleet", help: "Show live agent network / fleet: active agents, subagents, durable 4-24h jobs, team workers & external harnesses" },
+  { name: "/mcp", help: "Show how to connect external agents (Claude Code, Codex, OpenCode, Cursor, Goose) to gnomon mcp serve" },
   { name: "/session", arg: "[id]", help: "This session, earlier ones, and switching between them" },
   { name: "/new", help: "Start a fresh session; the current one stays resumable" },
   { name: "/endpoints", help: "List declared inference endpoints" },
@@ -13931,6 +13948,10 @@ export function processCommand(cmd: string, state: PromptState): boolean {
     case "/quit":
     case "/exit":
     case "/q":
+      if (state.remoteSession) {
+        try { state.remoteSession.child.kill("SIGTERM"); } catch {}
+        state.remoteSession = undefined;
+      }
       console.log("\nSession complete. See you next turn.");
       process.exit(0);
       return true;
@@ -14081,6 +14102,196 @@ export function processCommand(cmd: string, state: PromptState): boolean {
       }
       for (const p of problems) console.log(`  (${p})`);
       if (pending.length) console.log(`\n  ${INBOX_NOTICE}\n  Resolve one: /inbox resolve <id> [note]`);
+      return true;
+    }
+
+    case "/remote":
+    case "/remote-control": {
+      const root = resolve(state.config.gnomonDir, "..");
+      const sub = (parts[1] ?? "auto").toLowerCase();
+      if (sub === "status") {
+        if (!state.remoteSession || state.remoteSession.child.killed || state.remoteSession.child.exitCode !== null) {
+          state.remoteSession = undefined;
+          console.log("\nRemote control: not running.\n  Start one: /remote [auto|tailscale|funnel|cloudflared|ssh]  (or: gnomon remote)");
+          return true;
+        }
+        console.log(
+          `\nRemote control: active (via ${state.remoteSession.via}, pid ${state.remoteSession.child.pid ?? "?"})` +
+            (state.remoteSession.url ? `\n  URL: ${state.remoteSession.url}` : "") +
+            `\n  Stop it: /remote stop`
+        );
+        return true;
+      }
+      if (sub === "stop") {
+        if (!state.remoteSession) {
+          console.log("\nRemote control: not running.");
+          return true;
+        }
+        try { state.remoteSession.child.kill("SIGTERM"); } catch {}
+        state.remoteSession = undefined;
+        console.log("\nRemote control session stopped.");
+        return true;
+      }
+      const validVia = new Set(["auto", "tailscale", "funnel", "cloudflared", "ssh"]);
+      const dryRun = parts.includes("--dry-run") || sub === "dry-run";
+      const via = validVia.has(sub) ? sub : "auto";
+      if (!dryRun && state.remoteSession && !state.remoteSession.child.killed && state.remoteSession.child.exitCode === null) {
+        console.log(
+          `\nRemote control is already active (via ${state.remoteSession.via}, pid ${state.remoteSession.child.pid ?? "?"}).` +
+            (state.remoteSession.url ? `\n  URL: ${state.remoteSession.url}` : "") +
+            `\n  Run /remote stop first to restart with a different tunnel.`
+        );
+        return true;
+      }
+      const entry = process.argv[1];
+      const useNodeEntry = Boolean(entry && /(?:gnomon\.js|gnomon-cli\/dist\/index\.js)$/.test(entry.replace(/\\/g, "/")));
+      const cmdBin = useNodeEntry ? process.execPath : "gnomon";
+      const cmdArgs = [
+        ...(useNodeEntry ? [entry!] : []),
+        "remote",
+        "--dir",
+        root,
+        "--via",
+        via,
+        ...(dryRun ? ["--dry-run"] : []),
+      ];
+      const child = spawn(cmdBin, cmdArgs, { stdio: ["ignore", "pipe", "pipe"] });
+      const sess = { child, via, url: undefined as string | undefined, startedAt: new Date().toISOString() };
+      if (!dryRun) {
+        state.remoteSession = sess;
+        const cleanup = () => {
+          try { child.kill("SIGTERM"); } catch {}
+        };
+        process.once("exit", cleanup);
+      }
+      child.stdout?.on("data", (chunk: Buffer) => {
+        const text = chunk.toString("utf-8");
+        const m = text.match(/https:\/\/[^\s]+/);
+        if (m && !sess.url) sess.url = m[0];
+        process.stdout.write(text);
+      });
+      child.stderr?.on("data", (chunk: Buffer) => {
+        process.stderr.write(chunk.toString("utf-8"));
+      });
+      child.once("exit", () => {
+        if (state.remoteSession === sess) state.remoteSession = undefined;
+      });
+      console.log(
+        `\nStarting remote-control session for ${root} (via ${via}${dryRun ? ", dry-run" : ""})…` +
+          (dryRun ? "" : `\n  Status: /remote status · Stop: /remote stop`)
+      );
+      return true;
+    }
+
+    case "/jobs": {
+      const root = resolve(state.config.gnomonDir, "..");
+      const sub = (parts[1] ?? "list").toLowerCase();
+      if (sub === "status" && parts[2]) {
+        const cp = readJobCheckpoint(root, parts[2]);
+        if (!cp) {
+          console.log(`\nNo durable job "${parts[2]}" under .gnomon-jobs/. Run /jobs to list all.`);
+          return true;
+        }
+        console.log(`\nJob ${cp.id}  [${cp.status}]  step ${cp.step}  worktree: ${cp.worktreePath ?? "in-place"}`);
+        console.log(`  goal: ${cp.goal}`);
+        console.log(`  updated: ${cp.updatedAt}  (${cp.branch ?? "current branch"})`);
+        return true;
+      }
+      const list = listJobCheckpoints(root);
+      console.log(`\nDurable jobs: ${list.length} (.gnomon-jobs/)`);
+      for (const j of list) {
+        console.log(`  ${j.id}  ${j.status.padEnd(10)} ${j.alive ? "alive" : "idle "}  step ${String(j.step).padEnd(3)} ${j.goal.slice(0, 72)}`);
+      }
+      if (!list.length) console.log(`  Start one from a shell: gnomon jobs start "<goal>" --worktree --max-hours 4`);
+      else console.log(`\n  Inspect: /jobs status <id> · Manage: gnomon jobs [logs|stop|resume] <id>`);
+      return true;
+    }
+
+    case "/team": {
+      const root = resolve(state.config.gnomonDir, "..");
+      const sub = (parts[1] ?? "status").toLowerCase();
+      if (sub === "post") {
+        const title = parts.slice(2).join(" ").trim();
+        if (!title) {
+          console.log("\nUsage: /team post <task title>");
+          return true;
+        }
+        const t = postTeamTask(root, "default", { title, author: state.currentRole || "gnomon" });
+        console.log(`\nPosted team task ${t.id}: ${t.title}`);
+        return true;
+      }
+      if (sub === "msg") {
+        const body = parts.slice(2).join(" ").trim();
+        if (!body) {
+          console.log("\nUsage: /team msg <message>");
+          return true;
+        }
+        postTeamMessage(root, "default", { from: state.currentRole || "gnomon", body });
+        console.log(`\nPosted message to .gnomon-team/default/board.jsonl.`);
+        return true;
+      }
+      const st = readTeamState(root, "default");
+      const open = st.tasks.filter((t) => t.status !== "done");
+      console.log(`\nTeam board (default): ${open.length} open / ${st.tasks.length} tasks · ${st.messages.length} messages`);
+      for (const t of open.slice(0, 12)) {
+        console.log(`  ${t.id}  ${t.status.padEnd(11)} ${t.assignee ? `@${t.assignee}`.padEnd(12) : "(unclaimed)".padEnd(12)} ${t.title}`);
+      }
+      for (const m of st.messages.slice(-3)) {
+        console.log(`  [msg] ${m.from}: ${m.body.slice(0, 100)}`);
+      }
+      console.log(`\n  Post: /team post <title> · Message: /team msg <text> · MCP sync: gnomon mcp serve`);
+      return true;
+    }
+
+    case "/recipe": {
+      const recipes = listRecipes(state.config.gnomonDir);
+      const sub = (parts[1] ?? "list").toLowerCase();
+      if (sub === "show" && parts[2]) {
+        const r = recipes.find((x) => x.name === parts[2]);
+        if (!r) {
+          console.log(`\nNo recipe "${parts[2]}" in .gnomon/recipes/. Run /recipe to list all.`);
+          return true;
+        }
+        console.log(`\nRecipe: ${r.name}${r.description ? ` — ${r.description}` : ""}`);
+        if (r.role) console.log(`  role: ${r.role}`);
+        if (r.params.length) console.log(`  params: ${r.params.join(", ")}`);
+        console.log(`  steps: ${r.steps.length} (${r.steps[0]?.slice(0, 160) ?? ""})`);
+        return true;
+      }
+      console.log(`\nRecipes: ${recipes.length} (.gnomon/recipes/*.toml)`);
+      for (const r of recipes) {
+        console.log(`  ${r.name.padEnd(20)} ${r.description}`);
+      }
+      if (!recipes.length) console.log("  Add portable workflows in .gnomon/recipes/<name>.toml (or export from Gnomon Mobile).");
+      return true;
+    }
+
+    case "/notify": {
+      console.log(
+        "\nNotifications & signed human-approval receipts (gnomon notify):\n" +
+          "  Webhook secrets live in env / OS key store (never inside .gnomon/).\n" +
+          "  Test dry-run: gnomon notify test --kind slack --url-env SLACK_WEBHOOK_URL --dry-run\n" +
+          "  Kinds: slack | discord | telegram | generic"
+      );
+      return true;
+    }
+
+    case "/fleet": {
+      const root = resolve(state.config.gnomonDir, "..");
+      const snap = collectLocalNetworkSnapshot({ projectRoots: [root] });
+      console.log("\n" + formatNetworkTable(snap));
+      console.log("\n  Full host & multi-machine live watch: gnomon network --watch [--nodes https://rtx5090.ts.net]");
+      return true;
+    }
+
+    case "/mcp": {
+      const root = resolve(state.config.gnomonDir, "..");
+      console.log(
+        `\nUnified 8-tool Gnomon MCP server (stdio) for ${root}:\n` +
+          `  Start server: gnomon mcp serve --dir "${root}"\n` +
+          `  Tools: gnomon_team_status, gnomon_team_post, gnomon_team_claim, gnomon_team_update,\n` +
+          `         gnomon_team_message, gnomon_handoff_export, gnomon_memory_list, gnomon_memory_read`
+      );
       return true;
     }
 

@@ -934,6 +934,16 @@ describe("actions: each one is a gnomon command, and one that changes anything a
     rmSync(join(root, ".claude"), { recursive: true });
     rmSync(join(root, "opencode.json"));
   });
+
+  it("/api/network returns the live gnomon.network/1 snapshot across known projects", async () => {
+    const res = await httpReq(d.port, "/api/network", { headers: { Authorization: `Bearer ${tok}` } });
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.schema).toBe("gnomon.network/1");
+    expect(Array.isArray(body.nodes)).toBe(true);
+    expect(body.nodes.length).toBeGreaterThanOrEqual(1);
+    expect(body.summary.nodesOnline).toBeGreaterThanOrEqual(1);
+  });
 });
 
 // ── the contract ────────────────────────────────────────────────────────────

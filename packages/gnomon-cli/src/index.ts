@@ -3230,6 +3230,7 @@ export const CLI_COMMANDS: ReadonlyArray<{ name: string; aliases?: string[] }> =
   { name: "guard" },
   { name: "dashboard", aliases: ["ui"] },
   { name: "remote" },
+  { name: "network" },
   { name: "chaos" },
   { name: "security" },
   { name: "compliance" },
@@ -3264,7 +3265,7 @@ export function commandHelp(name: string): string | null {
  * guard, dashboard and chaos answer their own --help with fuller usage.
  */
 export function asksCommandHelp(command: string, rest: string[]): boolean {
-  if (["guard", "dashboard", "ui", "remote", "chaos"].includes(command)) return false;
+  if (["guard", "dashboard", "ui", "remote", "network", "chaos"].includes(command)) return false;
   if (["guard", "dashboard", "ui", "jobs", "chaos"].includes(command)) return false;
   if (["guard", "dashboard", "ui", "team", "mcp", "chaos"].includes(command)) return false;
   if (["guard", "dashboard", "ui", "recipe", "recipes", "notify", "chaos"].includes(command)) return false;
@@ -3634,6 +3635,13 @@ Commands:
     HTTPS hostname, and prints a one-use #k= sign-in link plus a scannable
     terminal QR code for phone, tablet, or remote browser control. Ctrl-C
     stops both tunnel and dashboard.
+
+  network [--watch] [--interval <sec>] [--nodes <url,...>] [--dir <path>] [--local-only] [--json]
+    Unified live agent-network monitor across all trusted projects on this
+    host (and optional peer Gnomon nodes over Tailscale/LAN): durable 4-24h
+    worktree jobs, multi-agent team workers, active local agents & subagents,
+    and external guarded harnesses (Claude Code, opencode, Cursor, Codex,
+    Qwen Code, Copilot). Use --watch for continuous refresh.
 
   security [--json] [--dir <path>]
     Read-only: this project's security posture in one place. Whether this
@@ -4111,6 +4119,12 @@ async function main(): Promise<void> {
       const { cmdRemote } = await import("./remote.js");
       const at = process.argv.indexOf("remote", 2);
       process.exitCode = await cmdRemote(process.argv.slice(at + 1));
+      return;
+    }
+    case "network": {
+      const { cmdNetwork } = await import("./network.js");
+      const at = process.argv.indexOf("network", 2);
+      process.exitCode = await cmdNetwork(process.argv.slice(at + 1));
       return;
     }
     default:

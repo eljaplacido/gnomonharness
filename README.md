@@ -96,8 +96,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5499 TypeScript tests (4498 core, 975 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5622 total**, verified against the
+> **Status: working, pre-1.0.** 5504 TypeScript tests (4502 core, 976 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5627 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -3613,6 +3613,7 @@ target; never the text) when the surface keeps a trail. Contract:
 | `gnomon guard [--from claude-code\|opencode\|cursor] [--tool <kind> --input <json>] [--role <r> \| --agent <name>]` | Decide one tool call another harness is about to make, by the committed rules: allow (0), deny (2), ask (3), no decision (10). `gnomon guard install claude-code\|opencode\|cursor [--write [--local]]` installs the hook (`--local` keeps it, which names this machine's gnomon by absolute path, out of git); `gnomon guard status` reports one missing, changed or switched off (0 none, 2 a finding), or `outdated` (an older gnomon's hook, a warning). See [Before the call](#before-the-call-gnomon-guard). |
 | `gnomon dashboard [--port <n>] [--no-open] [--dir <path>]` | A command center in the browser, on 127.0.0.1 only: projects, sessions as a timeline, what the policy refused, audit-chain verification, contracts, token measurements; setup, check, trust and endpoint test as buttons that run those commands, asking first before anything that writes, downloads or spends. Alias: `ui`. See [The command center](#the-command-center--gnomon-dashboard). |
 | `gnomon remote [--via auto\|tailscale\|funnel\|cloudflared\|ssh] [--port <n>] [--host <h>] [--dir <path>] [--no-qr] [--dry-run] [--json]` | One-link remote control over `gnomon dashboard`: wraps the loopback server in an explicitly consented HTTPS tunnel (Tailscale Serve/Funnel, Cloudflared, or an SSH hint), whitelists only that single HTTPS host, and prints a one-use `#k=` sign-in link plus a scannable terminal QR code for phone, tablet, or remote browser steering. |
+| `gnomon network [--watch] [--interval <sec>] [--nodes <url,...>] [--dir <path>] [--local-only] [--json]` | Unified live agent-network monitor across all trusted projects on this host (and optional peer Gnomon nodes over Tailscale/LAN): durable 4–24h worktree jobs, multi-agent team workers, active local agents & subagents, and external guarded harnesses. |
 | `gnomon chaos [--json] [--seed <n>] [--faults <id,...>] [--schedules <s,...>] [--out <file>]` | The fault-injection suite: a scripted model behind a loopback endpoint injects one fault per case into the fixed task set, and each fault is scored announced or silent for `task --json`. Exit 0 every fault announced, 1 one or more silent, 2 the run is void. `chaos list` prints the taxonomy; `chaos serve` runs the endpoint for another harness. See [docs/benchmarks/CHAOS.md](docs/benchmarks/CHAOS.md). |
 | `gnomon surface [hash\|manifest\|paths]` | Inspect the surface. |
 | `gnomon enumerations` | The enumerations contract. |
@@ -3674,6 +3675,14 @@ undiscoverable.
 | `/skills` | Active skills with how often each fired, was read and cited (this session and across the audit trail), its context cost and latest trial verdict; pending proposals |
 | `/proposals` | The pending proposals to change `.gnomon/` (skills, memory, harness notes), with their paths. Read-only: a person decides them with `gnomon proposals accept\|reject` |
 | `/inbox [resolve ID [note]]` | The work items flagged in the dashboard for this project (the launch banner counts the open ones); resolve one when it is dealt with. Information, not instructions |
+| `/remote [via\|status\|stop]` | Open a one-use HTTPS + QR remote-control session for this project right from the terminal (alias: `/remote-control`) |
+| `/remote-control [via\|status\|stop]` | Alias for `/remote` — open remote-control link + QR for phone, tablet, or browser |
+| `/jobs [list\|status ID]` | Inspect durable 4–24h background worktree jobs under `.gnomon-jobs/` |
+| `/team [status\|post TITLE\|msg TEXT]` | Inspect or post to the shared multi-agent task board and mailbox under `.gnomon-team/` |
+| `/recipe [list\|show NAME]` | List or inspect portable content-hashed workflows in `.gnomon/recipes/*.toml` |
+| `/notify` | Show ChatOps webhook and signed human-approval receipt commands (`gnomon notify`) |
+| `/fleet` | Show the live agent network / fleet for this project: active agents, subagents, durable 4–24h jobs, team workers, and external harnesses (full multi-machine watch: `gnomon network --watch`) |
+| `/mcp` | Show how to connect external agents (Claude Code, Codex, OpenCode, Cursor, Goose) to `gnomon mcp serve` |
 | `/session [id]` | This session, earlier ones, and switching between them |
 | `/new` | Start a fresh session; the current one stays resumable |
 | `/explain [topic]` | What a feature is, how **this** repo has it set, and what to do with it |

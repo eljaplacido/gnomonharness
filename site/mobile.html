@@ -570,7 +570,7 @@
     <section id="panel-connect" class="panel" role="tabpanel" aria-label="Connect">
       <div class="card">
         <h2>Connect to Your Computer (<code>gnomon remote</code>)</h2>
-        <p>Run <code>gnomon remote --via tailscale</code> on your RTX 5090, GX10, or laptop, then scan its QR or paste the HTTPS link to track live terminal turns &amp; approve writes.</p>
+        <p>Run <code>gnomon remote --via tailscale</code> (or <code>/remote-control</code> inside <code>gnomon launch</code>) on your RTX 5090, GX10, or laptop, then scan its QR to track live terminal turns, durable 24h jobs, and the <strong>Agent Network</strong> view.</p>
         <input id="remote-url" type="url" placeholder="https://your-box.ts.net/#k=..." autocomplete="off" spellcheck="false">
         <div class="row">
           <button type="button" id="open-remote-btn" class="btn primary sm grow">Open Live Terminal</button>
@@ -611,9 +611,21 @@
       </div>
 
       <details class="acc">
+        <summary><span>Agent Network &amp; Fleet Monitor</span><span class="badge fit">network</span></summary>
+        <div class="acc-body">
+          <p style="margin:0;color:var(--muted);font-size:13px;">Track every agent, subagent, durable 4–24h job, multi-agent team worker, and external harness across all machines. Opening a <code>gnomon remote</code> link includes the live <strong>Network</strong> tab automatically.</p>
+          <div class="codebox">gnomon network --watch --nodes https://rtx5090.ts.net</div>
+          <div class="row">
+            <button type="button" id="btn-copy-net-cmd" class="btn primary sm grow">Copy Watch Command</button>
+            <button type="button" id="btn-copy-slash-rc" class="btn sm">Copy /remote-control</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="acc">
         <summary><span>Scheduled Use Case &amp; Multi-Agent Sync</span><span class="badge opt">.gnomon/</span></summary>
         <div class="acc-body">
-          <p style="margin:0;color:var(--muted);font-size:13px;">Turn your phone node into a scheduled security patrol, 24h job watchdog, or multi-agent team worker (`gnomon team` + `mcp serve`), and share the synced `.toml` anywhere.</p>
+          <p style="margin:0;color:var(--muted);font-size:13px;">Turn your phone node into a scheduled security patrol, 24h job watchdog, or multi-agent team worker (<code>gnomon team</code> + <code>mcp serve</code>), and share the synced <code>.toml</code> anywhere.</p>
           <div class="chip-row" id="uc-chips">
             <button type="button" class="chip active" data-uc="security-patrol">Security Patrol</button>
             <button type="button" class="chip" data-uc="overnight-watchdog">24h Watchdog</button>
@@ -1453,6 +1465,8 @@
       renderRecipe();
     });
   });
+  document.getElementById("btn-copy-net-cmd").addEventListener("click", () => copyText("gnomon network --watch", "Copied gnomon network --watch ✓"));
+  document.getElementById("btn-copy-slash-rc").addEventListener("click", () => copyText("/remote-control", "Copied /remote-control ✓"));
   document.getElementById("btn-copy-recipe").addEventListener("click", () => copyText(document.getElementById("recipe-out").textContent, "Recipe copied ✓"));
   document.getElementById("btn-share-recipe").addEventListener("click", async () => {
     const txt = document.getElementById("recipe-out").textContent;

@@ -67,6 +67,7 @@ const icon = (paths, size = 20) =>
     paths.map((d) => s("path", { d })));
 const ICONS = {
   projects: ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"],
+  network: ["M12 5a2 2 0 1 0 0 .01", "M5 18a2 2 0 1 0 0 .01", "M19 18a2 2 0 1 0 0 .01", "M12 7v5M12 12l-6 4.5M12 12l6 4.5"],
   setup: ["M4 7h9M17 7h3M4 17h3M11 17h9", "M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0"],
   session: ["M3 8h6M12 8h9M3 16h10M16 16h5", "M9 8a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0", "M13 16a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0"],
   governance: ["M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"],
@@ -177,6 +178,7 @@ function renderGate(text) {
 // ── routing ─────────────────────────────────────────────────────────────────
 const SCREENS = [
   ["projects", "Projects"],
+  ["network", "Network"],
   ["setup", "Setup"],
   ["session", "Session"],
   ["governance", "Governance"],
@@ -249,6 +251,8 @@ async function fetchScreen() {
   switch (S.screen) {
     case "projects":
       return api("/api/projects");
+    case "network":
+      return api("/api/network");
     case "setup":
       return api(`/api/setup${S.pid ? "?project=" + S.pid : ""}`);
     case "session": {
@@ -561,6 +565,7 @@ function screen() {
   if (d.none) return [header("No project", "Nothing to show here yet", "No project with a .gnomon/ is selected. Run `gnomon init` in a project, then `gnomon dashboard` there.")];
   switch (S.screen) {
     case "projects": return projectsScreen(d);
+    case "network": return networkScreen(d);
     case "setup": return setupScreen(d);
     case "session": return sessionScreen(d);
     case "governance": return governanceScreen(d);
@@ -583,6 +588,72 @@ function split(local, cloud, unknown = 0) {
   return h("div", { class: "split", "aria-hidden": "true" }, seg("local", local), seg("cloud", cloud), seg("unknown", unknown));
 }
 const facts = (rows) => h("dl", { class: "facts" }, rows.filter(Boolean).map(([k, v]) => h("div", null, h("dt", { text: k }), h("dd", null, v))));
+
+// ── 0. Agent Network (unified host, jobs, team & subagent monitor) ──────────
+function networkScreen(snap) {
+  const sum = snap.summary || { nodesOnline: 0, nodesTotal: 0, projectsScanned: 0, runningJobs: 0, totalJobs: 0, teamWorkers: 0, activeSessions: 0, externalHarnesses: [] };
+  const tile = (label, value, sub) =>
+    h("div", { class: "tile" },
+      h("p", { class: "kicker", text: label }),
+      h("p", { class: "big-n", text: value }),
+      sub ? h("p", { class: "muted small", text: sub }) : null);
+
+  const mkTable = (cols, rows, emptyText) => {
+    if (!rows.length) return h("p", { class: "muted small", text: emptyText });
+    return h("table", { class: "tbl" },
+      h("thead", null, h("tr", null, cols.map((c) => h("th", { text: c })))),
+      h("tbody", null, rows.map((r) => h("tr", null, r.map((cell) => h("td", { text: cell }))))));
+  };
+
+  return [
+    header(
+      "Agent network",
+      "Live Fleet & Subagents",
+      "Every host, durable 4–24h worktree job, multi-agent team worker, active agent/subagent, and external guarded harness observed across your trusted projects. Same data as `gnomon network --watch` and `/network`.",
+      h("button", { type: "button", class: "btn big", text: "Refresh", onClick: () => load(true) })
+    ),
+    h("section", { "aria-label": "Network summary" },
+      h("div", { class: "tiles" },
+        tile("Nodes online", `${sum.nodesOnline} / ${sum.nodesTotal}`, snap.host || "local host"),
+        tile("Active agents", fmtN(sum.activeSessions), `${plural(sum.projectsScanned, "project")} scanned`),
+        tile("Durable 24h jobs", `${sum.runningJobs} / ${sum.totalJobs}`, "running / total (.gnomon-jobs/)"),
+        tile("Team workers", fmtN(sum.teamWorkers), sum.externalHarnesses.length ? `harnesses: ${sum.externalHarnesses.join(", ")}` : "native + external harnesses")
+      )
+    ),
+    h("section", { "aria-label": "Nodes" },
+      h("div", { class: "sechead" }, h("h2", { text: "Nodes" }), h("span", { class: "muted small", text: `Updated ${when(snap.capturedAt)}` })),
+      mkTable(
+        ["Host", "Platform", "Status", "Projects", "Active", "Jobs", "Workers"],
+        (snap.nodes || []).map((n) => [n.host, n.platform, n.status.toUpperCase(), String(n.projects), String(n.activeAgents), String(n.runningJobs), String(n.teamWorkers)]),
+        "No nodes registered."
+      )
+    ),
+    h("section", { "aria-label": "Durable worktree jobs" },
+      h("div", { class: "sechead" }, h("h2", { text: "Durable Worktree Jobs (.gnomon-jobs/)" })),
+      mkTable(
+        ["Node", "Project", "Job ID", "State", "Step", "Branch", "Goal"],
+        (snap.jobs || []).map((j) => [j.node, j.project, j.id, j.alive ? "RUNNING" : String(j.status).toUpperCase(), String(j.step), j.branch || "–", j.goal]),
+        "No durable jobs yet. Start one with: gnomon jobs start \"<goal>\" --worktree --max-hours 4"
+      )
+    ),
+    h("section", { "aria-label": "Multi-agent team workers" },
+      h("div", { class: "sechead" }, h("h2", { text: "Multi-Agent Team Workers (.gnomon-team/)" })),
+      mkTable(
+        ["Node", "Project", "Worker", "Harness", "State", "Active Tasks", "Last Seen"],
+        (snap.teamWorkers || []).map((w) => [w.node, w.project, w.name, w.harness, w.state, (w.activeTasks || []).join(", ") || "–", when(w.lastSeenAt)]),
+        "No team workers yet. Coordinate agents via `gnomon team` and `gnomon mcp serve`."
+      )
+    ),
+    h("section", { "aria-label": "Recent agent and subagent runs" },
+      h("div", { class: "sechead" }, h("h2", { text: "Recent Agent & Subagent Runs (.gnomon-audit/)" })),
+      mkTable(
+        ["Node", "Project", "Role", "Harness", "Subagents", "State", "Events", "Last Activity"],
+        (snap.sessions || []).slice(0, 20).map((r) => [r.node, r.project, r.role, r.harness, (r.subagents || []).join(", ") || "–", r.state, String(r.events), when(r.lastEventAt)]),
+        "No recent sessions recorded yet."
+      )
+    ),
+  ];
+}
 
 // ── 1. Projects ─────────────────────────────────────────────────────────────
 const TRUST_TEXT = {
