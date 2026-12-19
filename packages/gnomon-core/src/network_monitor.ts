@@ -373,6 +373,38 @@ export function mergeNetworkSnapshots(
   };
 }
 
+/** Strict SSRF-safe validation for remote peer node URLs (`GET <peer>/api/network`). */
+export function isAllowedPeerUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== "https:") return false;
+    if (u.username || u.password) return false;
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (
+      h === "localhost" ||
+      h === "127.0.0.1" ||
+      h === "::1" ||
+      h === "0.0.0.0" ||
+      h === "::" ||
+      h === "metadata.google.internal" ||
+      h === "metadata.goog" ||
+      h.startsWith("127.") ||
+      h.startsWith("169.254.") ||
+      h.startsWith("fe80:") ||
+      h.startsWith("fd00:ec2::") ||
+      h.startsWith("::ffff:169.254.") ||
+      h.startsWith("::ffff:127.")
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const MAX_PEER_RESPONSE_BYTES = 512 * 1024;
+
 /** Poll remote peer nodes (`GET <peer>/api/network`) in parallel with a tight timeout. */
 export async function fetchPeerNetworkSnapshots(
   peerUrls: string[],
@@ -381,14 +413,21 @@ export async function fetchPeerNetworkSnapshots(
   return Promise.all(
     peerUrls.map(async (raw) => {
       const base = raw.trim().replace(/\/+$/, "");
+      if (!isAllowedPeerUrl(base)) {
+        return { url: base, error: "disallowed peer URL (must be https:// to a non-metadata, non-loopback host)" };
+      }
       const endpoint = base.endsWith("/api/network") ? base : `${base}/api/network`;
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), timeoutMs);
       try {
-        const res = await fetch(endpoint, { signal: ctrl.signal });
+        const res = await fetch(endpoint, { signal: ctrl.signal, redirect: "error" });
         clearTimeout(timer);
         if (!res.ok) return { url: base, error: `HTTP ${res.status}` };
-        const snap = (await res.json()) as NetworkSnapshot;
+        const text = await res.text();
+        if (text.length > MAX_PEER_RESPONSE_BYTES) {
+          return { url: base, error: "peer response exceeded 512 KB cap" };
+        }
+        const snap = JSON.parse(text) as NetworkSnapshot;
         return { url: base, snapshot: snap };
       } catch (err) {
         clearTimeout(timer);

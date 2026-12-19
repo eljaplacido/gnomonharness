@@ -26,6 +26,24 @@
 
 ## [Unreleased]
 
+## [0.6.14] — 2026-12-19
+
+Frontier remote control, unified Agent Network / Fleet Monitor, durable 4–24h worktree jobs, multi-agent team board & 8-tool MCP server, 20/20 chaos fault disclosure, statistical & governance engines, Desktop & zero-Ollama Mobile PWA, and end-to-end pre-release security hardening.
+
+- **True live bidirectional remote terminal control (`#379`, `#384`, `#385`, `#386`):** `gnomon remote` and interactive `/remote` / `/remote-control` open one-use HTTPS + QR sessions over Tailscale Serve/Funnel (auto-skipping occupied ports like `:443` via `tailscale serve status --json` or `--https-port <n>`), Cloudflared, or SSH. Attaches a loopback-only live terminal bridge (`packages/gnomon-core/src/live_bridge.ts`, `gnomon.live/1`, 192-bit per-process Bearer token passed only via child env) that lands directly on `#/live` in the browser/phone, streams live turns, tool traces, and slash command outputs over SSE, injects remote prompts directly into `gnomon launch`, and renders live 1-tap `Allow / Deny` tool approval banners and `Stop turn (Esc)` abort controls.
+- **Unified Agent Network / Fleet Monitor (`#384`):** adds `gnomon network [--watch] [--nodes <url,...>] [--json]`, interactive `/fleet` (preserving `/network [on|off]` for sandbox egress), `GET /api/network`, and a CSP-safe **Network** view inside `gnomon dashboard` / Desktop / Remote links aggregating all active hosts, durable jobs, team workers, subagent runs, and governed external harnesses (`gnomon.network/1`).
+- **Durable 4–24h worktree jobs, multi-agent team board, 8-tool MCP server, recipes & ChatOps (`#379`, `#384`):** adds `gnomon jobs start|list|status|logs|stop|resume` (isolated git worktrees + atomic checkpoints under `.gnomon-jobs/`), `gnomon team status|post|claim|done|block|msg|handoff` (append-only `.gnomon-team/`), `gnomon mcp serve` (8 zero-dep stdio JSON-RPC tools), `gnomon recipe list|show|render`, `gnomon notify test` + SHA-256 human-approval receipts, and interactive `/jobs`, `/team`, `/recipe`, `/notify`, `/mcp` slash commands.
+- **20/20 chaos disclosure, monotonic org policy bundles, semantic diff & sequential ablation (`#381`):** closes `slow_throttle` via `[resilience] min_stream_tokens_per_sec` (**20/20** faults announced, **37/37** cases, **0** silent failures, exit 0); adds offline hash-pinned monotonic org policy bundles (`policy_bundle.ts`), structural semantic diff hazard reviewer (`semantic_diff.ts`, B6 **16/16** recall, **0%** FPR), anytime-valid sequential ablation (`ablate_sequential.ts`, B4 **2.03–2.08×** speedup, **2.8%** empirical FPR ≤ α=0.05), fail-closed `computer_use.ts` contract, and commits raw $0 artifacts under `benchmarks/results/v0614-frontier-benches/` (including B5 6-host guard **136/136 held, 0 breaches**).
+- **Standalone Desktop & zero-Ollama Mobile PWA (`#372`, `#380`, `#382`, `#383`):** native OS folder picker (`POST /api/pick-folder`), 1-click CLI bootstrap, Live Engine & `U_t` HUD, updated 6-page Technical Whitepaper PDF (`site/whitepaper/gnomon-whitepaper-v0.6.14.pdf`), and 2-stage installable Mobile PWA (`site/mobile.html`) with 1-click phone hardware scan and real in-browser ONNX LLM (`@huggingface/transformers@3` WebGPU + WASM CPU `int8` fallback, zero Ollama required).
+- **Pre-release end-to-end security hardening (this release):**
+  - Confines `gnomon jobs logs|resume|stop` `logPath` & `worktreePath` strictly inside `realpath(.gnomon-jobs/<id>/)`, blocks PID `≤ 1` / self signaling, and rejects leading-dash `--role` flag injection (`S1`).
+  - Fixes `computer_use.ts` to fail closed when `allowApps` is configured without `targetApp` and enforces `Number.isFinite` on coordinates so `NaN`/`Infinity` cannot bypass bounds (`S2`).
+  - Hardens `notify.ts` and `network_monitor.ts` against SSRF to cloud metadata / link-local / loopback / credentialed URLs with `redirect: "error"`, tight timeouts, response size caps, and `timingSafeEqual` digest comparisons (`S3`, `S4`, `S8`).
+  - Blocks symlink escapes out of `.gnomon/memory/`, validates `gnomon_team_update` status allowlist, and caps stdio JSON-RPC frames at 256 KB in `mcp_serve.ts` (`S5`).
+  - Enforces strict `Origin` + `application/json` checks on `POST /api/live/*` in `dashboard_server.ts` (`S6`) and strict `https:` (or loopback `http:`) protocol validation on Mobile PWA remote links (`S7`).
+
+`.gnomon/ci.sh` passes on the release commit (**5,636 tests**: 5,513 TypeScript + 123 Rust).
+
 ## [0.6.13] — 2026-12-17
 
 Queue-aware hybrid escalation with single-turn burst budgeting, enriched clean-slate handover (`H7`), prefix-preserving KV compaction, zero-VRAM engine uncertainty readers, and local setup context-defense defaults.
@@ -6418,7 +6436,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.13...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.14...HEAD
+[0.6.14]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.13...v0.6.14
 [0.6.13]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.12...v0.6.13
 [0.6.12]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.11...v0.6.12
 [0.6.11]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.10...v0.6.11

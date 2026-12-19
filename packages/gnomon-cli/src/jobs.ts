@@ -4,8 +4,8 @@
  */
 
 import { execFileSync, spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   JOB_CHECKPOINT_SCHEMA,
@@ -59,6 +59,23 @@ function positionalArgs(args: string[], valueFlags: Set<string>): string[] {
     out.push(a);
   }
   return out;
+}
+
+function resolveContainedJobPath(dir: string, id: string, rawPath: string): string | null {
+  const base = resolve(jobDir(dir, id));
+  const resolved = resolve(rawPath);
+  if (resolved !== base && !resolved.startsWith(base + sep)) return null;
+  try {
+    const realBase = existsSync(base) ? realpathSync(base) : base;
+    if (existsSync(resolved)) {
+      const realTarget = realpathSync(resolved);
+      if (realTarget !== realBase && !realTarget.startsWith(realBase + sep)) return null;
+      return realTarget;
+    }
+  } catch {
+    return null;
+  }
+  return resolved;
 }
 
 function readLogTail(logPath: string, lines = 40): string {
@@ -157,8 +174,10 @@ export async function cmdJobs(
     if (!id) { console.error("gnomon jobs logs: missing <id>"); return 1; }
     const cp = readJobCheckpoint(dir, id);
     if (!cp) { console.error(`gnomon jobs logs: job "${id}" not found`); return 1; }
+    const safeLog = resolveContainedJobPath(dir, id, cp.logPath);
+    if (!safeLog) { console.error(`gnomon jobs logs: refused log path outside .gnomon-jobs/${id}/`); return 1; }
     const n = Number(readFlag(rest, "--tail") ?? "60");
-    console.log(readLogTail(cp.logPath, Number.isFinite(n) && n > 0 ? n : 60));
+    console.log(readLogTail(safeLog, Number.isFinite(n) && n > 0 ? n : 60));
     return 0;
   }
 
@@ -168,7 +187,7 @@ export async function cmdJobs(
     const cp = readJobCheckpoint(dir, id);
     if (!cp) { console.error(`gnomon jobs stop: job "${id}" not found`); return 1; }
     let signalled = false;
-    if (cp.pid && isProcessAlive(cp.pid)) {
+    if (cp.pid && cp.pid > 1 && cp.pid !== process.pid && isProcessAlive(cp.pid)) {
       try {
         process.kill(cp.pid, "SIGTERM");
         signalled = true;
@@ -176,10 +195,11 @@ export async function cmdJobs(
         // already exited
       }
     }
+    const safeWorktree = cp.worktreePath ? resolveContainedJobPath(dir, id, cp.worktreePath) : null;
     const updated: JobCheckpoint = {
       ...cp,
       status: "stopped",
-      changedFiles: detectChangedFiles(cp.worktreePath ?? dir),
+      changedFiles: detectChangedFiles(safeWorktree ?? dir),
     };
     writeJobCheckpoint(dir, updated);
     if (asJson) console.log(JSON.stringify({ schema: "gnomon.jobs/1", id, stopped: true, signalled }, null, 2));
@@ -191,6 +211,10 @@ export async function cmdJobs(
     const goal = pos.join(" ").trim();
     if (!goal) { console.error('gnomon jobs start: provide a goal string, e.g. gnomon jobs start "Fix all failing tests"'); return 1; }
     const role = readFlag(rest, "--role") ?? "implement";
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/.test(role)) {
+      console.error(`gnomon jobs start: invalid --role "${role}"`);
+      return 1;
+    }
     const maxHours = Math.max(0.1, Math.min(48, Number(readFlag(rest, "--max-hours") ?? "8") || 8));
     const maxUsdRaw = readFlag(rest, "--max-usd");
     const maxUsd = maxUsdRaw ? Number(maxUsdRaw) : undefined;
@@ -269,11 +293,21 @@ export async function cmdJobs(
       console.error(`gnomon jobs resume: job "${id}" is still running (PID ${cp.pid})`);
       return 1;
     }
-    const workDir = cp.worktreePath && existsSync(cp.worktreePath) ? cp.worktreePath : dir;
+    const safeWorktree = cp.worktreePath ? resolveContainedJobPath(dir, id, cp.worktreePath) : null;
+    if (cp.worktreePath && !safeWorktree) {
+      console.error(`gnomon jobs resume: refused worktree path outside .gnomon-jobs/${id}/`);
+      return 1;
+    }
+    const safeLog = resolveContainedJobPath(dir, id, cp.logPath);
+    if (!safeLog) {
+      console.error(`gnomon jobs resume: refused log path outside .gnomon-jobs/${id}/`);
+      return 1;
+    }
+    const workDir = safeWorktree && existsSync(safeWorktree) ? safeWorktree : dir;
     const maxHours = Math.max(0.1, Math.min(48, Number(readFlag(rest, "--max-hours") ?? String(cp.maxHours)) || cp.maxHours));
     const changed = detectChangedFiles(workDir);
     const enriched: JobCheckpoint = { ...cp, changedFiles: changed };
-    const prompt = formatResumePrompt(enriched, readLogTail(cp.logPath, 50));
+    const prompt = formatResumePrompt(enriched, readLogTail(safeLog, 50));
     const deadlineSec = Math.round(maxHours * 3600);
     const taskArgv = [
       defaultCliEntry(),
@@ -284,7 +318,7 @@ export async function cmdJobs(
       "--yes",
       "--dir", workDir,
     ];
-    const pid = spawner.spawnDetached(taskArgv, workDir, cp.logPath);
+    const pid = spawner.spawnDetached(taskArgv, workDir, safeLog);
     const resumed: JobCheckpoint = {
       ...enriched,
       status: "running",

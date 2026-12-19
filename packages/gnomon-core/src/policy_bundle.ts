@@ -11,7 +11,13 @@
  * Zero third-party runtime dependencies.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
+
+function safeHexEqual(a: string, b: string): boolean {
+  const x = Buffer.from(a, "utf-8");
+  const y = Buffer.from(b, "utf-8");
+  return x.length === y.length && timingSafeEqual(x, y);
+}
 
 export const ORG_POLICY_SCHEMA = "gnomon.org-policy/1";
 
@@ -120,6 +126,9 @@ export function verifyOrgPolicyBundle(
   if (bundle.schema !== ORG_POLICY_SCHEMA) {
     return { ok: false, computed: "", reason: `Unexpected schema: ${String(bundle.schema)}` };
   }
+  if (!bundle.rules || typeof bundle.rules !== "object" || Array.isArray(bundle.rules)) {
+    return { ok: false, computed: "", reason: "Bundle rules must be an object" };
+  }
   const computed = computeOrgPolicyDigest({
     schema: bundle.schema,
     org: bundle.org,
@@ -127,10 +136,10 @@ export function verifyOrgPolicyBundle(
     version: bundle.version,
     rules: bundle.rules,
   });
-  if (computed !== bundle.sha256) {
+  if (typeof bundle.sha256 !== "string" || !safeHexEqual(computed, bundle.sha256)) {
     return { ok: false, computed, reason: "Bundle content does not match embedded sha256 digest" };
   }
-  if (pinnedSha256 && computed !== pinnedSha256.trim().toLowerCase()) {
+  if (pinnedSha256 && !safeHexEqual(computed, pinnedSha256.trim().toLowerCase())) {
     return {
       ok: false,
       computed,

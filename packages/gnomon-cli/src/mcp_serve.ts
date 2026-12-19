@@ -6,8 +6,8 @@
  */
 
 import { createInterface } from "node:readline";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import {
   readTeamState,
   postTeamTask,
@@ -129,10 +129,20 @@ function listMemoryNotes(root: string): string[] {
 }
 
 function readMemoryNote(root: string, name: string): string | null {
-  const clean = name.replace(/^.*[\\/]/, "");
-  const file = join(root, ".gnomon", "memory", clean.endsWith(".md") ? clean : `${clean}.md`);
+  const clean = name.replace(/^.*[\\/]/, "").trim();
+  if (!clean || clean === "." || clean === ".." || clean.includes("..")) return null;
+  const memDir = join(root, ".gnomon", "memory");
+  if (!existsSync(memDir)) return null;
+  const file = join(memDir, clean.endsWith(".md") ? clean : `${clean}.md`);
   if (!existsSync(file)) return null;
-  return readFileSync(file, "utf-8");
+  try {
+    const realBase = realpathSync(memDir);
+    const realFile = realpathSync(file);
+    if (!realFile.startsWith(realBase + sep)) return null;
+    return readFileSync(realFile, "utf-8");
+  } catch {
+    return null;
+  }
 }
 
 /** Pure JSON-RPC 2.0 handler so tests and stdio share identical logic. */
@@ -183,8 +193,11 @@ export function handleMcpRequest(req: McpRequest, root: string, defaultBoard = "
           return r.ok ? textResult(r.task) : textResult({ error: r.error }, true);
         }
         case "gnomon_team_update": {
-          const st = String(a.status ?? "") as "open" | "blocked" | "done";
-          const r = updateTeamTask(root, board, String(a.task_id ?? ""), st, String(a.worker ?? ""), String(a.harness ?? "external"), typeof a.note === "string" ? a.note : undefined);
+          const rawSt = String(a.status ?? "").trim();
+          if (rawSt !== "open" && rawSt !== "blocked" && rawSt !== "done") {
+            return textResult({ error: `invalid status "${rawSt}" (expected: open, blocked, done)` }, true);
+          }
+          const r = updateTeamTask(root, board, String(a.task_id ?? ""), rawSt, String(a.worker ?? ""), String(a.harness ?? "external"), typeof a.note === "string" ? a.note : undefined);
           return r.ok ? textResult(r.task) : textResult({ error: r.error }, true);
         }
         case "gnomon_team_message":
@@ -237,8 +250,13 @@ export async function cmdMcp(argv: string[], cwd = process.cwd()): Promise<numbe
   const dir = resolve(cwd, flag("--dir") ?? ".");
   const board = flag("--board") ?? "default";
   const rl = createInterface({ input: process.stdin });
+  const MAX_MCP_LINE_BYTES = 262_144;
   for await (const line of rl) {
     if (!line.trim()) continue;
+    if (Buffer.byteLength(line, "utf-8") > MAX_MCP_LINE_BYTES) {
+      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "JSON-RPC frame exceeds 256 KB cap" } }) + "\n");
+      continue;
+    }
     try {
       const req = JSON.parse(line) as McpRequest;
       const resp = handleMcpRequest(req, dir, board);

@@ -7,7 +7,7 @@
  * in plaintext inside `.gnomon/`.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 export type NotifyKind = "slack" | "discord" | "telegram" | "generic";
 export type NotifyEventType = "job_finished" | "verify_failed" | "approval_needed" | "team_blocked";
@@ -28,11 +28,28 @@ export interface NotifyTarget {
   chatId?: string;
 }
 
+function isBlockedMetadataHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "");
+  return (
+    h === "metadata.google.internal" ||
+    h === "metadata.goog" ||
+    h === "0.0.0.0" ||
+    h === "::" ||
+    h.startsWith("169.254.") ||
+    h.startsWith("fe80:") ||
+    h.startsWith("fd00:ec2::") ||
+    h.startsWith("::ffff:169.254.")
+  );
+}
+
 export function isAllowedWebhookUrl(raw: string): boolean {
   try {
     const u = new URL(raw);
+    if (u.username || u.password) return false;
+    if (isBlockedMetadataHost(u.hostname)) return false;
     if (u.protocol === "https:") return true;
-    if (u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost" || u.hostname === "::1")) return true;
+    const h = u.hostname.replace(/^\[|\]$/g, "");
+    if (u.protocol === "http:" && (h === "127.0.0.1" || h === "localhost" || h === "::1")) return true;
     return false;
   } catch {
     return false;
@@ -67,6 +84,8 @@ export async function sendNotification(
       method: "POST",
       headers: { "Content-Type": "application/json", "User-Agent": "gnomon-notify/1" },
       body: JSON.stringify(body),
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
     });
     return { ok: res.ok, status: res.status, ...(res.ok ? {} : { error: `HTTP ${res.status}` }) };
   } catch (err) {
@@ -114,8 +133,10 @@ export function createApprovalReceipt(input: ApprovalReceiptInput): ApprovalRece
 }
 
 export function verifyApprovalReceipt(receipt: ApprovalReceipt): boolean {
-  if (receipt.schema !== APPROVAL_RECEIPT_SCHEMA) return false;
+  if (receipt.schema !== APPROVAL_RECEIPT_SCHEMA || typeof receipt.digest !== "string") return false;
   const { digest, ...rest } = receipt;
   const want = createHash("sha256").update(receiptCanonical(rest)).digest("hex");
-  return digest === want;
+  const a = Buffer.from(digest, "utf-8");
+  const b = Buffer.from(want, "utf-8");
+  return a.length === b.length && timingSafeEqual(a, b);
 }
