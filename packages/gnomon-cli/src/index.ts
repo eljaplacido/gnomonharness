@@ -188,6 +188,8 @@ interface CliArgs {
   force?: boolean;
   /** init: do not switch on a detected [verify] (benchmark comparability) */
   noVerify?: boolean;
+  /** init: store .gnomon/ and .gnomon-* state out-of-tree (zero repo edits) */
+  external?: boolean;
   from?: string;
   role?: string;
   yes?: boolean;
@@ -238,6 +240,8 @@ export function parseArgs(args: string[]): CliArgs {
       result.force = true;
     } else if (arg === "--no-verify") {
       result.noVerify = true;
+    } else if (arg === "--external") {
+      result.external = true;
     } else if (arg === "--resume" || arg === "-r") {
       // `--resume` alone means the most recent; `--resume <id>` names one.
       const next = args[i + 1];
@@ -273,6 +277,10 @@ export function parseArgs(args: string[]): CliArgs {
       // Bare: an untrusted surface that grants more than the defaults stops
       // the run (exit 3) instead of running clamped. For CI.
       result.flags["require-trust"] = "true";
+    } else if (arg === "--sealed") {
+      // Bare: `audit verify --sealed [trail...]` fails (exit 1) when any
+      // verified trail lacks a `session_end` seal (tail truncation / crash).
+      result.flags.sealed = "true";
     } else if (arg === "--task-file") {
       // Always takes the next argument: `-` (stdin) is its value here, where
       // the generic branch below would read it as another option.
@@ -313,7 +321,7 @@ async function cmdSurface(args: CliArgs): Promise<void> {
   // not the project root, and does not search upward. Passing a root made it
   // hash `.gnomon/.gnomon/...` and sweep in files that sit beside the surface;
   // passing nothing made it hash whatever happened to be next to the cwd.
-  const dir = args.dir ? join(resolve(args.dir), ".gnomon") : resolveGnomonDir();
+  const dir = resolveGnomonDir(args.dir);
   if (args.subcommand === "manifest") {
     const m = surfaceManifest(dir);
     console.log(JSON.stringify(m, null, 2));
@@ -1718,6 +1726,7 @@ async function cmdAudit(args: CliArgs): Promise<void> {
   let anchorReport: ReturnType<typeof verifyAgainstAnchors> | null = null;
   let anchorFailed = false;
   const offline = args.flags.offline === "true";
+  const requireSealed = args.flags.sealed === "true";
   // --offline exits on the chain, the seal and the signature, and on what this
   // machine's copy of the witness shows (a re-chain, an invalid or missing
   // anchor, a rollback). An anchor it cannot check here -- the block untrusted
@@ -1778,6 +1787,9 @@ async function cmdAudit(args: CliArgs): Promise<void> {
     if (!r.ok) allOk = false;
     if (r.after_seal) {
       console.error(`  TAMPERED — ${r.after_seal.detail}`);
+      allOk = false;
+    } else if (requireSealed && !r.sealed) {
+      console.error(`  UNSEALED — --sealed requires a session_end record (truncated, or the run did not finish cleanly).`);
       allOk = false;
     }
 
@@ -2367,6 +2379,7 @@ async function cmdInit(args: CliArgs, opts: { launching?: boolean } = {}): Promi
       force: args.force,
       from: args.from,
       noVerify: args.noVerify,
+      external: args.external,
       ...(chosen ? { models: chosen } : {}),
     });
   } catch (err) {
@@ -2382,6 +2395,11 @@ async function cmdInit(args: CliArgs, opts: { launching?: boolean } = {}): Promi
       `  ${result.readOnly.root} is not writable (a read-only mount, or no write permission),\n` +
         `  so the surface and gnomon's records are kept in ${result.readOnly.stateDir}.\n` +
         `  gnomon finds them from ${result.readOnly.root}, and the tools work there.`
+    );
+  } else if (result.external) {
+    console.log(
+      `  Surface and gnomon's records are kept outside the repository in ${result.external.stateDir} (--external).\n` +
+        `  No files were written into ${result.external.root}; gnomon finds them from there, and the tools work there.`
     );
   }
   for (const f of result.written) console.log(`  + .gnomon/${f}`);
@@ -3334,13 +3352,16 @@ Commands:
     would fix each problem and never changes anything. Exit 0 nothing to do,
     1 something needs attention, 10 could not run.
 
-  init [--dir <path>] [--from <path>] [--force] [--no-verify]
+  init [--dir <path>] [--from <path>] [--force] [--no-verify] [--external]
     Write a .gnomon/ surface into a project. --from copies an existing
     surface instead of the built-in starter templates. The project's own
     check (package.json verify/check/test, cargo test, ...) is declared as
     [verify] with test_must_fail_first, and the audit trail is on.
     --no-verify writes the scaffold as before (no [verify], audit off),
-    byte for byte, for benchmark comparability.
+    byte for byte, for benchmark comparability. --external keeps .gnomon/
+    and all machine-local .gnomon-* state out-of-tree in the XDG state
+    directory so zero files (not even .gitignore or .gitattributes) are
+    written into the repository.
 
   migrate [--dir <path>] [--check]
     Bring an existing .gnomon/ up to the current shipped defaults. Prints
@@ -3381,9 +3402,11 @@ Commands:
           report what came back. A model listing is not a test of a key —
           some providers serve one to no key at all.
 
-  audit [show|verify|anchor|tamper|metrics|attribute|scan|schema|resolve <trail>:<seq> --reason <text>] [--dir <path>]
+  audit [show|verify [--sealed] [--offline] [--scope <id>]|anchor|tamper|metrics|attribute|scan|schema|resolve <trail>:<seq> --reason <text>] [--dir <path>]
     Audit trails, when [audit] is enabled. 'verify' re-hashes each record
     and checks the chain, so a trail altered after the fact is detectable.
+    Pass --sealed to exit 1 when any verified trail is missing its
+    session_end seal (e.g. tail truncation or a killed run).
     With [audit.anchor] declared it also checks every sealed head against
     the external witness and names when a re-chain happened (--offline reads
     this machine's copy, and exits on what it can check there: an anchor

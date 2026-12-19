@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync, readdirSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync, readdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -459,5 +459,50 @@ describe("initSurface — a new surface governs something by default (2026-10)",
 
   it("enableAuditBlock refuses a template whose block has moved", () => {
     expect(() => enableAuditBlock("[audit]\nenabled = false\n")).toThrow(/changed shape/);
+  });
+});
+
+describe("initSurface — --external keeps zero footprint inside a writable repo", () => {
+  it("writes .gnomon/ and WORKDIR into workdirStateDir without creating or modifying repo files", async () => {
+    writeFileSync(join(root, ".gitignore"), "*.log\n", "utf-8");
+    writeFileSync(join(root, "app.txt"), "hello\n", "utf-8");
+    const stateDir = workdirStateDir(root);
+    try {
+      const res = await initSurface({ dir: root, external: true });
+      expect(res.external).toEqual({ root, stateDir });
+      expect(res.readOnly).toBeUndefined();
+      expect(res.gnomonDir).toBe(join(stateDir, ".gnomon"));
+      expect(res.gitattributes).toBe(false);
+      expect(res.gitignore).toEqual([]);
+      // Zero files created or modified inside the writable repo.
+      expect(existsSync(join(root, ".gnomon"))).toBe(false);
+      expect(existsSync(join(root, ".gitattributes"))).toBe(false);
+      expect(readFileSync(join(root, ".gitignore"), "utf-8")).toBe("*.log\n");
+      expect(readdirSync(root).sort()).toEqual([".gitignore", "app.txt"]);
+      // Config & audit resolve cleanly to stateDir while tools work in root.
+      const loaded = loadConfig(root);
+      expect(loaded.gnomonDir).toBe(join(stateDir, ".gnomon"));
+      expect(workRootOf(loaded)).toBe(root);
+      expect(resolveAudit(loaded).dir).toBe(join(stateDir, ".gnomon-audit"));
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  it("resolveGnomonDir finds an --external surface from the repo root with cwd and no --dir", async () => {
+    // Real path: process.cwd() after chdir reports it (macOS /var -> /private/var, Windows 8.3 names).
+    const realRoot = realpathSync.native(root);
+    const stateDir = workdirStateDir(realRoot);
+    const prev = process.cwd();
+    try {
+      await initSurface({ dir: realRoot, external: true, noVerify: true });
+      process.chdir(realRoot);
+      const loaded = loadConfig();
+      expect(loaded.gnomonDir).toBe(join(stateDir, ".gnomon"));
+      expect(workRootOf(loaded)).toBe(realRoot);
+    } finally {
+      process.chdir(prev);
+      rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 });

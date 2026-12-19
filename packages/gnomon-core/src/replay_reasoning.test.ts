@@ -212,15 +212,20 @@ describe("on by default when the endpoint reasons (v0.4.3)", () => {
     expect(assistants(bodies[1]!)[0]!.reasoning_content).toBe("I should read x.txt first.");
   });
 
-  it("a local lane (llama.cpp-style, 127.0.0.1) that returns reasoning_content is not replayed by default; declared true, it is", async () => {
-    // H3 measured hosted endpoints only; on a local lane the default is off.
-    const off = await serve(false);
-    const root = audited(off.url, "stream = false");
+  it("a local OpenAI lane (127.0.0.1 relay or local reasoning server) auto-replays reasoning_content once seen; declared false turns it off", async () => {
+    const auto = await serve(false);
+    const root = audited(auto.url, "stream = false");
     const rec = await runTask(loadConfig(root), "read x.txt", { role: "smol", yes: true });
     expect(rec.output).toContain("done");
-    expect(off.bodies).toHaveLength(2);
+    expect(auto.bodies).toHaveLength(2);
+    expect(assistants(auto.bodies[1]!)[0]!.reasoning_content).toBe("I should read x.txt first.");
+    expect(turnRecord(root).wire).toMatchObject({ replay_reasoning: true, replay_reasoning_source: "default" });
+
+    const off = await serve(false);
+    const declined = audited(off.url, "stream = false\nreplay_reasoning = false");
+    await runTask(loadConfig(declined), "read x.txt", { role: "smol", yes: true });
     expect(JSON.stringify(off.bodies[1])).not.toContain("reasoning_content");
-    expect(turnRecord(root).wire.replay_reasoning).toBeUndefined();
+    expect(turnRecord(declined).wire.replay_reasoning).toBeUndefined();
 
     const on = await serve(false);
     const declared = audited(on.url, "stream = false\nreplay_reasoning = true");

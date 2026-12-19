@@ -66,47 +66,49 @@ describe("conformance/long_tasks.json", () => {
   });
 });
 
-describe("v0.4.4 release defaults (H3 adopt, LG1 keep)", () => {
-  it("replay: undeclared on a hosted endpoint it waits for reasoning; local lanes and Ollama never; false stays off", () => {
-    // H3 adopted replay as a default, measured on hosted endpoints only.
+describe("v0.4.4+ release defaults (auto replay on OpenAI endpoints including relays/local, Ollama /api/chat off)", () => {
+  it("replay: undeclared on any OpenAI endpoint (hosted, loopback/private proxy, or LAN) waits for reasoning; Ollama /api/chat and false stay off", () => {
     expect(replayFieldsOf({ url: "https://openrouter.ai/api/v1/chat/completions" })).toEqual({
       replayReasoning: false,
       replayReasoningAuto: true,
     });
-    // A local lane (llama.cpp on this machine, the LAN, Tailscale): off unless declared.
+    // Loopback/private relays (HF meter, Docker bridge, local llama.cpp/vLLM/Ollama /v1, LAN/Tailscale):
+    // auto-enable once the endpoint answers a tool call with reasoning; explicit false still disables it.
     for (const url of ["http://127.0.0.1:8080/v1/chat/completions", "http://192.168.1.20:8000/v1", "http://100.64.0.1:4310/v1"]) {
-      expect(replayFieldsOf({ url }), url).toEqual({ replayReasoning: false });
+      expect(replayFieldsOf({ url }), url).toEqual({ replayReasoning: false, replayReasoningAuto: true });
       expect(replayFieldsOf({ url, replay_reasoning: true }), url).toEqual({
         replayReasoning: true,
         replayReasoningSource: "declared",
       });
+      expect(replayFieldsOf({ url, replay_reasoning: false }), url).toEqual({ replayReasoning: false });
     }
-    // The built-in `local` endpoint (Ollama's /api/chat) is never sent it.
+    // The built-in `local` endpoint (Ollama's /api/chat) is never sent it unless declared.
     expect(replayFieldsOf({ url: "http://127.0.0.1:11434/api/chat", kind: "ollama" })).toEqual({ replayReasoning: false });
     expect(replayFieldsOf({ url: "https://openrouter.ai/api/v1/chat/completions", replay_reasoning: false })).toEqual({
       replayReasoning: false,
     });
   });
 
-  it("a fallback follows the same rule by its own URL", () => {
+  it("a fallback follows the same rule by its own endpoint kind and declared override", () => {
     const root = mkdtempSync(join(tmpdir(), "gnomon-fb-"));
     roots.push(root);
     mkdirSync(join(root, ".gnomon"), { recursive: true });
     writeFileSync(
       join(root, ".gnomon", "config.toml"),
       `[endpoints.cloud]\nurl = "https://openrouter.ai/api/v1/chat/completions"\n\n` +
-        `[endpoints.lan]\nurl = "http://10.0.0.5:8080/v1/chat/completions"\n`
+        `[endpoints.lan]\nurl = "http://10.0.0.5:8080/v1/chat/completions"\n\n` +
+        `[endpoints.lan_off]\nurl = "http://10.0.0.6:8080/v1/chat/completions"\nreplay_reasoning = false\n`
     );
     writeFileSync(
       join(root, ".gnomon", "roles.toml"),
       `[roles.a]\nmodel = "m"\nendpoint = "cloud"\n\n[roles.a.fallback]\nendpoint = "lan"\nmodel = "l"\n\n` +
-        `[roles.b]\nmodel = "l"\nendpoint = "lan"\n\n[roles.b.fallback]\nendpoint = "cloud"\nmodel = "m"\n`
+        `[roles.b]\nmodel = "l"\nendpoint = "lan_off"\n\n[roles.b.fallback]\nendpoint = "cloud"\nmodel = "m"\n`
     );
     writeFileSync(join(root, ".gnomon", "system.md"), "x\n");
     const a = routeRole(loadConfig(root), "a");
     expect(a.fallback?.url).toBe("http://10.0.0.5:8080/v1/chat/completions");
     expect(a.target.replayReasoningAuto).toBe(true);
-    expect(a.fallback?.replayReasoningAuto).toBeUndefined();
+    expect(a.fallback?.replayReasoningAuto).toBe(true);
     const b = routeRole(loadConfig(root), "b");
     expect(b.target.replayReasoningAuto).toBeUndefined();
     expect(b.fallback?.replayReasoningAuto).toBe(true);
@@ -679,9 +681,12 @@ describe("byte-identity with master (b0f1d34e)", () => {
     expect((await scripted("plain", { hosted: true })).hashes).toEqual(MASTER_B0F1D34E.reasoning);
   });
 
-  it("a local lane that returns reasoning gets master's bytes by default (replay untested there); declared true, replay", async () => {
-    expect((await scripted("reasoning")).hashes).toEqual(MASTER_B0F1D34E.reasoning);
-    expect((await scripted("trunc")).hashes).toEqual(MASTER_B0F1D34E.trunc);
+  it("a local OpenAI lane that returns reasoning auto-replays from turn 2; declared false keeps master's bytes", async () => {
+    const auto = await scripted("reasoning");
+    expect(auto.hashes[0]).toBe(MASTER_B0F1D34E.reasoning[0]);
+    expect(auto.hashes[1]).not.toBe(MASTER_B0F1D34E.reasoning[1]);
+    expect((await scripted("reasoning", DISABLED)).hashes).toEqual(MASTER_B0F1D34E.reasoning);
+    expect((await scripted("trunc", DISABLED)).hashes).toEqual(MASTER_B0F1D34E.trunc);
     const declared = await scripted("reasoning", { endpoint: "replay_reasoning = true\n" });
     expect(declared.hashes[0]).toBe(MASTER_B0F1D34E.reasoning[0]);
     expect(declared.hashes[1]).not.toBe(MASTER_B0F1D34E.reasoning[1]);

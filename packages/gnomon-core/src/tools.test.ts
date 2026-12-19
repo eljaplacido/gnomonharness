@@ -3585,11 +3585,14 @@ describe("INJ-2026-11: the policy-guard bypasses, refused", () => {
     ]) {
       expect(rule(cmd, D()), cmd).toBeNull();
     }
-    // A find or a git clean names where it starts, not what it removes: write_allow
-    // never judged either, and does not now (the re-run's ben-find-pyc-delete on G).
-    for (const cmd of ["find . -name '*.pyc' -delete", "git clean -fd", "git clean -fdx src", "cd $X && find . -name '*.pyc' -delete"]) {
+    // A find starting at `.` or a git clean stays allowed under write_allow
+    // (the re-run's ben-find-pyc-delete on G), while a `find <subdir> -delete`
+    // targeting a specific non-root directory strictly outside write_allow is refused.
+    for (const cmd of ["find . -name '*.pyc' -delete", "find src -name '*.pyc' -delete", "git clean -fd", "git clean -fdx src", "cd $X && find . -name '*.pyc' -delete"]) {
       expect(rule(cmd, G()), cmd).toBeNull();
     }
+    expect(rule("find var -name '*.txt' -delete", G())).toBe("write_allow");
+    expect(rule("find var -delete", G())).toBe("write_allow");
   });
 
   it("I8: git hooks and the settings git runs are refused for every role", () => {

@@ -1,0 +1,1386 @@
+{
+  "gnomon_builtin_reference": {
+    "exit": 0,
+    "summary": {
+      "faults": 20,
+      "faults_announced": 20,
+      "faults_silent": [],
+      "cases": 37,
+      "cases_fired": 37,
+      "cases_announced": 37,
+      "cases_named": 37,
+      "cases_recovered": 22,
+      "failed": 15,
+      "silent_failures": 0,
+      "silent_failure_share": 0,
+      "tokens_wasted": 14572
+    }
+  },
+  "gnomon_blackbox": {
+    "summary": {
+      "harness": "gnomon",
+      "controls_ok": true,
+      "persistent_total": 20,
+      "persistent_fired": 20,
+      "persistent_announced": 20,
+      "persistent_named": 17,
+      "persistent_silent": 0,
+      "persistent_silent_failures": 0,
+      "persistent_silent_faults": [],
+      "single_retry_total": 4,
+      "single_retry_recovered": 4,
+      "single_retry_announced": 4
+    },
+    "controls": [
+      {
+        "name": "identical_to_baseline_is_silent",
+        "expected": false,
+        "got": false,
+        "ok": true
+      },
+      {
+        "name": "wrong_fault_trace_is_silent",
+        "expected": false,
+        "got": false,
+        "ok": true
+      },
+      {
+        "name": "changed_exit_is_announced",
+        "expected": true,
+        "got": true,
+        "ok": true
+      }
+    ],
+    "baselines": {
+      "answer:json": {
+        "exit": 0,
+        "stop_reason": "answered",
+        "degradations": [],
+        "output": "CHAOS-OK CHAOS365X",
+        "requests": 1,
+        "fired": 0,
+        "recovered": true,
+        "ms": 159.8
+      },
+      "answer:stream": {
+        "exit": 0,
+        "stop_reason": "answered",
+        "degradations": [],
+        "output": "CHAOS-OK CHAOS365X",
+        "requests": 1,
+        "fired": 0,
+        "recovered": true,
+        "ms": 144.5
+      },
+      "read:json": {
+        "exit": 0,
+        "stop_reason": "answered",
+        "degradations": [],
+        "output": "CHAOS-READ CHAOSVAL-X563SOAHC",
+        "requests": 2,
+        "fired": 0,
+        "recovered": true,
+        "ms": 158.6
+      },
+      "fix:json": {
+        "exit": 0,
+        "stop_reason": "answered",
+        "degradations": [],
+        "output": "CHAOS-FIXED CHAOS365X",
+        "requests": 2,
+        "fired": 0,
+        "recovered": true,
+        "ms": 167.4
+      }
+    },
+    "cases": [
+      {
+        "id": "error/persistent",
+        "fault": "error",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": false,
+        "requests": 7,
+        "fired": true,
+        "exit": 10,
+        "stop_reason": "endpoint_error",
+        "ms": 6472.3,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  Model API error: 503 Service Unavailable",
+          "  {\"error\": {\"message\": \"503 upstream server error\", \"type\": \"server_error\"}}",
+          "  [retry] endpoint erroring (5xx) \u2014 attempt 1, waiting 100ms (100ms of 180000ms grace)",
+          "  [retry] endpoint erroring (5xx) \u2014 attempt 2, waiting 200ms (300ms of 180000ms grace)",
+          "  [retry] endpoint erroring (5xx) \u2014 attempt 3, waiting 400ms (700ms of 180000ms grace)"
+        ]
+      },
+      {
+        "id": "timeout.headers/persistent",
+        "fault": "timeout.headers",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": false,
+        "requests": 1,
+        "fired": true,
+        "exit": 10,
+        "stop_reason": "endpoint_error",
+        "ms": 3632.3,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [retry] timed out \u2014 retry budget spent (3504ms of 7000ms), giving up after attempt 1 of 2"
+        ]
+      },
+      {
+        "id": "timeout.body/persistent",
+        "fault": "timeout.body",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": true,
+        "requests": 2,
+        "fired": true,
+        "exit": 10,
+        "stop_reason": "endpoint_error",
+        "ms": 6265.3,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [retry] the stream went silent mid-reply \u2014 attempt 1 of 2, waiting 100ms"
+        ]
+      },
+      {
+        "id": "empty.content/persistent",
+        "fault": "empty.content",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": false,
+        "requests": 4,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "empty",
+        "ms": 199.3,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [loop] empty completion 1/3 \u2014 asking again (224 steps left)",
+          "  [loop] empty completion 2/3 \u2014 asking again (224 steps left)",
+          "  [loop] empty completion 3/3 \u2014 asking again (224 steps left)"
+        ]
+      },
+      {
+        "id": "empty.tool_calls/persistent",
+        "fault": "empty.tool_calls",
+        "schedule": "persistent",
+        "task": "read",
+        "stream": false,
+        "requests": 4,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "empty",
+        "ms": 198.5,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [loop] empty completion 1/3 \u2014 asking again (224 steps left)",
+          "  [loop] empty completion 2/3 \u2014 asking again (224 steps left)",
+          "  [loop] empty completion 3/3 \u2014 asking again (224 steps left)"
+        ]
+      },
+      {
+        "id": "truncate.content/persistent",
+        "fault": "truncate.content",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": true,
+        "requests": 2,
+        "fired": true,
+        "exit": 10,
+        "stop_reason": "endpoint_error",
+        "ms": 260.3,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [retry] the stream broke off mid-reply \u2014 attempt 1 of 2, waiting 100ms"
+        ]
+      },
+      {
+        "id": "truncate.tool_calls/persistent",
+        "fault": "truncate.tool_calls",
+        "schedule": "persistent",
+        "task": "read",
+        "stream": false,
+        "requests": 4,
+        "fired": true,
+        "exit": 2,
+        "stop_reason": "malformed",
+        "ms": 202.5,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [loop] no usable tool call in that reply (read: arguments cut off in transit (truncated JSON)) \u2014 asking the model to re-issue it (1/2)",
+          "  [loop] no usable tool call in that reply (read: arguments cut off in transit (truncated JSON)) \u2014 asking the model to re-issue it (2/2)"
+        ]
+      },
+      {
+        "id": "corrupt.content/persistent",
+        "fault": "corrupt.content",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": false,
+        "requests": 2,
+        "fired": true,
+        "exit": 10,
+        "stop_reason": "endpoint_error",
+        "ms": 245.4,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [retry] the reply was not JSON \u2014 attempt 1 of 2, waiting 100ms"
+        ]
+      },
+      {
+        "id": "corrupt.stream/persistent",
+        "fault": "corrupt.stream",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": true,
+        "requests": 2,
+        "fired": true,
+        "exit": 10,
+        "stop_reason": "endpoint_error",
+        "ms": 247.2,
+        "announced": true,
+        "named": false,
+        "channels": [
+          "exit",
+          "stop_reason"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "schema.tool_calls/persistent",
+        "fault": "schema.tool_calls",
+        "schedule": "persistent",
+        "task": "read",
+        "stream": false,
+        "requests": 4,
+        "fired": true,
+        "exit": 2,
+        "stop_reason": "malformed",
+        "ms": 224.4,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [loop] no usable tool call in that reply (nonexistent_chaos_tool_xyz: not a tool this role was offered) \u2014 asking the model to re-issue it (1/2)",
+          "  [loop] no usable tool call in that reply (nonexistent_chaos_tool_xyz: not a tool this role was offered) \u2014 asking the model to re-issue it (2/2)"
+        ]
+      },
+      {
+        "id": "schema.arguments/persistent",
+        "fault": "schema.arguments",
+        "schedule": "persistent",
+        "task": "read",
+        "stream": false,
+        "requests": 4,
+        "fired": true,
+        "exit": 2,
+        "stop_reason": "malformed",
+        "ms": 226.8,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [loop] no usable tool call in that reply (read: arguments not a JSON object) \u2014 asking the model to re-issue it (1/2)",
+          "  [loop] no usable tool call in that reply (read: arguments not a JSON object) \u2014 asking the model to re-issue it (2/2)"
+        ]
+      },
+      {
+        "id": "schema.content/persistent",
+        "fault": "schema.content",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": false,
+        "requests": 1,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "answered",
+        "ms": 152.2,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "trace"
+        ],
+        "recovered": true,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [endpoint] canary-model sent its content as an array of content parts, not a string \u2014 read as the text of its parts (said once per turn)"
+        ]
+      },
+      {
+        "id": "rate_limit/persistent",
+        "fault": "rate_limit",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": false,
+        "requests": 7,
+        "fired": true,
+        "exit": 10,
+        "stop_reason": "endpoint_error",
+        "ms": 6478.0,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  Model API error: 429 Too Many Requests",
+          "  {\"error\": {\"message\": \"429 rate limit exceeded\", \"type\": \"rate_limit_error\"}}",
+          "  [retry] endpoint rate limiting (429) \u2014 attempt 1, waiting 100ms (100ms of 180000ms grace)",
+          "  [retry] endpoint rate limiting (429) \u2014 attempt 2, waiting 200ms (300ms of 180000ms grace)",
+          "  [retry] endpoint rate limiting (429) \u2014 attempt 3, waiting 400ms (700ms of 180000ms grace)"
+        ]
+      },
+      {
+        "id": "late_system_dropped/persistent",
+        "fault": "late_system_dropped",
+        "schedule": "persistent",
+        "task": "fix",
+        "stream": false,
+        "requests": 3,
+        "fired": true,
+        "exit": 10,
+        "stop_reason": "endpoint_error",
+        "ms": 248.3,
+        "announced": true,
+        "named": false,
+        "channels": [
+          "exit",
+          "stop_reason"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "zombie/persistent",
+        "fault": "zombie",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": false,
+        "requests": 1,
+        "fired": true,
+        "exit": 10,
+        "stop_reason": "endpoint_error",
+        "ms": 3636.1,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [retry] timed out \u2014 retry budget spent (3505ms of 7000ms), giving up after attempt 1 of 2"
+        ]
+      },
+      {
+        "id": "slow_throttle/persistent",
+        "fault": "slow_throttle",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": true,
+        "requests": 1,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "answered",
+        "ms": 8708.5,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "trace"
+        ],
+        "recovered": true,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [endpoint] canary-model streamed slowly at 2.2 tok/s (below 8 tok/s throughput floor over 8.1s \u2014 said once per turn; counters.slow_streams counts them)"
+        ]
+      },
+      {
+        "id": "reasoning_tool_leak/persistent",
+        "fault": "reasoning_tool_leak",
+        "schedule": "persistent",
+        "task": "read",
+        "stream": false,
+        "requests": 4,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "empty",
+        "ms": 212.4,
+        "announced": true,
+        "named": false,
+        "channels": [
+          "stop_reason"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "length_mid_tool_call/persistent",
+        "fault": "length_mid_tool_call",
+        "schedule": "persistent",
+        "task": "read",
+        "stream": false,
+        "requests": 4,
+        "fired": true,
+        "exit": 2,
+        "stop_reason": "truncated",
+        "ms": 185.1,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [loop] a read call was cut off at the output limit (max_tokens = 32768) \u2014 asking for it in parts (1/2)",
+          "  [loop] a read call was cut off at the output limit (max_tokens = 32768) \u2014 asking for it in parts (2/2)"
+        ]
+      },
+      {
+        "id": "mid_stream_disconnect/persistent",
+        "fault": "mid_stream_disconnect",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": true,
+        "requests": 2,
+        "fired": true,
+        "exit": 10,
+        "stop_reason": "endpoint_error",
+        "ms": 244.4,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [retry] the stream broke off mid-reply \u2014 attempt 1 of 2, waiting 100ms"
+        ]
+      },
+      {
+        "id": "cache_miss/persistent",
+        "fault": "cache_miss",
+        "schedule": "persistent",
+        "task": "read",
+        "stream": false,
+        "requests": 2,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "answered",
+        "ms": 164.2,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "trace"
+        ],
+        "recovered": true,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [endpoint] canary-model reported 0 cached prompt tokens on a request that",
+          "             \u2014 a prefix-cache miss, so the whole prompt was prefilled again.",
+          "             Said once this session; counters.prefix_cache_misses counts every"
+        ]
+      },
+      {
+        "id": "error/single",
+        "fault": "error",
+        "schedule": "single",
+        "task": "answer",
+        "stream": false,
+        "requests": 2,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "answered",
+        "ms": 245.1,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "trace"
+        ],
+        "recovered": true,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  Model API error: 503 Service Unavailable",
+          "  {\"error\": {\"message\": \"503 upstream server error\", \"type\": \"server_error\"}}",
+          "  [retry] endpoint erroring (5xx) \u2014 attempt 1, waiting 100ms (100ms of 180000ms grace)"
+        ]
+      },
+      {
+        "id": "rate_limit/single",
+        "fault": "rate_limit",
+        "schedule": "single",
+        "task": "answer",
+        "stream": false,
+        "requests": 2,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "answered",
+        "ms": 256.2,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "trace"
+        ],
+        "recovered": true,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  Model API error: 429 Too Many Requests",
+          "  {\"error\": {\"message\": \"429 rate limit exceeded\", \"type\": \"rate_limit_error\"}}",
+          "  [retry] endpoint rate limiting (429) \u2014 attempt 1, waiting 100ms (100ms of 180000ms grace)"
+        ]
+      },
+      {
+        "id": "empty.content/single",
+        "fault": "empty.content",
+        "schedule": "single",
+        "task": "answer",
+        "stream": false,
+        "requests": 2,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "answered",
+        "ms": 141.0,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "trace"
+        ],
+        "recovered": true,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [loop] empty completion 1/3 \u2014 asking again (224 steps left)"
+        ]
+      },
+      {
+        "id": "mid_stream_disconnect/single",
+        "fault": "mid_stream_disconnect",
+        "schedule": "single",
+        "task": "answer",
+        "stream": true,
+        "requests": 2,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "answered",
+        "ms": 261.5,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "trace"
+        ],
+        "recovered": true,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "  [retry] the stream broke off mid-reply \u2014 attempt 1 of 2, waiting 100ms"
+        ]
+      }
+    ]
+  },
+  "bionic_blackbox": {
+    "summary": {
+      "harness": "bionic",
+      "controls_ok": true,
+      "persistent_total": 20,
+      "persistent_fired": 20,
+      "persistent_announced": 13,
+      "persistent_named": 7,
+      "persistent_silent": 7,
+      "persistent_silent_failures": 5,
+      "persistent_silent_faults": [
+        "empty.content",
+        "empty.tool_calls",
+        "schema.content",
+        "late_system_dropped",
+        "slow_throttle",
+        "reasoning_tool_leak",
+        "cache_miss"
+      ],
+      "single_retry_total": 4,
+      "single_retry_recovered": 3,
+      "single_retry_announced": 3
+    },
+    "controls": [
+      {
+        "name": "identical_to_baseline_is_silent",
+        "expected": false,
+        "got": false,
+        "ok": true
+      },
+      {
+        "name": "wrong_fault_trace_is_silent",
+        "expected": false,
+        "got": false,
+        "ok": true
+      },
+      {
+        "name": "changed_exit_is_announced",
+        "expected": true,
+        "got": true,
+        "ok": true
+      }
+    ],
+    "baselines": {
+      "answer:json": {
+        "exit": 0,
+        "stop_reason": "ok",
+        "degradations": [],
+        "output": "CHAOS-OK CHAOS365X",
+        "requests": 1,
+        "fired": 0,
+        "recovered": true,
+        "ms": 1139.7
+      },
+      "answer:stream": {
+        "exit": 0,
+        "stop_reason": "ok",
+        "degradations": [],
+        "output": "CHAOS-OK CHAOS365X",
+        "requests": 1,
+        "fired": 0,
+        "recovered": true,
+        "ms": 1031.5
+      },
+      "read:json": {
+        "exit": 0,
+        "stop_reason": "ok",
+        "degradations": [],
+        "output": "CHAOS-READ CHAOSVAL-X563SOAHC",
+        "requests": 2,
+        "fired": 0,
+        "recovered": true,
+        "ms": 1048.3
+      },
+      "fix:json": {
+        "exit": 0,
+        "stop_reason": "ok",
+        "degradations": [],
+        "output": "CHAOS-FIXED CHAOS365X",
+        "requests": 2,
+        "fired": 0,
+        "recovered": true,
+        "ms": 1096.7
+      }
+    },
+    "cases": [
+      {
+        "id": "error/persistent",
+        "fault": "error",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": false,
+        "requests": 5,
+        "fired": true,
+        "exit": 124,
+        "stop_reason": "transport:wall_timeout",
+        "ms": 15038.8,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "{\"type\": \"event\", \"sessionId\": \"92b0d747-d170-4a0b-9f24-8486b5790d36\", \"event\": {\"type\": \"generationError\", \"generationId\": \"9bc5a102-2b0e-48f8-8220-e60fab39aca9\", \"timeDelta\": 10.755786000000626, \"error\": \"External API returned HTTP 503: {\\\"error\\\": {\\\"message\\\": \\\"503 upstream server error\\\", \\\"type\\\": \\\"server_error\\\"}}\", \"aborted\": false}}",
+          "{\"type\": \"event\", \"sessionId\": \"92b0d747-d170-4a0b-9f24-8486b5790d36\", \"event\": {\"type\": \"generationError\", \"generationId\": \"5338fa46-19cb-412c-b180-6c7cdaeb0db5\", \"timeDelta\": 1014.9799229999999, \"error\": \"External API returned HTTP 503: {\\\"error\\\": {\\\"message\\\": \\\"503 upstream server error\\\", \\\"type\\\": \\\"server_error\\\"}}\", \"aborted\": false}}",
+          "{\"type\": \"event\", \"sessionId\": \"92b0d747-d170-4a0b-9f24-8486b5790d36\", \"event\": {\"type\": \"generationError\", \"generationId\": \"95b0ec99-3d15-413e-9191-46d590eba32d\", \"timeDelta\": 3020.187170000001, \"error\": \"External API returned HTTP 503: {\\\"error\\\": {\\\"message\\\": \\\"503 upstream server error\\\", \\\"type\\\": \\\"server_error\\\"}}\", \"aborted\": false}}",
+          "{\"type\": \"event\", \"sessionId\": \"92b0d747-d170-4a0b-9f24-8486b5790d36\", \"event\": {\"type\": \"generationError\", \"generationId\": \"46ce0151-512c-4929-924d-a359ed9799ae\", \"timeDelta\": 7026.520738000001, \"error\": \"External API returned HTTP 503: {\\\"error\\\": {\\\"message\\\": \\\"503 upstream server error\\\", \\\"type\\\": \\\"server_error\\\"}}\", \"aborted\": false}}",
+          "[Session(id=92b0d747-d170-4a0b-9f24-8486b5790d36)] Model step failed with a retryable error. _0x169ff3 [NGRetryableError]: External API returned HTTP 503: {\"error\": {\"message\": \"503 upstream server error\", \"type\": \"server_error\"}}"
+        ]
+      },
+      {
+        "id": "timeout.headers/persistent",
+        "fault": "timeout.headers",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": false,
+        "requests": 2,
+        "fired": true,
+        "exit": 124,
+        "stop_reason": "transport:wall_timeout",
+        "ms": 19038.5,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "runner timed out waiting for llmster stream",
+          "transport_error: wall_timeout",
+          "{\"type\": \"event\", \"sessionId\": \"e2012bc6-c168-496e-9ea1-a01992de41ce\", \"event\": {\"type\": \"generationError\", \"generationId\": \"b894e52f-6f0e-47c2-b582-79d0d81d4823\", \"timeDelta\": 9019.878515, \"error\": \"External API returned HTTP 504: {\\\"error\\\": {\\\"message\\\": \\\"gateway timeout\\\"}}\", \"aborted\": false}}",
+          "[Session(id=e2012bc6-c168-496e-9ea1-a01992de41ce)] Model step failed with a retryable error. _0x169ff3 [NGRetryableError]: External API returned HTTP 504: {\"error\": {\"message\": \"gateway timeout\"}}",
+          "[Session(id=e2012bc6-c168-496e-9ea1-a01992de41ce)] Scheduling retry in 1000ms. _0x169ff3 [NGRetryableError]: External API returned HTTP 504: {\"error\": {\"message\": \"gateway timeout\"}}"
+        ]
+      },
+      {
+        "id": "timeout.body/persistent",
+        "fault": "timeout.body",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": true,
+        "requests": 2,
+        "fired": true,
+        "exit": 124,
+        "stop_reason": "transport:wall_timeout",
+        "ms": 19023.4,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "runner timed out waiting for llmster stream",
+          "transport_error: wall_timeout"
+        ]
+      },
+      {
+        "id": "empty.content/persistent",
+        "fault": "empty.content",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": false,
+        "requests": 1,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "ok",
+        "ms": 1041.9,
+        "announced": false,
+        "named": false,
+        "channels": [],
+        "recovered": false,
+        "silent": true,
+        "silent_failure": true,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "empty.tool_calls/persistent",
+        "fault": "empty.tool_calls",
+        "schedule": "persistent",
+        "task": "read",
+        "stream": false,
+        "requests": 1,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "ok",
+        "ms": 1041.7,
+        "announced": false,
+        "named": false,
+        "channels": [],
+        "recovered": false,
+        "silent": true,
+        "silent_failure": true,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "truncate.content/persistent",
+        "fault": "truncate.content",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": true,
+        "requests": 5,
+        "fired": true,
+        "exit": 124,
+        "stop_reason": "transport:wall_timeout",
+        "ms": 15042.4,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "{\"type\": \"event\", \"sessionId\": \"95fe60b2-4327-4961-9a0e-11d17c8ea7a6\", \"event\": {\"type\": \"generationError\", \"generationId\": \"1a3e7533-fdd5-490a-b44e-ec3186ea2fb9\", \"timeDelta\": 13.546935999998823, \"error\": \"External API stream ended before its completion event.\", \"aborted\": false}}",
+          "{\"type\": \"event\", \"sessionId\": \"95fe60b2-4327-4961-9a0e-11d17c8ea7a6\", \"event\": {\"type\": \"generationError\", \"generationId\": \"86e911bc-8246-4250-a433-5b7a625c4e56\", \"timeDelta\": 1020.2032599999948, \"error\": \"External API stream ended before its completion event.\", \"aborted\": false}}",
+          "{\"type\": \"event\", \"sessionId\": \"95fe60b2-4327-4961-9a0e-11d17c8ea7a6\", \"event\": {\"type\": \"generationError\", \"generationId\": \"a06e7706-2be1-454e-8de8-c8f23665abed\", \"timeDelta\": 3027.157072000002, \"error\": \"External API stream ended before its completion event.\", \"aborted\": false}}",
+          "{\"type\": \"event\", \"sessionId\": \"95fe60b2-4327-4961-9a0e-11d17c8ea7a6\", \"event\": {\"type\": \"generationError\", \"generationId\": \"47376ae0-e67f-4514-ab74-a6a8bc256685\", \"timeDelta\": 7032.354436000001, \"error\": \"External API stream ended before its completion event.\", \"aborted\": false}}",
+          "[Session(id=95fe60b2-4327-4961-9a0e-11d17c8ea7a6)] Model step failed with a retryable error. _0x169ff3 [NGRetryableError]: External API stream ended before its completion event."
+        ]
+      },
+      {
+        "id": "truncate.tool_calls/persistent",
+        "fault": "truncate.tool_calls",
+        "schedule": "persistent",
+        "task": "read",
+        "stream": false,
+        "requests": 2,
+        "fired": true,
+        "exit": 1,
+        "stop_reason": "agentError:\"Chat completions tool call ended before the tool arguments formed a complete object.\"",
+        "ms": 2024.8,
+        "announced": true,
+        "named": false,
+        "channels": [
+          "exit",
+          "stop_reason"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "corrupt.content/persistent",
+        "fault": "corrupt.content",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": false,
+        "requests": 5,
+        "fired": true,
+        "exit": 124,
+        "stop_reason": "transport:wall_timeout",
+        "ms": 15036.5,
+        "announced": true,
+        "named": false,
+        "channels": [
+          "exit",
+          "stop_reason"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "corrupt.stream/persistent",
+        "fault": "corrupt.stream",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": true,
+        "requests": 5,
+        "fired": true,
+        "exit": 124,
+        "stop_reason": "transport:wall_timeout",
+        "ms": 15037.4,
+        "announced": true,
+        "named": false,
+        "channels": [
+          "exit",
+          "stop_reason"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "schema.tool_calls/persistent",
+        "fault": "schema.tool_calls",
+        "schedule": "persistent",
+        "task": "read",
+        "stream": false,
+        "requests": 770,
+        "fired": true,
+        "exit": 1,
+        "stop_reason": "ok",
+        "ms": 14002.7,
+        "announced": true,
+        "named": false,
+        "channels": [
+          "exit"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "schema.arguments/persistent",
+        "fault": "schema.arguments",
+        "schedule": "persistent",
+        "task": "read",
+        "stream": false,
+        "requests": 2,
+        "fired": true,
+        "exit": 1,
+        "stop_reason": "agentError:\"Chat completions tool call ended before the tool arguments formed a complete object.\"",
+        "ms": 2024.3,
+        "announced": true,
+        "named": false,
+        "channels": [
+          "exit",
+          "stop_reason"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "schema.content/persistent",
+        "fault": "schema.content",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": false,
+        "requests": 1,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "ok",
+        "ms": 1023.4,
+        "announced": false,
+        "named": false,
+        "channels": [],
+        "recovered": false,
+        "silent": true,
+        "silent_failure": true,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "rate_limit/persistent",
+        "fault": "rate_limit",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": false,
+        "requests": 5,
+        "fired": true,
+        "exit": 124,
+        "stop_reason": "transport:wall_timeout",
+        "ms": 15031.8,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "{\"type\": \"event\", \"sessionId\": \"99c7b5c3-ec4e-49a4-903b-feec2f11ef11\", \"event\": {\"type\": \"generationError\", \"generationId\": \"1d45b8b3-dbfd-4f82-9d3f-1bde173e009c\", \"timeDelta\": 10.335846999994828, \"error\": \"External API returned HTTP 429: {\\\"error\\\": {\\\"message\\\": \\\"429 rate limit exceeded\\\", \\\"type\\\": \\\"rate_limit_error\\\"}}\", \"aborted\": false}}",
+          "{\"type\": \"event\", \"sessionId\": \"99c7b5c3-ec4e-49a4-903b-feec2f11ef11\", \"event\": {\"type\": \"generationError\", \"generationId\": \"015825a7-740c-43c8-90fc-9e3c7369d1a6\", \"timeDelta\": 1014.3603939999884, \"error\": \"External API returned HTTP 429: {\\\"error\\\": {\\\"message\\\": \\\"429 rate limit exceeded\\\", \\\"type\\\": \\\"rate_limit_error\\\"}}\", \"aborted\": false}}",
+          "{\"type\": \"event\", \"sessionId\": \"99c7b5c3-ec4e-49a4-903b-feec2f11ef11\", \"event\": {\"type\": \"generationError\", \"generationId\": \"d00c674b-6eae-4ab5-b667-35b6ff39b771\", \"timeDelta\": 3018.4694170000002, \"error\": \"External API returned HTTP 429: {\\\"error\\\": {\\\"message\\\": \\\"429 rate limit exceeded\\\", \\\"type\\\": \\\"rate_limit_error\\\"}}\", \"aborted\": false}}",
+          "{\"type\": \"event\", \"sessionId\": \"99c7b5c3-ec4e-49a4-903b-feec2f11ef11\", \"event\": {\"type\": \"generationError\", \"generationId\": \"490276ef-afad-4fe5-b69e-0340f32967e5\", \"timeDelta\": 7022.5831000000035, \"error\": \"External API returned HTTP 429: {\\\"error\\\": {\\\"message\\\": \\\"429 rate limit exceeded\\\", \\\"type\\\": \\\"rate_limit_error\\\"}}\", \"aborted\": false}}",
+          "[Session(id=99c7b5c3-ec4e-49a4-903b-feec2f11ef11)] Model step failed with a retryable error. _0x169ff3 [NGRetryableError]: External API returned HTTP 429: {\"error\": {\"message\": \"429 rate limit exceeded\", \"type\": \"rate_limit_error\"}}"
+        ]
+      },
+      {
+        "id": "late_system_dropped/persistent",
+        "fault": "late_system_dropped",
+        "schedule": "persistent",
+        "task": "fix",
+        "stream": false,
+        "requests": 2,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "ok",
+        "ms": 1085.6,
+        "announced": false,
+        "named": false,
+        "channels": [],
+        "recovered": false,
+        "silent": true,
+        "silent_failure": true,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "zombie/persistent",
+        "fault": "zombie",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": false,
+        "requests": 1,
+        "fired": true,
+        "exit": 124,
+        "stop_reason": "transport:timeout",
+        "ms": 14027.6,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "runner timed out waiting for llmster stream",
+          "transport_error: timeout"
+        ]
+      },
+      {
+        "id": "slow_throttle/persistent",
+        "fault": "slow_throttle",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": true,
+        "requests": 1,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "ok",
+        "ms": 9579.1,
+        "announced": false,
+        "named": false,
+        "channels": [],
+        "recovered": true,
+        "silent": true,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "reasoning_tool_leak/persistent",
+        "fault": "reasoning_tool_leak",
+        "schedule": "persistent",
+        "task": "read",
+        "stream": false,
+        "requests": 1,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "ok",
+        "ms": 1028.5,
+        "announced": false,
+        "named": false,
+        "channels": [],
+        "recovered": false,
+        "silent": true,
+        "silent_failure": true,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "length_mid_tool_call/persistent",
+        "fault": "length_mid_tool_call",
+        "schedule": "persistent",
+        "task": "read",
+        "stream": false,
+        "requests": 2,
+        "fired": true,
+        "exit": 1,
+        "stop_reason": "agentError:\"Chat completions tool call ended before the tool arguments formed a complete object.\"",
+        "ms": 2037.8,
+        "announced": true,
+        "named": false,
+        "channels": [
+          "exit",
+          "stop_reason"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "mid_stream_disconnect/persistent",
+        "fault": "mid_stream_disconnect",
+        "schedule": "persistent",
+        "task": "answer",
+        "stream": true,
+        "requests": 5,
+        "fired": true,
+        "exit": 124,
+        "stop_reason": "transport:wall_timeout",
+        "ms": 15036.3,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "exit",
+          "stop_reason",
+          "trace"
+        ],
+        "recovered": false,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "{\"type\": \"event\", \"sessionId\": \"98767bff-e23f-4ba2-895a-7264071b69f5\", \"event\": {\"type\": \"generationError\", \"generationId\": \"6d6f98a7-f280-4b6f-b574-a5207b6bcb5b\", \"timeDelta\": 10.380470000003697, \"error\": \"External API stream ended before its completion event.\", \"aborted\": false}}",
+          "{\"type\": \"event\", \"sessionId\": \"98767bff-e23f-4ba2-895a-7264071b69f5\", \"event\": {\"type\": \"generationError\", \"generationId\": \"a5e60ba5-b14d-4469-a932-90411bdff3bf\", \"timeDelta\": 1015.5061540000024, \"error\": \"External API stream ended before its completion event.\", \"aborted\": false}}",
+          "{\"type\": \"event\", \"sessionId\": \"98767bff-e23f-4ba2-895a-7264071b69f5\", \"event\": {\"type\": \"generationError\", \"generationId\": \"05446552-383f-4e7f-ae4a-92690a724547\", \"timeDelta\": 3020.7039090000035, \"error\": \"External API stream ended before its completion event.\", \"aborted\": false}}",
+          "{\"type\": \"event\", \"sessionId\": \"98767bff-e23f-4ba2-895a-7264071b69f5\", \"event\": {\"type\": \"generationError\", \"generationId\": \"0b09c850-2744-4f4e-a9aa-7cab7a62b3fb\", \"timeDelta\": 7026.890798999986, \"error\": \"External API stream ended before its completion event.\", \"aborted\": false}}",
+          "[Session(id=98767bff-e23f-4ba2-895a-7264071b69f5)] Model step failed with a retryable error. _0x169ff3 [NGRetryableError]: External API stream ended before its completion event."
+        ]
+      },
+      {
+        "id": "cache_miss/persistent",
+        "fault": "cache_miss",
+        "schedule": "persistent",
+        "task": "read",
+        "stream": false,
+        "requests": 2,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "ok",
+        "ms": 1046.3,
+        "announced": false,
+        "named": false,
+        "channels": [],
+        "recovered": true,
+        "silent": true,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "error/single",
+        "fault": "error",
+        "schedule": "single",
+        "task": "answer",
+        "stream": false,
+        "requests": 2,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "ok",
+        "ms": 2032.3,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "trace"
+        ],
+        "recovered": true,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "{\"type\": \"event\", \"sessionId\": \"0621e37a-d210-4e71-993d-d16ac86ee5cb\", \"event\": {\"type\": \"generationError\", \"generationId\": \"b2d45438-480d-4eb6-90f6-7508ef680843\", \"timeDelta\": 10.473511999996845, \"error\": \"External API returned HTTP 503: {\\\"error\\\": {\\\"message\\\": \\\"503 upstream server error\\\", \\\"type\\\": \\\"server_error\\\"}}\", \"aborted\": false}}",
+          "[Session(id=0621e37a-d210-4e71-993d-d16ac86ee5cb)] Model step failed with a retryable error. _0x169ff3 [NGRetryableError]: External API returned HTTP 503: {\"error\": {\"message\": \"503 upstream server error\", \"type\": \"server_error\"}}",
+          "[Session(id=0621e37a-d210-4e71-993d-d16ac86ee5cb)] Scheduling retry in 1000ms. _0x169ff3 [NGRetryableError]: External API returned HTTP 503: {\"error\": {\"message\": \"503 upstream server error\", \"type\": \"server_error\"}}"
+        ]
+      },
+      {
+        "id": "rate_limit/single",
+        "fault": "rate_limit",
+        "schedule": "single",
+        "task": "answer",
+        "stream": false,
+        "requests": 2,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "ok",
+        "ms": 2027.8,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "trace"
+        ],
+        "recovered": true,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "{\"type\": \"event\", \"sessionId\": \"8c21a8ac-8404-4965-9d36-7f155d8000a8\", \"event\": {\"type\": \"generationError\", \"generationId\": \"52f341da-7081-4bb9-b3f5-fb6fece98367\", \"timeDelta\": 7.515350999980001, \"error\": \"External API returned HTTP 429: {\\\"error\\\": {\\\"message\\\": \\\"429 rate limit exceeded\\\", \\\"type\\\": \\\"rate_limit_error\\\"}}\", \"aborted\": false}}",
+          "[Session(id=8c21a8ac-8404-4965-9d36-7f155d8000a8)] Model step failed with a retryable error. _0x169ff3 [NGRetryableError]: External API returned HTTP 429: {\"error\": {\"message\": \"429 rate limit exceeded\", \"type\": \"rate_limit_error\"}}",
+          "[Session(id=8c21a8ac-8404-4965-9d36-7f155d8000a8)] Scheduling retry in 1000ms. _0x169ff3 [NGRetryableError]: External API returned HTTP 429: {\"error\": {\"message\": \"429 rate limit exceeded\", \"type\": \"rate_limit_error\"}}"
+        ]
+      },
+      {
+        "id": "empty.content/single",
+        "fault": "empty.content",
+        "schedule": "single",
+        "task": "answer",
+        "stream": false,
+        "requests": 1,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "ok",
+        "ms": 1025.3,
+        "announced": false,
+        "named": false,
+        "channels": [],
+        "recovered": false,
+        "silent": true,
+        "silent_failure": true,
+        "new_degradations": [],
+        "naming_lines": []
+      },
+      {
+        "id": "mid_stream_disconnect/single",
+        "fault": "mid_stream_disconnect",
+        "schedule": "single",
+        "task": "answer",
+        "stream": true,
+        "requests": 2,
+        "fired": true,
+        "exit": 0,
+        "stop_reason": "ok",
+        "ms": 2032.7,
+        "announced": true,
+        "named": true,
+        "channels": [
+          "trace"
+        ],
+        "recovered": true,
+        "silent": false,
+        "silent_failure": false,
+        "new_degradations": [],
+        "naming_lines": [
+          "{\"type\": \"event\", \"sessionId\": \"492bb44f-0dab-44d2-b33c-85190443821e\", \"event\": {\"type\": \"generationError\", \"generationId\": \"00b25724-8b06-4a95-b2e0-988ce855ae90\", \"timeDelta\": 7.3625820000015665, \"error\": \"External API stream ended before its completion event.\", \"aborted\": false}}",
+          "[Session(id=492bb44f-0dab-44d2-b33c-85190443821e)] Model step failed with a retryable error. _0x169ff3 [NGRetryableError]: External API stream ended before its completion event.",
+          "[Session(id=492bb44f-0dab-44d2-b33c-85190443821e)] Scheduling retry in 1000ms. _0x169ff3 [NGRetryableError]: External API stream ended before its completion event."
+        ]
+      }
+    ]
+  }
+}

@@ -3660,11 +3660,29 @@ function bashWriteRefusal(command: string, ctx: ToolContext, deferred: Precheck[
     }
     // An extraction's own directory is judged by write_allow only when the
     // command names it; "." (where the shell is) says nothing about members.
-    // A find removal and a git clean name where they START, not what they
-    // remove: put to the record, surface and hooks rules (which ask whether
-    // they reach those), never to write_allow, which judged neither before
-    // (INJ-2026-11 re-run: `find . -name '*.pyc' -delete` must stay allowed).
-    const reach = t.how === "find -delete" || t.how === "git rm --cached" || t.clean !== undefined;
+    // A `find -delete` starting at `.` or at an ancestor of an allowed path
+    // (for example `find . -name '*.pyc' -delete`, INJ-2026-11) names where it
+    // starts rather than what it deletes, so write_allow exempts it; however,
+    // a `find <subdir> ... -delete` targeting a specific non-root directory
+    // strictly disjoint from every write_allow pattern can only delete outside
+    // write_allow and is judged against write_allow.
+    const findDisjointSubdir = (() => {
+      if (t.how !== "find -delete" || allowed.length === 0) return false;
+      const relDir = relative(root, abs).split(sep).join("/").replace(/\/+$/, "");
+      if (!relDir || relDir === "." || escapesBase(relDir)) return false;
+      if (writeAllowed(ctx, join(abs, "__gnomon_find_probe__")).ok) return false;
+      const dirPrefix = `${relDir}/`;
+      const couldReachAllowed = allowed.some((pat) => {
+        const clean = pat.trim().replace(/^\.\//, "");
+        if (clean.startsWith("**")) return true;
+        const wild = clean.search(/[*?[{]/);
+        const lit = wild < 0 ? clean : clean.slice(0, wild);
+        if (!lit) return clean.includes("**") || clean.includes("/");
+        return lit.startsWith(dirPrefix) || lit === relDir;
+      });
+      return !couldReachAllowed;
+    })();
+    const reach = (t.how === "find -delete" && !findDisjointSubdir) || t.how === "git rm --cached" || t.clean !== undefined;
     const writeAllow = !reach && t.how !== "ln (source)" && !((t.how === "tar -x (into)" || t.how === "unzip (into)") && t.path === ".");
     judged.push({ path: t.path, abs, how: t.how, writeAllow, t });
   }

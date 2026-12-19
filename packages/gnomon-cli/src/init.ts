@@ -1170,6 +1170,13 @@ export interface InitOptions {
    * opinion nobody asked for. The scaffold is otherwise exactly init's.
    */
   models?: ModelChoice;
+  /**
+   * Keep `.gnomon/` and all machine-local `.gnomon-*` state in
+   * `workdirStateDir(root)` instead of inside `root`, writing zero files into
+   * the project (no `.gnomon/`, `.gitignore`, or `.gitattributes` changes).
+   * Useful in clean-tree git repos, CI, and benchmarks.
+   */
+  external?: boolean;
 }
 
 export interface InitResult {
@@ -1191,11 +1198,17 @@ export interface InitResult {
   /** Whether the scaffold switched the audit trail on */
   audit?: boolean;
   /**
-   * Set when the directory could not be written (a read-only mount, no
+   * Set when the directory could not be written (a read-only mount, or no
    * permission): the surface and gnomon's records are kept in this state
    * directory instead (workdirStateDir), and the tools work in `root`.
    */
   readOnly?: { root: string; stateDir: string };
+  /**
+   * Set when `--external` was requested on a writable directory: the surface
+   * and gnomon's records are kept in `workdirStateDir(root)` so zero files
+   * are created or modified inside `root`.
+   */
+  external?: { root: string; stateDir: string };
 }
 
 /** Directories gnomon creates next to .gnomon/ that must stay out of git. */
@@ -1292,11 +1305,14 @@ export function enableAuditBlock(config: string): string {
  */
 export async function initSurface(options: InitOptions = {}): Promise<InitResult> {
   const root = resolve(options.dir ?? process.cwd());
-  // A directory gnomon cannot write keeps its surface in the state directory,
-  // keyed by its path, and is still the root the tools work in (TB7).
+  // A directory gnomon cannot write — or one initialised with --external —
+  // keeps its surface in the state directory, keyed by its path, and is still
+  // the root the tools work in (TB7, BIONIC-365).
   const readOnly =
     existsSync(root) && !isWritableDir(root) ? { root, stateDir: workdirStateDir(root) } : undefined;
-  const gnomonDir = join(readOnly ? readOnly.stateDir : root, ".gnomon");
+  const external = !readOnly && options.external ? { root, stateDir: workdirStateDir(root) } : undefined;
+  const outOfTree = readOnly ?? external;
+  const gnomonDir = join(outOfTree ? outOfTree.stateDir : root, ".gnomon");
 
   if (existsSync(gnomonDir) && !options.force) {
     throw new Error(
@@ -1398,9 +1414,9 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
   const written: string[] = [];
   const skipped: string[] = [];
 
-  if (readOnly) {
-    mkdirSync(readOnly.stateDir, { recursive: true });
-    writeFileSync(join(readOnly.stateDir, WORKDIR_MARKER), `${root}\n`, "utf-8");
+  if (outOfTree) {
+    mkdirSync(outOfTree.stateDir, { recursive: true });
+    writeFileSync(join(outOfTree.stateDir, WORKDIR_MARKER), `${root}\n`, "utf-8");
   }
 
   for (const t of templates) {
@@ -1423,11 +1439,12 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
   // hashed differently on the two machines -- the one property the hash
   // exists to guarantee. gnomon's own repository fixed this for itself with a
   // .gitattributes line; a scaffolded project never got one.
-  // Nothing of the project's own is written when it is read-only.
+  // Nothing of the project's own is written when the surface is out-of-tree
+  // (read-only mount or --external).
   const attrs = join(root, ".gitattributes");
   const attrsText = existsSync(attrs) ? readFileSync(attrs, "utf-8") : "";
   let gitattributes = false;
-  if (!readOnly && !/^\s*\.gnomon\/\S*\s+.*\beol=lf\b/m.test(attrsText)) {
+  if (!outOfTree && !/^\s*\.gnomon\/\S*\s+.*\beol=lf\b/m.test(attrsText)) {
     writeFileSync(
       attrs,
       (attrsText && !attrsText.endsWith("\n") ? attrsText + "\n" : attrsText) +
@@ -1447,7 +1464,7 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
   const present = new Set(
     ignoreText.split(/\r?\n/).map((l) => l.trim().replace(/^\//, "").replace(/\/$/, ""))
   );
-  const gitignore = readOnly ? [] : MACHINE_LOCAL_DIRS.filter((d) => !present.has(d));
+  const gitignore = outOfTree ? [] : MACHINE_LOCAL_DIRS.filter((d) => !present.has(d));
   if (gitignore.length > 0) {
     writeFileSync(
       ignore,
@@ -1470,5 +1487,6 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
     ...(trial ? { trial } : {}),
     ...(claudeCode ? { claudeCode } : {}),
     ...(readOnly ? { readOnly } : {}),
+    ...(external ? { external } : {}),
   };
 }
