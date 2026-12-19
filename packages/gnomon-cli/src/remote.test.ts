@@ -8,6 +8,7 @@ import {
   extractHttpsOrigin,
   encodeQrMatrix,
   renderTerminalQr,
+  pickTailscaleHttpsPorts,
   cmdRemote,
 } from "./remote.js";
 import { startDashboard } from "./dashboard_server.js";
@@ -28,16 +29,27 @@ function reqWithHeaders(port: number, path: string, headers: Record<string, stri
 
 describe("gnomon remote — one-link remote control", () => {
   it("parses valid arguments and refuses unknown providers", () => {
-    const ok = parseRemoteArgs(["--via", "cloudflared", "--port", "4173", "--dry-run", "--json"]);
+    const ok = parseRemoteArgs(["--via", "cloudflared", "--port", "4173", "--https-port", "8444", "--dry-run", "--json"]);
     expect("error" in ok).toBe(false);
     if (!("error" in ok)) {
       expect(ok.via).toBe("cloudflared");
       expect(ok.port).toBe(4173);
+      expect(ok.httpsPort).toBe(8444);
       expect(ok.dryRun).toBe(true);
       expect(ok.json).toBe(true);
     }
     const bad = parseRemoteArgs(["--via", "ngrok"]);
     expect("error" in bad).toBe(true);
+    const badHttps = parseRemoteArgs(["--https-port", "99999"]);
+    expect("error" in badHttps).toBe(true);
+  });
+
+  it("auto-skips busy Tailscale HTTPS ports (e.g. :443, :8443) without clobbering existing services", () => {
+    const busy = new Set([443, 7443, 8443, 8888]);
+    expect(pickTailscaleHttpsPorts(false, busy)[0]).toBe(8444);
+    expect(pickTailscaleHttpsPorts(true, busy)[0]).toBe(10000);
+    expect(pickTailscaleHttpsPorts(false, busy, 9443)).toEqual([9443]);
+    expect(pickTailscaleHttpsPorts(false, new Set())[0]).toBe(443);
   });
 
   it("extracts HTTPS tunnel origins from cloudflared and tailscale logs", () => {
@@ -117,6 +129,22 @@ describe("gnomon remote — one-link remote control", () => {
         Authorization: `Bearer ${token}`,
       });
       expect(badOrigin.status).toBe(403);
+      // Non-443 HTTPS port (e.g. Tailscale Serve on :8444 when :443 is busy) also whitelists Host + Origin cleanly
+      const portUrl = srv.remoteSignInUrl("https://gx10-box.ts.net:8444");
+      const portBoot = new URL(portUrl).hash.slice(3);
+      expect(portUrl).toMatch(/^https:\/\/gx10-box\.ts\.net:8444\/#k=/);
+      const portAuth = await reqWithHeaders(
+        srv.port,
+        "/auth",
+        {
+          Host: "gx10-box.ts.net:8444",
+          Origin: "https://gx10-box.ts.net:8444",
+          "Content-Type": "application/json",
+        },
+        "POST",
+        JSON.stringify({ bootstrap: portBoot })
+      );
+      expect(portAuth.status).toBe(200);
     } finally {
       await srv.close();
       rmSync(dir, { recursive: true, force: true });
