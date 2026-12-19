@@ -392,6 +392,8 @@ export interface PromptState {
   ui?: ResolvedUi;
   /** Active background `gnomon remote` tunnel started via `/remote` or `/remote-control`. */
   remoteSession?: { child: ChildProcess; via: string; url?: string; startedAt: string };
+  /** Optional promise the REPL awaits before redrawing the prompt (e.g. waiting for `/remote` QR). */
+  pendingCommandWait?: Promise<void>;
   /**
    * Models already told about a prefix-cache miss this session. Said once per
    * model per session: the miss is a property of the endpoint, and repeating
@@ -14164,17 +14166,41 @@ export function processCommand(cmd: string, state: PromptState): boolean {
         };
         process.once("exit", cleanup);
       }
+      let settleWait: (() => void) | undefined;
+      let waitTimer: ReturnType<typeof setTimeout> | undefined;
+      const doneWaiting = () => {
+        if (waitTimer) {
+          clearTimeout(waitTimer);
+          waitTimer = undefined;
+        }
+        if (settleWait) {
+          const fn = settleWait;
+          settleWait = undefined;
+          fn();
+        }
+      };
+      state.pendingCommandWait = new Promise<void>((res) => {
+        settleWait = res;
+        waitTimer = setTimeout(doneWaiting, 8000);
+      });
       child.stdout?.on("data", (chunk: Buffer) => {
         const text = chunk.toString("utf-8");
-        const m = text.match(/https:\/\/[^\s]+/);
+        const m = text.match(/https?:\/\/[^\s]+/);
         if (m && !sess.url) sess.url = m[0];
         process.stdout.write(text);
+        if (text.includes("Press Enter") || (dryRun && text.includes("ssh fallback"))) {
+          doneWaiting();
+        } else if (m && waitTimer) {
+          clearTimeout(waitTimer);
+          waitTimer = setTimeout(doneWaiting, 400);
+        }
       });
       child.stderr?.on("data", (chunk: Buffer) => {
         process.stderr.write(chunk.toString("utf-8"));
       });
       child.once("exit", () => {
         if (state.remoteSession === sess) state.remoteSession = undefined;
+        doneWaiting();
       });
       console.log(
         `\nStarting remote-control session for ${root} (via ${via}${dryRun ? ", dry-run" : ""})…` +
@@ -16877,6 +16903,10 @@ export async function runPromptLoop(
         }
 
         if (processCommand(input, state)) {
+          if (state.pendingCommandWait) {
+            await state.pendingCommandWait;
+            state.pendingCommandWait = undefined;
+          }
           continue;
         }
         // A role prefix (`/plan do the thing`) is a real turn. Anything else

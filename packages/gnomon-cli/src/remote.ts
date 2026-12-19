@@ -26,6 +26,7 @@ export type RemoteProvider = "auto" | "tailscale" | "funnel" | "cloudflared" | "
 export interface RemoteArgs {
   via: RemoteProvider;
   port: number;
+  httpsPort?: number;
   dir: string;
   host?: string;
   json: boolean;
@@ -76,6 +77,12 @@ export function parseRemoteArgs(argv: string[], cwd = process.cwd()): RemoteArgs
       out.port = n;
       continue;
     }
+    if (a === "--https-port" && argv[i + 1]) {
+      const n = Number(argv[++i]);
+      if (!Number.isInteger(n) || n < 1 || n > 65535) return { error: `bad --https-port "${argv[i]}"` };
+      out.httpsPort = n;
+      continue;
+    }
     if (a === "--dir" && argv[i + 1]) {
       out.dir = resolve(cwd, argv[++i]!);
       continue;
@@ -94,7 +101,8 @@ export function parseRemoteArgs(argv: string[], cwd = process.cwd()): RemoteArgs
 export function remoteHelp(): string {
   return [
     "gnomon remote [--via auto|tailscale|funnel|cloudflared|ssh] [--port <n>]",
-    "              [--host <https-host>] [--dir <path>] [--no-qr] [--dry-run] [--json]",
+    "              [--https-port <n>] [--host <https-host>] [--dir <path>]",
+    "              [--no-qr] [--dry-run] [--json]",
     "",
     "  Share a one-use HTTPS link + QR code to control `gnomon dashboard` from",
     "  your phone, tablet, or remote browser. The dashboard server still binds",
@@ -102,12 +110,13 @@ export function remoteHelp(): string {
     "",
     "  Providers (--via):",
     "    auto         Tailscale (tailnet-private) -> cloudflared -> ssh hint",
-    "    tailscale    `tailscale serve` (private to your tailnet, HTTPS)",
-    "    funnel       `tailscale funnel` (public HTTPS with one-use #k= gate)",
+    "    tailscale    `tailscale serve` (private to your tailnet, auto-picks free HTTPS port)",
+    "    funnel       `tailscale funnel` (public HTTPS on 443/8443/10000 with one-use #k= gate)",
     "    cloudflared  `cloudflared tunnel --url http://127.0.0.1:<port>`",
     "    ssh          Print the exact `ssh -L` tunnel command + local link",
     "",
     "  Options:",
+    "    --https-port <n>  Tailscale HTTPS listener port (auto-skips busy ports like :443)",
     "    --host <h>   Whitelist an external HTTPS reverse-proxy hostname",
     "    --dry-run    Inspect detected provider & command without starting",
     "    --no-qr      Skip printing the terminal QR code",
@@ -449,18 +458,66 @@ async function startCloudflaredTunnel(port: number): Promise<{ child: ChildProce
   });
 }
 
-async function startTailscaleTunnel(port: number, dns: string, funnel: boolean): Promise<{ child: ChildProcess; origin: string }> {
+export function probeTailscaleBusyPorts(): Set<number> {
+  const busy = new Set<number>();
+  try {
+    const raw = execFileSync("tailscale", ["serve", "status", "--json"], {
+      timeout: 3000,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).toString("utf-8");
+    const parsed = JSON.parse(raw) as {
+      TCP?: Record<string, unknown>;
+      Web?: Record<string, unknown>;
+    };
+    for (const k of Object.keys(parsed?.TCP ?? {})) {
+      const n = Number(k);
+      if (Number.isInteger(n) && n > 0) busy.add(n);
+    }
+    for (const k of Object.keys(parsed?.Web ?? {})) {
+      const m = k.match(/:(\d+)$/);
+      if (m) {
+        const n = Number(m[1]);
+        if (Number.isInteger(n) && n > 0) busy.add(n);
+      }
+    }
+  } catch {
+    // ignore: tailscale serve status unavailable or empty
+  }
+  return busy;
+}
+
+const TAILSCALE_SERVE_CANDIDATE_PORTS = [443, 8443, 8444, 8445, 9443, 10443, 11443, 12443, 13443, 14443];
+const TAILSCALE_FUNNEL_CANDIDATE_PORTS = [443, 8443, 10000];
+
+export function pickTailscaleHttpsPorts(
+  funnel: boolean,
+  busyPorts: ReadonlySet<number>,
+  requestedPort?: number
+): number[] {
+  if (requestedPort !== undefined) return [requestedPort];
+  const base = funnel ? TAILSCALE_FUNNEL_CANDIDATE_PORTS : TAILSCALE_SERVE_CANDIDATE_PORTS;
+  const free = base.filter((p) => !busyPorts.has(p));
+  return free.length > 0 ? free : [...base];
+}
+
+function trySingleTailscalePort(
+  port: number,
+  dns: string,
+  funnel: boolean,
+  httpsPort: number
+): Promise<{ child: ChildProcess; origin: string; httpsPort: number }> {
   const sub = funnel ? "funnel" : "serve";
-  const child = spawn("tailscale", [sub, "--https=443", `http://127.0.0.1:${port}`], {
+  const child = spawn("tailscale", [sub, `--https=${httpsPort}`, `http://127.0.0.1:${port}`], {
     stdio: ["ignore", "pipe", "pipe"],
   });
+  const origin = httpsPort === 443 ? `https://${dns}` : `https://${dns}:${httpsPort}`;
   return new Promise((ok, bad) => {
     let errBuf = "";
     let settled = false;
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
-        ok({ child, origin: `https://${dns}` });
+        ok({ child, origin, httpsPort });
       }
     }, 1500);
     child.stderr?.on("data", (d: Buffer) => { errBuf += d.toString("utf-8"); });
@@ -475,10 +532,33 @@ async function startTailscaleTunnel(port: number, dns: string, funnel: boolean):
       if (!settled && code !== 0) {
         settled = true;
         clearTimeout(timer);
-        bad(new Error(`tailscale ${sub} exited ${code}: ${errBuf.trim() || "check tailscale permissions"}`));
+        bad(new Error(`tailscale ${sub} (--https=${httpsPort}) exited ${code}: ${errBuf.trim() || "check tailscale permissions"}`));
       }
     });
   });
+}
+
+async function startTailscaleTunnel(
+  port: number,
+  dns: string,
+  funnel: boolean,
+  requestedHttpsPort?: number
+): Promise<{ child: ChildProcess; origin: string; httpsPort: number }> {
+  const busy = probeTailscaleBusyPorts();
+  const candidates = pickTailscaleHttpsPorts(funnel, busy, requestedHttpsPort);
+  let lastErr: Error | null = null;
+  for (const httpsPort of candidates) {
+    try {
+      return await trySingleTailscalePort(port, dns, funnel, httpsPort);
+    } catch (err) {
+      lastErr = err as Error;
+      const msg = lastErr.message || "";
+      if (!/listener already exists|already in use|port.*already/i.test(msg)) {
+        throw lastErr;
+      }
+    }
+  }
+  throw lastErr ?? new Error("no free Tailscale HTTPS listener port available (specify --https-port <n>)");
 }
 
 export async function cmdRemote(argv: string[], cwd = process.cwd()): Promise<number> {
@@ -532,9 +612,23 @@ export async function cmdRemote(argv: string[], cwd = process.cwd()): Promise<nu
         if (!detected.tailscaleDns) {
           throw new Error("tailscale is not logged in or online; run `tailscale up` or use `--via cloudflared` / `--via ssh`");
         }
-        const t = await startTailscaleTunnel(srv.port, detected.tailscaleDns, detected.provider === "funnel");
-        tunnelChild = t.child;
-        remoteOrigin = t.origin;
+        try {
+          const t = await startTailscaleTunnel(srv.port, detected.tailscaleDns, detected.provider === "funnel", parsed.httpsPort);
+          tunnelChild = t.child;
+          remoteOrigin = t.origin;
+        } catch (tsErr) {
+          if (parsed.via !== "auto") throw tsErr;
+          if (detected.available.cloudflared) {
+            console.error(`gnomon remote: ${(tsErr as Error).message}; falling back to cloudflared…`);
+            const t = await startCloudflaredTunnel(srv.port);
+            tunnelChild = t.child;
+            remoteOrigin = t.origin;
+            activeProvider = "cloudflared";
+          } else {
+            console.error(`gnomon remote: ${(tsErr as Error).message}; falling back to ssh tunnel hint.`);
+            activeProvider = "ssh";
+          }
+        }
       } else if (detected.provider === "cloudflared") {
         const t = await startCloudflaredTunnel(srv.port);
         tunnelChild = t.child;
@@ -578,7 +672,7 @@ export async function cmdRemote(argv: string[], cwd = process.cwd()): Promise<nu
   return new Promise<number>((done) => {
     const shutdown = async () => {
       if (tunnelChild) {
-        try { tunnelChild.kill("SIGTERM"); } catch { /* ignore */ }
+        try { tunnelChild.kill("SIGINT"); } catch { /* ignore */ }
       }
       await srv.close();
       done(0);
