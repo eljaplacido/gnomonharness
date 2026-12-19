@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync, readdirSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync, readdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -490,14 +490,16 @@ describe("initSurface — --external keeps zero footprint inside a writable repo
   });
 
   it("resolveGnomonDir finds an --external surface from the repo root with cwd and no --dir", async () => {
-    const stateDir = workdirStateDir(root);
+    // Real path: process.cwd() after chdir reports it (macOS /var -> /private/var, Windows 8.3 names).
+    const realRoot = realpathSync.native(root);
+    const stateDir = workdirStateDir(realRoot);
     const prev = process.cwd();
     try {
-      await initSurface({ dir: root, external: true, noVerify: true });
-      process.chdir(root);
+      await initSurface({ dir: realRoot, external: true, noVerify: true });
+      process.chdir(realRoot);
       const loaded = loadConfig();
       expect(loaded.gnomonDir).toBe(join(stateDir, ".gnomon"));
-      expect(workRootOf(loaded)).toBe(root);
+      expect(workRootOf(loaded)).toBe(realRoot);
     } finally {
       process.chdir(prev);
       rmSync(stateDir, { recursive: true, force: true });
