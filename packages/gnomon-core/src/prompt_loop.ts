@@ -295,6 +295,7 @@ import { listJobCheckpoints, readJobCheckpoint } from "./checkpoint.js";
 import { readTeamState, postTeamTask, postTeamMessage } from "./team_board.js";
 import { listRecipes } from "./recipes.js";
 import { collectLocalNetworkSnapshot, formatNetworkTable } from "./network_monitor.js";
+import { startLiveTerminalBridge, type LiveTerminalBridge } from "./live_bridge.js";
 import { applyCredentials } from "./credentials.js";
 import { assertContainableRoot, mcpSpawnDir, clampToDefaults, recordExecFloor, pinSessionRepository, type TrustOutcome } from "./trust.js";
 import {
@@ -392,6 +393,10 @@ export interface PromptState {
   ui?: ResolvedUi;
   /** Active background `gnomon remote` tunnel started via `/remote` or `/remote-control`. */
   remoteSession?: { child: ChildProcess; via: string; url?: string; startedAt: string };
+  /** Loopback live terminal bridge mirroring this session to `/remote-control` clients. */
+  liveBridge?: LiveTerminalBridge;
+  /** Lazily starts the loopback live terminal bridge when `/remote` is invoked inside a live loop. */
+  liveControl?: { ensureBridge: () => Promise<LiveTerminalBridge> };
   /** Optional promise the REPL awaits before redrawing the prompt (e.g. waiting for `/remote` QR). */
   pendingCommandWait?: Promise<void>;
   /**
@@ -14157,55 +14162,67 @@ export function processCommand(cmd: string, state: PromptState): boolean {
         via,
         ...(dryRun ? ["--dry-run"] : []),
       ];
-      const child = spawn(cmdBin, cmdArgs, { stdio: ["ignore", "pipe", "pipe"] });
-      const sess = { child, via, url: undefined as string | undefined, startedAt: new Date().toISOString() };
-      if (!dryRun) {
-        state.remoteSession = sess;
-        const cleanup = () => {
-          try { child.kill("SIGTERM"); } catch {}
-        };
-        process.once("exit", cleanup);
-      }
-      let settleWait: (() => void) | undefined;
-      let waitTimer: ReturnType<typeof setTimeout> | undefined;
-      const doneWaiting = () => {
-        if (waitTimer) {
-          clearTimeout(waitTimer);
-          waitTimer = undefined;
-        }
-        if (settleWait) {
-          const fn = settleWait;
-          settleWait = undefined;
-          fn();
-        }
-      };
-      state.pendingCommandWait = new Promise<void>((res) => {
-        settleWait = res;
-        waitTimer = setTimeout(doneWaiting, 8000);
-      });
-      child.stdout?.on("data", (chunk: Buffer) => {
-        const text = chunk.toString("utf-8");
-        const m = text.match(/https?:\/\/[^\s]+/);
-        if (m && !sess.url) sess.url = m[0];
-        process.stdout.write(text);
-        if (text.includes("Press Enter") || (dryRun && text.includes("ssh fallback"))) {
-          doneWaiting();
-        } else if (m && waitTimer) {
-          clearTimeout(waitTimer);
-          waitTimer = setTimeout(doneWaiting, 400);
-        }
-      });
-      child.stderr?.on("data", (chunk: Buffer) => {
-        process.stderr.write(chunk.toString("utf-8"));
-      });
-      child.once("exit", () => {
-        if (state.remoteSession === sess) state.remoteSession = undefined;
-        doneWaiting();
-      });
       console.log(
         `\nStarting remote-control session for ${root} (via ${via}${dryRun ? ", dry-run" : ""})…` +
           (dryRun ? "" : `\n  Status: /remote status · Stop: /remote stop`)
       );
+      state.pendingCommandWait = (async () => {
+        const bridge = !dryRun && state.liveControl ? await state.liveControl.ensureBridge() : undefined;
+        const child = spawn(cmdBin, cmdArgs, {
+          stdio: ["ignore", "pipe", "pipe"],
+          env: {
+            ...process.env,
+            ...(bridge
+              ? {
+                  GNOMON_LIVE_SESSION_URL: bridge.url,
+                  GNOMON_LIVE_SESSION_TOKEN: bridge.token,
+                }
+              : {}),
+          },
+        });
+        const sess = { child, via, url: undefined as string | undefined, startedAt: new Date().toISOString() };
+        if (!dryRun) {
+          state.remoteSession = sess;
+          const cleanup = () => {
+            try { child.kill("SIGINT"); } catch {}
+          };
+          process.once("exit", cleanup);
+        }
+        await new Promise<void>((res) => {
+          let settled = false;
+          let waitTimer: ReturnType<typeof setTimeout> | undefined;
+          const doneWaiting = () => {
+            if (waitTimer) {
+              clearTimeout(waitTimer);
+              waitTimer = undefined;
+            }
+            if (!settled) {
+              settled = true;
+              res();
+            }
+          };
+          waitTimer = setTimeout(doneWaiting, 8000);
+          child.stdout?.on("data", (chunk: Buffer) => {
+            const text = chunk.toString("utf-8");
+            const m = text.match(/https?:\/\/[^\s]+/);
+            if (m && !sess.url) sess.url = m[0];
+            process.stdout.write(text);
+            if (text.includes("Press Enter") || (dryRun && text.includes("ssh fallback"))) {
+              doneWaiting();
+            } else if (m && waitTimer) {
+              clearTimeout(waitTimer);
+              waitTimer = setTimeout(doneWaiting, 400);
+            }
+          });
+          child.stderr?.on("data", (chunk: Buffer) => {
+            process.stderr.write(chunk.toString("utf-8"));
+          });
+          child.once("exit", () => {
+            if (state.remoteSession === sess) state.remoteSession = undefined;
+            doneWaiting();
+          });
+        });
+      })();
       return true;
     }
 
@@ -15958,6 +15975,70 @@ export async function runPromptLoop(
   let activeProgress: InstanceType<typeof Progress> | null = null;
   // True while the session picker owns the keyboard.
   let picking = false;
+  // True while `approve()` is waiting on `readLine()`.
+  let waitingApproval = false;
+  // Tracks prompts injected from a `/remote-control` client so we echo them cleanly.
+  const remoteInjectedPrompts: string[] = [];
+  let lastReadWasRemote = false;
+
+  state.liveControl = {
+    ensureBridge: async () => {
+      if (state.liveBridge) return state.liveBridge;
+      const bridge = await startLiveTerminalBridge(
+        {
+          role: state.currentRole,
+          model: routeRole(config, state.currentRole).model,
+          repo: resolve(config.gnomonDir, ".."),
+          branch: branchOf(workRootOf(config)),
+          surfaceHash,
+          busy: cancelTurn !== null,
+        },
+        {
+          onPrompt: (text: string) => {
+            if (atPrompt && notify) {
+              const n = notify;
+              notify = null;
+              lastReadWasRemote = true;
+              n(text);
+            } else {
+              remoteInjectedPrompts.push(text);
+              lineQueue.push(text);
+            }
+          },
+          onApprove: (decision: "y" | "n" | "a" | "s") => {
+            if (!waitingApproval || !notify) return false;
+            const n = notify;
+            notify = null;
+            console.log(`\n  [remote approval: ${decision}]`);
+            n(decision);
+            return true;
+          },
+          onAbort: () => {
+            if (cancelTurn) {
+              console.log("\n  [remote abort requested]");
+              cancelTurn();
+            }
+          },
+        }
+      );
+      // Replay prior exchanges in this session so remote clients see full terminal context.
+      for (const ex of state.exchanges) {
+        bridge.emit({ type: "user", text: ex.input, source: "terminal", role: ex.role });
+        const { think, answer } = splitThinking(ex.output);
+        bridge.emit({
+          type: "assistant",
+          role: ex.role,
+          model: ex.model,
+          text: answer || ex.output,
+          ...(think ? { reasoning: think } : {}),
+          ...(ex.usage ? { tokens: { prompt: ex.usage.input, completion: ex.usage.output } } : {}),
+          elapsedMs: ex.duration_ms,
+        });
+      }
+      state.liveBridge = bridge;
+      return bridge;
+    },
+  };
 
   if ((stdin as NodeJS.ReadStream).isTTY) {
     readline.emitKeypressEvents(stdin as NodeJS.ReadStream);
@@ -16151,6 +16232,22 @@ export async function runPromptLoop(
     // turn repainted `approve> ` -- an answered, session-approved prompt that
     // looked like the harness was waiting on a decision it already had.
     const promptBefore = rl.getPrompt();
+    waitingApproval = true;
+    state.liveBridge?.setPendingApproval({
+      tool: req.tool,
+      summary: req.summary,
+      preview: req.preview.slice(0, 40),
+      ...(req.escalated ? { escalated: req.escalated } : {}),
+      ts: new Date().toISOString(),
+    });
+    state.liveBridge?.emit({
+      type: "approval_request",
+      tool: req.tool,
+      summary: req.summary,
+      preview: req.preview.slice(0, 40),
+      ...(req.escalated ? { escalated: req.escalated } : {}),
+    });
+    try {
     for (let attempt = 0; ; attempt++) {
       rl.setPrompt("approve> ");
       rl.prompt();
@@ -16251,6 +16348,15 @@ export async function runPromptLoop(
       }
       console.log(paint(ui, "yellow", `  answer y or n (got "${answer}")`));
     }
+    } finally {
+      waitingApproval = false;
+      state.liveBridge?.setPendingApproval(null);
+    }
+
+    state.liveBridge?.emit({
+      type: "approval_resolved",
+      decision: yes ? (scope === "session" ? "approved (session)" : scope === "turn" ? "approved (turn)" : "approved") : "declined",
+    });
 
     rl.setPrompt(promptBefore);
     lineQueue.unshift(...held);
@@ -16623,8 +16729,23 @@ export async function runPromptLoop(
         rl.prompt();
       }
       atPrompt = true;
+      lastReadWasRemote = false;
       const input = await readLine();
       atPrompt = false;
+      const fromRemote =
+        lastReadWasRemote ||
+        (input !== null && remoteInjectedPrompts.length > 0 && remoteInjectedPrompts[0] === input && (remoteInjectedPrompts.shift(), true));
+      if (fromRemote && input !== null) {
+        console.log(`\n[remote] › ${input}`);
+      }
+      if (input !== null && input.trim()) {
+        state.liveBridge?.emit({
+          type: "user",
+          text: input,
+          source: fromRemote ? "remote" : "terminal",
+          role: state.currentRole,
+        });
+      }
       // /quit leaves by the same path as end-of-input. It used to fall through
       // to processCommand, whose process.exit(0) ended the process before
       // anything below ran: no session_end, so `gnomon audit verify` reported
@@ -16902,7 +17023,29 @@ export async function runPromptLoop(
           continue;
         }
 
-        if (processCommand(input, state)) {
+        const isRemoteCmd = /^\/remote(?:-control)?\b/i.test(input.trim());
+        const capturedLines: string[] = [];
+        const origLog = console.log;
+        if (state.liveBridge && !isRemoteCmd) {
+          console.log = (...args: unknown[]) => {
+            origLog(...args);
+            capturedLines.push(args.map((a) => String(a)).join(" "));
+          };
+        }
+        let handled = false;
+        try {
+          handled = processCommand(input, state);
+        } finally {
+          console.log = origLog;
+        }
+        if (handled) {
+          if (state.liveBridge && capturedLines.length > 0) {
+            state.liveBridge.emit({ type: "notice", text: capturedLines.join("\n").trim() });
+            state.liveBridge.updateStatus({
+              role: state.currentRole,
+              model: routeRole(config, state.currentRole).model,
+            });
+          }
           if (state.pendingCommandWait) {
             await state.pendingCommandWait;
             state.pendingCommandWait = undefined;
@@ -16960,6 +17103,11 @@ export async function runPromptLoop(
       let done: SessionTurn;
       const boxT = boxOf(state);
       if (boxT) console.log(panelHeader(boxT, { role: choice.role, model: routeRole(config, choice.role).model }, liveColumns(boxT)));
+      state.liveBridge?.updateStatus({
+        busy: true,
+        role: choice.role,
+        model: routeRole(config, choice.role).model,
+      });
       try {
         done = await runSessionTurn(state, choice.role, choice.input, choice.prefixed, {
           approve,
@@ -16969,8 +17117,18 @@ export async function runPromptLoop(
           surfaceHash,
           shadow: shadowFor(config),
           persist,
-          log: (line) => console.log(boxT ? tintRows(boxT, railLine(boxT, line), liveColumns(boxT)) : line),
-          ...(boxT ? { print: (line: string) => progress.print(tintRows(boxT, railLine(boxT, line), liveColumns(boxT))) } : {}),
+          log: (line) => {
+            state.liveBridge?.emit({ type: "trace", text: line });
+            console.log(boxT ? tintRows(boxT, railLine(boxT, line), liveColumns(boxT)) : line);
+          },
+          ...(boxT
+            ? {
+                print: (line: string) => {
+                  state.liveBridge?.emit({ type: "trace", text: line });
+                  progress.print(tintRows(boxT, railLine(boxT, line), liveColumns(boxT)));
+                },
+              }
+            : {}),
           progress,
           reconfigure,
           live,
@@ -16978,8 +17136,27 @@ export async function runPromptLoop(
       } finally {
         cancelTurn = null;
         activeProgress = null;
+        state.liveBridge?.updateStatus({
+          busy: false,
+          role: state.currentRole,
+          model: routeRole(config, state.currentRole).model,
+        });
       }
       const { exchange, systemPrompt } = done;
+      if (state.liveBridge) {
+        const { think, answer } = splitThinking(exchange.output);
+        state.liveBridge.emit({
+          type: "assistant",
+          role: exchange.role,
+          model: exchange.model,
+          text: answer || exchange.output,
+          ...(think ? { reasoning: think } : {}),
+          ...(exchange.usage
+            ? { tokens: { prompt: exchange.usage.input, completion: exchange.usage.output } }
+            : {}),
+          elapsedMs: exchange.duration_ms,
+        });
+      }
       if (boxT) printExchangeBoxed(exchange, ui, boxT);
       else printExchange(exchange, ui);
 
@@ -17013,6 +17190,14 @@ export async function runPromptLoop(
     // does not fire on this path, and cleanup that depends on which way the
     // user left is cleanup that will be missed.
     releaseSignals();
+    if (state.remoteSession) {
+      try { state.remoteSession.child.kill("SIGINT"); } catch {}
+      state.remoteSession = undefined;
+    }
+    if (state.liveBridge) {
+      await state.liveBridge.close();
+      state.liveBridge = undefined;
+    }
     state.mcp?.close();
     state.mcp = undefined;
     rl.close();
