@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { parseArgs } from "./index.js";
-import { recomputeManifest, AuditTrail, recordHash, type AuditRecord } from "gnomon-core";
+import { recomputeManifest, AuditTrail, recordHash, workdirStateDir, type AuditRecord } from "gnomon-core";
 import { surfaceHash, manifest } from "gnomon-natives";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, appendFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, appendFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -361,6 +361,56 @@ describe("first-contact output", () => {
       expect(r.out).toMatch(/TAMPERED — seq 2 \(tool_call\) was appended after the trail was sealed at seq 1/);
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("audit verify --sealed fails an unsealed or tail-truncated trail and passes a sealed one", () => {
+    const root = mkdtempSync(join(tmpdir(), "gnomon-sealed-flag-"));
+    try {
+      mkdirSync(join(root, ".gnomon"), { recursive: true });
+      writeFileSync(join(root, ".gnomon", "config.toml"), "[defaults]\n\n[audit]\nenabled = true\n");
+      writeFileSync(join(root, ".gnomon", "roles.toml"), `[roles.smol]\nmodel = "m"\n`);
+      writeFileSync(join(root, ".gnomon", "system.md"), "x\n");
+      const s = { enabled: true, dir: join(root, ".gnomon-audit"), record: "metadata" as const, redact: [], chain: true, invalid_redact: [] };
+      const sealed = new AuditTrail(s as never, "sealed");
+      sealed.write("session_start", {});
+      sealed.write("session_end", {});
+      const trunc = new AuditTrail(s as never, "truncated");
+      trunc.write("session_start", {});
+      trunc.write("turn", {});
+
+      // Sealed trail alone passes under --sealed (bare flag before positional).
+      const ok = run(["audit", "verify", "--sealed", "sealed.jsonl", "--dir", root]);
+      expect(ok.code).toBe(0);
+      expect(ok.out).toMatch(/sealed\.jsonl: 2 records — chain intact, sealed/);
+
+      // Unsealed / tail-truncated trail passes without --sealed, fails with --sealed.
+      const unsealedDefault = run(["audit", "verify", "truncated.jsonl", "--dir", root]);
+      expect(unsealedDefault.code).toBe(0);
+      const unsealedStrict = run(["audit", "verify", "--sealed", "truncated.jsonl", "--dir", root]);
+      expect(unsealedStrict.code).toBe(1);
+      expect(unsealedStrict.out).toMatch(/UNSEALED — --sealed requires a session_end record/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("init --external + surface hash --dir keep the repo untouched", () => {
+    const root = mkdtempSync(join(tmpdir(), "gnomon-ext-cli-"));
+    const stateDir = workdirStateDir(root);
+    writeFileSync(join(root, ".gitignore"), "dist/\n");
+    try {
+      const initR = run(["init", "--no-verify", "--external", "--dir", root]);
+      expect(initR.code).toBe(0);
+      expect(initR.out).toContain("(--external)");
+      expect(existsSync(join(root, ".gnomon"))).toBe(false);
+      expect(readFileSync(join(root, ".gitignore"), "utf-8")).toBe("dist/\n");
+      const hashR = run(["surface", "hash", "--dir", root]);
+      expect(hashR.code).toBe(0);
+      expect(hashR.out.trim()).toMatch(/^[0-9a-f]{64}$/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(stateDir, { recursive: true, force: true });
     }
   });
 

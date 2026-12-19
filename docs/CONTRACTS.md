@@ -3067,7 +3067,7 @@ and a 60 s provider grace outlasted by 503s.
 
 | key | before | now | to restore |
 |---|---|---|---|
-| `[endpoints.<name>] replay_reasoning` | off unless declared (or `api.deepseek.com`) | undeclared on a **hosted** endpoint: on from the request after it first answers a tool call with reasoning content (`reasoning_content` or `reasoning`), for the session. Undeclared on a **local lane** (`isLocalLaneUrl`): off, as before. (since v0.5.0 judged by `replayLocal`, §39, the same host set) | `replay_reasoning = false` |
+| `[endpoints.<name>] replay_reasoning` | off unless declared (or `api.deepseek.com`) | undeclared on any OpenAI-compatible endpoint (`kind !== "ollama"`, including hosted endpoints, loopback/private relays, and local reasoning servers): on from the request after it first answers a tool call with reasoning content (`reasoning_content` or `reasoning`), for the session. Undeclared on Ollama's native `/api/chat` (`kind = "ollama"`): off unless declared. | `replay_reasoning = false` |
 | `[turn] nudge_after_idle` | `12` | `12`, unchanged; a declared `0` is now off (it was floored to 1) | — |
 
 Replay is H3's verdict (pre-registered; hosted DeepSeek V4.1 Flash, 30-minute
@@ -3092,7 +3092,7 @@ turn record's `wire` carries, beside `replay_reasoning: true`,
 | value | when |
 |---|---|
 | `declared` | `replay_reasoning = true` |
-| `default` | gnomon turned it on: `api.deepseek.com`, or an undeclared endpoint that answered a tool call with reasoning (remote hosts only, §39) |
+| `default` | gnomon turned it on: `api.deepseek.com`, or an undeclared OpenAI-compatible endpoint that answered a tool call with reasoning |
 
 **`gnomon task --deadline <seconds|ISO 8601 time with a zone>`**, else
 `GNOMON_DEADLINE`. Opt-in; absent, nothing below happens. A value that is not
@@ -3931,7 +3931,7 @@ and single-label names. `isLocalLaneUrl` is gone.
 
 | key | default | to opt in or out |
 |---|---|---|
-| `[endpoints.<name>] replay_reasoning` | unchanged: undeclared, on after the first tool call answered with reasoning on a **remote** host; off on a local lane (`replayLocal`) and on Ollama's `/api/chat` | `replay_reasoning = true` on a local lane or a relay on a private address in front of a hosted model; `false` anywhere |
+| `[endpoints.<name>] replay_reasoning` | undeclared: on after the first tool call answered with reasoning on any OpenAI-compatible endpoint (`kind !== "ollama"`, including loopback/private relays and local reasoning servers); off on Ollama's `/api/chat` (`kind = "ollama"`) unless declared | `replay_reasoning = true` from turn 1 anywhere (or on Ollama `/api/chat`); `false` to disable anywhere |
 | `[endpoints.<name>] steer_role` | unchanged: undeclared, `system` everywhere | `steer_role = "user"` on a local lane whose template drops late system messages |
 | bash network refusal under `network = false` | **changed**: ended "Do not look for another route to the network -- the policy is that this session has none. If the task needs it, say so plainly: …"; now ends with what is refused and why (tools.ts `NETWORK_REFUSAL_TAIL`) and who can grant network | — |
 

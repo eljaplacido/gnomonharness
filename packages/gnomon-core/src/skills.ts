@@ -239,8 +239,25 @@ export const WORKING_CONTEXT =
   "paths like `src/main.rs` or `.` and never guess an absolute one. `read` on " +
   "a directory lists it; start there rather than shelling out to find.";
 
-export function withWorkingContext(systemPrompt: string): string {
-  return `${systemPrompt}\n\n${WORKING_CONTEXT}`;
+/**
+ * Working invariant when the surface explicitly declares `sandbox = "off"`
+ * (for example, inside an isolated task container). Path-free like
+ * WORKING_CONTEXT so prompts stay identical across machines (Rule 1).
+ */
+export const WORKING_CONTEXT_UNCONFINED =
+  "## Working context\n\n" +
+  "Relative tool paths resolve from the current working directory. This " +
+  "surface declares `sandbox = \"off\"`, so absolute paths outside the " +
+  "working directory (for example `/etc/...` or `/var/...`) are permitted " +
+  "when the task requires them. `read` on a directory lists it; start there " +
+  "rather than shelling out to find.";
+
+export function withWorkingContext(
+  systemPrompt: string,
+  opts?: { sandbox?: "off" | "confined" | "strict" }
+): string {
+  const block = opts?.sandbox === "off" ? WORKING_CONTEXT_UNCONFINED : WORKING_CONTEXT;
+  return `${systemPrompt}\n\n${block}`;
 }
 
 /** One skill as it enters the system prompt; its length is the context it costs. */

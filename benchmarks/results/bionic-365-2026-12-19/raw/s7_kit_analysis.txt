@@ -1,0 +1,16 @@
+analyze_paired.py: seed 20261219, 10000 bootstrap resamples, alpha 0.05, non-inferiority margin 0.10
+input s7_cells.csv sha256 ac76875f84b86eb7: 108 rows, 108 effective, 0 replaced by re-runs
+
+Arms (valid effective cells; task-averaged rates)
+  gnomon: cells 54, valid 54, invalid not re-run 0, replaced 0; tasks 18; solve rate 0.296; hidden share 0.776; $ valid 0.1977 (all incl. invalid/replaced 0.1977); $/cell 0.0037; $/solve 0.0124
+  bionic: cells 54, valid 54, invalid not re-run 0, replaced 0; tasks 18; solve rate 0.241; hidden share 0.763; $ valid 0.3536 (all incl. invalid/replaced 0.3536); $/cell 0.0065; $/solve 0.0272
+
+Contrast gnomon - bionic
+  full solves: +0.056 over 18 tasks (0.296 vs 0.241); bootstrap 95% [-0.056, +0.185]; sign-flip 95% [-0.067, +0.190] p = 0.5629; exact McNemar over 54 paired cells: gnomon-only 5, bionic-only 2, p = 0.4531
+    -> non-inferior (never 'equal')
+  hidden-test share: +0.013 over 18 tasks; bootstrap 95% [-0.024, +0.053]; sign-flip 95% [-0.029, +0.056] p = 0.5311
+    -> non-inferior (never 'equal')
+  $/cell (lower is better): -0.0029 over 18 tasks; bootstrap 95% [-0.0041, -0.0016]; sign-flip 95% [-0.0042, -0.0015] p = 0.0004
+    -> better
+  $/solve ratio gnomon/bionic: 0.454 (0.0124 vs 0.0272); bootstrap 95% [0.236, 0.750]
+    -> better

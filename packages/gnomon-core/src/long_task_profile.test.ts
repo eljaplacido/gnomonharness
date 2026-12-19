@@ -550,12 +550,12 @@ describe("session_start.resolved: the locality, replay and steering each run res
     return trail(root).find((a) => a.kind === "session_start")!.resolved;
   }
 
-  it("a local lane: replay off and the system channel, today's defaults, each said", async () => {
+  it("a local OpenAI lane: auto-replay on reasoning and the system channel, each said", async () => {
     const r = await startOf("local");
     expect(r).toEqual({
       routes: {
         smol: {
-          target: { endpoint: "target", model: "m1", local: true, replay: "off", replay_source: "local_lane", steer_role: "system", steer_role_source: "default" },
+          target: { endpoint: "target", model: "m1", local: true, replay: "on_reasoning", replay_source: "default", steer_role: "system", steer_role_source: "default" },
         },
       },
     });

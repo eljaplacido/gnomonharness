@@ -2782,20 +2782,21 @@ export function resolveReplayReasoning(endpoint: {
  * The replay fields of a route target: `replayReasoning`, why it is on, and
  * whether it may still turn on at run time.
  *
- * v0.4.4: undeclared on a REMOTE endpoint (endpointLocality) means "on once the
- * endpoint shows it reasons". An endpoint that answers a tool call with
- * reasoning content gets it back on every later assistant message, which every
- * 2026 open-weights family asks for. H3 (2026-11-06, pre-registered, hosted
- * DeepSeek V4.1 Flash) adopted it: hidden-test fraction +0.160 [95% +0.042,
- * +0.293], capped 14 vs 19 (the H3 study, 2026-11-06).
- * H3 measured hosted endpoints only, and LG1's local lane returned no
- * reasoning, so on a local lane (endpointLocality `loopback` or `private`, a
- * URL that does not parse, and Ollama's /api/chat) the default is off: replay
- * there is untested and would grow every prompt. That includes a relay on a
- * private address in front of a hosted model, which therefore has to declare
- * `replay_reasoning = true`; SW1/LG2 test whether the local default should
- * move. `replay_reasoning = true` turns it on anywhere; `false` turns it off.
- * An endpoint that never sends reasoning is never sent any.
+ * Undeclared on any OpenAI-compatible endpoint (`kind !== "ollama"`) means
+ * "on once the endpoint shows it reasons": the first time the endpoint answers
+ * a tool call with reasoning content (`reasoning_content` or `reasoning`),
+ * gnomon replays it on every later assistant message for the session
+ * (prompt_loop.ts adaptReplayReasoning). This applies to hosted endpoints as
+ * well as loopback/private proxies (`127.0.0.1`, Docker relays, HF meter) and
+ * local reasoning servers (llama.cpp, vLLM, Augur, Ollama `/v1`), because
+ * 2026 open-weights reasoning families (DeepSeek V4, GLM-5, Qwen3.6+/Qwen4)
+ * lose their chain of thought and re-think across tool turns without it.
+ *
+ * `replay_reasoning = true` turns it on from turn 1 anywhere; `false` turns it
+ * off anywhere. Ollama's native `/api/chat` (`kind = "ollama"`) stays off
+ * unless declared. An endpoint that never sends reasoning is never sent any,
+ * and a server that refuses `reasoning_content` (400) triggers one-time
+ * fallback for the rest of the session (`replayReasoningRefused`).
  */
 /** `{ replayReasoningDeclined: true }` for an endpoint that declares `replay_reasoning = false`. */
 export function replayDeclinedOf(endpoint: { replay_reasoning?: unknown } | undefined): { replayReasoningDeclined?: true } {
@@ -2809,7 +2810,7 @@ export function replayFieldsOf(
   const on = resolveReplayReasoning(endpoint, unclear);
   const declared = typeof endpoint.replay_reasoning === "boolean";
   if (on) return { replayReasoning: true, replayReasoningSource: declared ? "declared" : "default" };
-  if (declared || endpointKind(endpoint, unclear) === "ollama" || replayLocal(endpoint.url ?? "")) {
+  if (declared || endpointKind(endpoint, unclear) === "ollama") {
     return { replayReasoning: false };
   }
   return { replayReasoning: false, replayReasoningAuto: true };

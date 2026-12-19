@@ -1,0 +1,16 @@
+analyze_paired.py: seed 20261219, 10000 bootstrap resamples, alpha 0.05, non-inferiority margin 0.10
+input bench_terminal-bench-2.1_glm-5.3-flash.csv sha256 dd5e5bc9c0f8bd26: 162 rows, 162 effective, 0 replaced by re-runs
+
+Arms (valid effective cells; task-averaged rates)
+  gnomon: cells 81, valid 81, invalid not re-run 0, replaced 0; tasks 27; solve rate 0.790; hidden share 0.790; $ valid 0.3537 (all incl. invalid/replaced 0.3537); $/cell 0.0044; $/solve 0.0055
+  bionic: cells 81, valid 81, invalid not re-run 0, replaced 0; tasks 27; solve rate 0.753; hidden share 0.753; $ valid 0.4219 (all incl. invalid/replaced 0.4219); $/cell 0.0052; $/solve 0.0069
+
+Contrast gnomon - bionic
+  full solves: +0.037 over 27 tasks (0.790 vs 0.753); bootstrap 95% [-0.074, +0.148]; sign-flip 95% [-0.083, +0.167] p = 0.6833; exact McNemar over 81 paired cells: gnomon-only 10, bionic-only 7, p = 0.6291
+    -> non-inferior (never 'equal')
+  hidden-test share: +0.037 over 27 tasks; bootstrap 95% [-0.074, +0.148]; sign-flip 95% [-0.083, +0.167] p = 0.6833
+    -> non-inferior (never 'equal')
+  $/cell (lower is better): -0.0008 over 27 tasks; bootstrap 95% [-0.0019, +0.0002]; sign-flip 95% [-0.0020, +0.0003] p = 0.1550
+    -> not shown (never 'equal')
+  $/solve ratio gnomon/bionic: 0.799 (0.0055 vs 0.0069); bootstrap 95% [0.578, 1.077]
+    -> not shown

@@ -6504,7 +6504,8 @@ export function buildSystemPrompt(
     ) + runNotesBlock(state) +
       // "" without `.gnomon/memory/` entries, so a surface that has none builds
       // the prompt it always did (memory.ts).
-      memoryIndexBlock(loadMemory(state.config), `${basename(state.config.gnomonDir)}/${MEMORY_DIR}`)
+      memoryIndexBlock(loadMemory(state.config), `${basename(state.config.gnomonDir)}/${MEMORY_DIR}`),
+    { sandbox: resolveSandboxLevel(state.config) }
   ) + platformBlock() + `\n\n${sessionModeBlock(state.interactive === true && !opts.delegated)}` +
     promptProfileBlock(profile) +
     // Last, and only once a bootstrap has run: "" otherwise, so a surface

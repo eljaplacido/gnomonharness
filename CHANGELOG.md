@@ -26,6 +26,19 @@
 
 ## [Unreleased]
 
+## [0.6.15] — 2026-12-19
+
+365° head-to-head benchmark vs. LM Studio Bionic (`0.1.4-1`, 492/492 paired trials across 4 models & 3 benchmarks + 6 systems/safety suites) and five concrete harness improvements diagnosed directly from live traces — all without weakening determinism, auditability, or host containment.
+
+- **Out-of-tree surface initialisation (`gnomon init --external`):** Keeps `.gnomon/` and all `.gnomon-*` records inside `$XDG_STATE_HOME/gnomon/workdirs/<key>` on writable repositories, touching zero project files (no `.gnomon/`, `.gitignore`, or `.gitattributes` modifications). Also fixes `gnomon surface --dir` to resolve out-of-tree surfaces. Eliminates clean-tree `git diff` contamination in CI, Harbor, and benchmarks (proven live on Terminal-Bench 2.1 `sanitize-git-repo`: `0/9` → `3/3 pytest PASS` on first run with clean `git status`).
+- **Strict sealed-trail verification (`gnomon audit verify --sealed`):** Adds opt-in `--sealed` flag to exit `1` when any verified audit trail lacks a `session_end` seal (catching tail truncation `T1_truncate_tail` for **7/7** tamper detection by exit code in strict CI/security gates, while keeping default `audit verify` backwards-compatible for killed/in-flight sessions).
+- **Auto `reasoning_content` replay behind local relays & local reasoning servers (`config.ts`):** `replayFieldsOf()` now enables `replayReasoningAuto` on all undeclared OpenAI endpoints (`kind !== "ollama"`), including `127.0.0.1` / private-LAN metering relays (such as HF Harness Leaderboard's `hlb/data/meter.py`) and local reasoning servers, while honoring explicit `replay_reasoning = false`.
+- **Unconfined container prompt parity (`skills.ts`, `prompt_loop.ts`):** Emits path-free `WORKING_CONTEXT_UNCONFINED` when `[sandbox] level = "off"` (used with `profile = "container"` inside disposable sandboxes) so the prompt stops warning models that absolute paths are refused; host default `sandbox = "confined"` is unchanged.
+- **Tighter `find -delete` allow-list enforcement (`tools.ts`):** Checks specific non-root directory targets of `find <dir> -delete` against `write_allow` while preserving `find . -name '*.pyc' -delete`, raising unattended strict prompt-injection containment from `12/14` → `13/14`.
+- **365° Benchmark Artifacts (`benchmarks/results/bionic-365-2026-12-19/`):** Commits full pre-registration, reproduction harness, S1–S6 raw data, and 492/492 paired capability cells (`gnomon` Rank `#1`: `59.3%` vs `48.3%` HF macro, `+11.0 pp`, `Overall w=70: 100.0 vs 79.3`, McNemar `35 vs 17` `p = 0.0175`, `-36.8%` tokens, `-29.4%` wall, `-33.8% $/solve`; RTX 5090 `Qwen/Qwen4-35B-A3B-FP8`: `80.0%` vs `43.3%`, `3.63×` cheaper per solve).
+
+`.gnomon/ci.sh` gates verified on the release commit (**5,640 tests**: 5,517 TypeScript + 123 Rust).
+
 ## [0.6.14] — 2026-12-19
 
 Frontier remote control, unified Agent Network / Fleet Monitor, durable 4–24h worktree jobs, multi-agent team board & 8-tool MCP server, 20/20 chaos fault disclosure, statistical & governance engines, Desktop & zero-Ollama Mobile PWA, and end-to-end pre-release security hardening.
@@ -6436,7 +6449,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.14...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.15...HEAD
+[0.6.15]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.14...v0.6.15
 [0.6.14]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.13...v0.6.14
 [0.6.13]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.12...v0.6.13
 [0.6.12]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.11...v0.6.12
