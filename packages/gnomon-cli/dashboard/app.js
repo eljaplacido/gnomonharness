@@ -29,6 +29,7 @@ const S = {
   checkRev: {},
   tables: {},
   loading: false,
+  live: { attached: false, status: null, events: [], connected: false, draft: "", sending: false, error: "", abortCtrl: null },
 };
 
 // ── DOM helpers ─────────────────────────────────────────────────────────────
@@ -66,6 +67,7 @@ const icon = (paths, size = 20) =>
   s("svg", { "aria-hidden": "true", width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round" },
     paths.map((d) => s("path", { d })));
 const ICONS = {
+  live: ["M4 7l5 5-5 5M12 17h8"],
   projects: ["M4 4h7v7H4z", "M13 4h7v7h-7z", "M4 13h7v7H4z", "M13 13h7v7h-7z"],
   network: ["M12 5a2 2 0 1 0 0 .01", "M5 18a2 2 0 1 0 0 .01", "M19 18a2 2 0 1 0 0 .01", "M12 7v5M12 12l-6 4.5M12 12l6 4.5"],
   setup: ["M4 7h9M17 7h3M4 17h3M11 17h9", "M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0"],
@@ -159,8 +161,13 @@ async function signIn() {
   }
   const here = S.meta.projects.find((p) => p.source === "here" && p.hasSurface) || S.meta.projects.find((p) => p.hasSurface) || S.meta.projects[0];
   S.pid = here ? here.id : null;
-  // First run: nothing governed yet, so the first screen is the quick start, not an empty Projects list.
-  if (!S.meta.projects.some((p) => p.hasSurface) && /^(#\/projects\/?)?$/.test(location.hash)) history.replaceState(null, "", `/#/setup/${S.pid || "-"}`);
+  // When opened via `/remote-control`, land straight on the Live Terminal view.
+  if (S.meta.live && /^(#\/projects\/?)?$/.test(location.hash)) {
+    history.replaceState(null, "", "/#/live");
+  } else if (!S.meta.projects.some((p) => p.hasSurface) && /^(#\/projects\/?)?$/.test(location.hash)) {
+    // First run: nothing governed yet, so the first screen is the quick start, not an empty Projects list.
+    history.replaceState(null, "", `/#/setup/${S.pid || "-"}`);
+  }
   window.addEventListener("hashchange", route);
   route();
 }
@@ -177,6 +184,7 @@ function renderGate(text) {
 
 // ── routing ─────────────────────────────────────────────────────────────────
 const SCREENS = [
+  ["live", "Terminal"],
   ["projects", "Projects"],
   ["network", "Network"],
   ["setup", "Setup"],
@@ -210,10 +218,12 @@ function go(screen, pid = S.pid, trail = null) {
 }
 async function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/");
-  const screen = SCREENS.some(([k]) => k === parts[0]) ? parts[0] : "projects";
+  const defaultScreen = S.meta?.live ? "live" : "projects";
+  const screen = SCREENS.some(([k]) => k === parts[0]) ? parts[0] : defaultScreen;
   if (parts[1] && S.meta.projects.some((p) => p.id === parts[1])) S.pid = parts[1];
   const trail = parts[2] ? decodeURIComponent(parts[2]) : null;
   if (screen !== S.screen || trail !== S.trail) S.sel = null;
+  if (S.screen === "live" && screen !== "live") stopLiveStream();
   S.screen = screen;
   S.trail = trail;
   if (screen === "setup") syncSetupFromHash();
@@ -249,6 +259,16 @@ async function load(force = false) {
 async function fetchScreen() {
   const p = P();
   switch (S.screen) {
+    case "live": {
+      const snap = await api("/api/live");
+      S.live.attached = Boolean(snap.attached);
+      S.live.status = snap.status || null;
+      S.live.events = Array.isArray(snap.events) ? snap.events : [];
+      S.live.error = snap.error || "";
+      if (S.live.attached) startLiveStream();
+      else stopLiveStream();
+      return snap;
+    }
     case "projects":
       return api("/api/projects");
     case "network":
@@ -564,6 +584,7 @@ function screen() {
   if (d.error) return [h("p", { class: "problem", role: "alert", text: d.error })];
   if (d.none) return [header("No project", "Nothing to show here yet", "No project with a .gnomon/ is selected. Run `gnomon init` in a project, then `gnomon dashboard` there.")];
   switch (S.screen) {
+    case "live": return liveScreen(d);
     case "projects": return projectsScreen(d);
     case "network": return networkScreen(d);
     case "setup": return setupScreen(d);
@@ -588,6 +609,276 @@ function split(local, cloud, unknown = 0) {
   return h("div", { class: "split", "aria-hidden": "true" }, seg("local", local), seg("cloud", cloud), seg("unknown", unknown));
 }
 const facts = (rows) => h("dl", { class: "facts" }, rows.filter(Boolean).map(([k, v]) => h("div", null, h("dt", { text: k }), h("dd", null, v))));
+
+// ── -1. Live Terminal (true /remote-control stream + interactive steering) ──
+function stopLiveStream() {
+  if (S.live.abortCtrl) {
+    try { S.live.abortCtrl.abort(); } catch {}
+    S.live.abortCtrl = null;
+  }
+  S.live.connected = false;
+}
+
+function startLiveStream() {
+  if (S.live.abortCtrl || !S.token) return;
+  const ctrl = new AbortController();
+  S.live.abortCtrl = ctrl;
+  (async () => {
+    try {
+      const res = await fetch("/api/live/stream", {
+        headers: { Authorization: `Bearer ${S.token}`, Accept: "text/event-stream" },
+        signal: ctrl.signal,
+      });
+      if (!res.ok || !res.body) {
+        S.live.connected = false;
+        S.live.abortCtrl = null;
+        return;
+      }
+      S.live.connected = true;
+      if (S.screen === "live") render();
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf("\n\n")) !== -1) {
+          const frame = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          let evName = "message";
+          let dataLine = "";
+          for (const line of frame.split("\n")) {
+            if (line.startsWith("event:")) evName = line.slice(6).trim();
+            else if (line.startsWith("data:")) dataLine += (dataLine ? "\n" : "") + line.slice(5).trim();
+          }
+          if (!dataLine) continue;
+          try {
+            const payload = JSON.parse(dataLine);
+            if (evName === "snapshot") {
+              S.live.attached = true;
+              S.live.status = payload.status || null;
+              S.live.events = Array.isArray(payload.events) ? payload.events : [];
+            } else if (evName === "status") {
+              S.live.status = payload;
+            } else if (evName === "live") {
+              if (!S.live.events.some((e) => e.seq === payload.seq)) {
+                S.live.events.push(payload);
+                if (S.live.events.length > 500) S.live.events.shift();
+              }
+            }
+            if (S.screen === "live") {
+              const active = document.activeElement;
+              const keepFocus = active && active.id === "live-prompt-input";
+              const pos = keepFocus ? active.selectionStart : null;
+              render();
+              const feed = document.getElementById("live-feed");
+              if (feed) feed.scrollTop = feed.scrollHeight;
+              if (keepFocus) {
+                const inp = document.getElementById("live-prompt-input");
+                if (inp) {
+                  inp.focus();
+                  if (typeof pos === "number") inp.setSelectionRange(pos, pos);
+                }
+              }
+            }
+          } catch {}
+        }
+      }
+    } catch {
+      // stream closed or aborted
+    } finally {
+      if (S.live.abortCtrl === ctrl) {
+        S.live.abortCtrl = null;
+        S.live.connected = false;
+        if (S.screen === "live" && S.live.attached) {
+          setTimeout(() => { if (S.screen === "live" && S.live.attached) startLiveStream(); }, 2000);
+        }
+      }
+    }
+  })();
+}
+
+async function sendLivePrompt(text) {
+  const clean = (text || "").trim();
+  if (!clean || S.live.sending) return;
+  S.live.sending = true;
+  S.live.error = "";
+  render();
+  try {
+    const res = await fetch("/api/live/prompt", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${S.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ text: clean }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) S.live.error = j.error || `HTTP ${res.status}`;
+    else S.live.draft = "";
+  } catch (err) {
+    S.live.error = err.message || "failed to send prompt";
+  } finally {
+    S.live.sending = false;
+    render();
+  }
+}
+
+async function sendLiveApprove(decision) {
+  S.live.error = "";
+  try {
+    const res = await fetch("/api/live/approve", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${S.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ decision }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) S.live.error = j.error || `HTTP ${res.status}`;
+  } catch (err) {
+    S.live.error = err.message || "failed to send approval";
+  }
+  render();
+}
+
+async function sendLiveAbort() {
+  try {
+    await fetch("/api/live/abort", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${S.token}`, "Content-Type": "application/json" },
+      body: "{}",
+    });
+  } catch {}
+}
+
+function liveScreen() {
+  if (!S.live.attached) {
+    return [
+      header(
+        "Live terminal",
+        "Remote Terminal Control",
+        "No live `gnomon launch` session is attached to this dashboard instance. Start one right from your terminal with `/remote-control` to stream live turns, approve tool calls, and steer your running terminal from your phone or browser."
+      ),
+      h("section", { class: "card live-empty" },
+        h("h2", { text: "How to attach your live terminal" }),
+        h("p", { class: "muted", text: "Inside any project running `gnomon launch`, type `/remote-control` (or `/remote`). Scan the QR code or open the one-use HTTPS link — this screen opens automatically, mirrored turn-for-turn with your terminal." }),
+        h("pre", { class: "code", text: "cd your-project\ngnomon launch\n› /remote-control" })
+      ),
+    ];
+  }
+
+  const st = S.live.status || { role: "implement", model: "", repo: "", branch: "", busy: false, pendingApproval: null };
+  const pillText = st.busy ? "RUNNING TURN…" : S.live.connected ? "LIVE · SYNCED" : "CONNECTING…";
+  const pillCls = st.busy ? "live-pill busy" : S.live.connected ? "live-pill on" : "live-pill";
+
+  const nodes = [
+    header(
+      "Live terminal",
+      `${st.role || "session"} · ${st.model || "model"}`,
+      `${st.repo || ""}${st.branch ? " (" + st.branch + ")" : ""} — mirrored in real time with your running terminal.`,
+      h("span", { class: pillCls, text: pillText }),
+      st.busy ? h("button", { type: "button", class: "btn danger", text: "Stop turn (Esc)", onClick: () => sendLiveAbort() }) : null
+    ),
+  ];
+
+  if (S.live.error) {
+    nodes.push(h("p", { class: "problem", role: "alert", text: S.live.error }));
+  }
+
+  if (st.pendingApproval) {
+    const ap = st.pendingApproval;
+    nodes.push(
+      h("section", { class: "live-approval", role: "alert" },
+        h("div", { class: "live-approval-head" },
+          h("strong", { text: `Approval needed: ${ap.summary}` }),
+          ap.escalated ? h("span", { class: "live-pill busy", text: ap.escalated }) : null
+        ),
+        ap.preview && ap.preview.length
+          ? h("pre", { class: "live-pre", text: ap.preview.join("\n") })
+          : null,
+        h("div", { class: "row live-approval-btns" },
+          h("button", { type: "button", class: "btn primary big", text: "Allow once (y)", onClick: () => sendLiveApprove("y") }),
+          h("button", { type: "button", class: "btn big", text: "All this turn (a)", onClick: () => sendLiveApprove("a") }),
+          h("button", { type: "button", class: "btn big", text: "Session (s)", onClick: () => sendLiveApprove("s") }),
+          h("button", { type: "button", class: "btn danger big", text: "Deny (n)", onClick: () => sendLiveApprove("n") })
+        )
+      )
+    );
+  }
+
+  const items = S.live.events.length
+    ? S.live.events.map((ev) => {
+        if (ev.type === "user") {
+          return h("div", { class: `live-msg live-user ${ev.source === "remote" ? "is-remote" : ""}` },
+            h("div", { class: "live-meta" },
+              h("span", { class: "live-tag", text: ev.source === "remote" ? "you (remote)" : "you (terminal)" }),
+              ev.role ? h("span", { class: "muted small", text: ev.role }) : null,
+              h("span", { class: "muted small", text: when(ev.ts) })
+            ),
+            h("div", { class: "live-body", text: ev.text })
+          );
+        }
+        if (ev.type === "assistant") {
+          const metaParts = [ev.role, ev.model, ev.elapsedMs ? `${(ev.elapsedMs / 1000).toFixed(1)}s` : null, ev.tokens?.completion ? `${ev.tokens.completion} tok` : null].filter(Boolean);
+          return h("div", { class: "live-msg live-asst" },
+            h("div", { class: "live-meta" },
+              h("span", { class: "live-tag asst", text: "gnomon" }),
+              h("span", { class: "muted small", text: metaParts.join(" · ") }),
+              h("span", { class: "muted small", text: when(ev.ts) })
+            ),
+            ev.reasoning
+              ? h("details", { class: "live-think" },
+                  h("summary", { text: "Thinking" }),
+                  h("pre", { class: "live-pre", text: ev.reasoning }))
+              : null,
+            h("div", { class: "live-body", text: ev.text || "(empty response)" })
+          );
+        }
+        if (ev.type === "trace") {
+          return h("div", { class: "live-trace mono", text: ev.text });
+        }
+        if (ev.type === "notice") {
+          return h("pre", { class: "live-notice mono", text: ev.text });
+        }
+        if (ev.type === "approval_request") {
+          return h("div", { class: "live-trace mono", text: `┌ approve requested: ${ev.summary}` });
+        }
+        if (ev.type === "approval_resolved") {
+          return h("div", { class: "live-trace mono", text: `└ approval: ${ev.decision}` });
+        }
+        return null;
+      })
+    : [h("p", { class: "muted", text: "Connected to your live terminal. Send a prompt below or type in your terminal — every turn, tool call, and approval streams here in real time." })];
+
+  const feed = h("div", { id: "live-feed", class: "live-feed", "aria-live": "polite" }, items);
+  const input = h("textarea", {
+    id: "live-prompt-input",
+    class: "live-input",
+    rows: 2,
+    "aria-label": "Message your running terminal",
+    placeholder: "Message your running terminal (or type /fleet, /status, /jobs, /team)…",
+    onInput: (e) => { S.live.draft = e.target.value; },
+    onKeydown: (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        void sendLivePrompt(e.target.value);
+      }
+    },
+  });
+  input.value = S.live.draft;
+
+  const composer = h("form", {
+    class: "live-composer",
+    onSubmit: (e) => {
+      e.preventDefault();
+      void sendLivePrompt(input.value);
+    },
+  },
+    input,
+    h("button", { type: "submit", class: "btn primary big", disabled: S.live.sending, text: S.live.sending ? "Sending…" : "Send" })
+  );
+
+  nodes.push(h("section", { class: "live-wrap", "aria-label": "Live terminal transcript" }, feed, composer));
+  return nodes;
+}
 
 // ── 0. Agent Network (unified host, jobs, team & subagent monitor) ──────────
 function networkScreen(snap) {

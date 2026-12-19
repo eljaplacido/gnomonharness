@@ -944,6 +944,19 @@ describe("actions: each one is a gnomon command, and one that changes anything a
     expect(body.nodes.length).toBeGreaterThanOrEqual(1);
     expect(body.summary.nodesOnline).toBeGreaterThanOrEqual(1);
   });
+
+  it("/api/live reports detached state cleanly when no terminal bridge is attached", async () => {
+    const res = await httpReq(d.port, "/api/live", { headers: { Authorization: `Bearer ${tok}` } });
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.attached).toBe(false);
+    const postRes = await httpReq(d.port, "/api/live/prompt", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tok}`, Origin: `http://127.0.0.1:${d.port}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "hello" }),
+    });
+    expect(postRes.status).toBe(409);
+  });
 });
 
 // ── the contract ────────────────────────────────────────────────────────────

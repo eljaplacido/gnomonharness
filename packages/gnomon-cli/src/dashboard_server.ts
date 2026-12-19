@@ -118,6 +118,11 @@ export const DASHBOARD_ROUTES = {
     "GET /api/meta",
     "GET /api/projects",
     "GET /api/network",
+    "GET /api/live",
+    "GET /api/live/stream",
+    "POST /api/live/prompt",
+    "POST /api/live/approve",
+    "POST /api/live/abort",
     "GET /api/setup",
     "GET /api/p/<id>/surface",
     "GET /api/p/<id>/sessions",
@@ -204,6 +209,8 @@ export interface DashboardOptions {
   brokerAdvertFile?: string | null;
   /** Optional additional HTTPS hostnames explicitly allowed by `gnomon remote`. Never widens default loopback mode. */
   extraHosts?: string[];
+  /** Optional loopback live terminal bridge (defaults to GNOMON_LIVE_SESSION_URL + GNOMON_LIVE_SESSION_TOKEN when set). */
+  liveBridge?: { url: string; token: string } | null;
 }
 
 export interface DashboardServer {
@@ -262,6 +269,35 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
   const remoteHosts = new Set<string>(
     (opts.extraHosts ?? []).map((h) => h.trim().toLowerCase()).filter(Boolean)
   );
+  const resolvedLiveBridge: { url: string; token: string } | null = (() => {
+    if (opts.liveBridge === null) return null;
+    if (opts.liveBridge) return opts.liveBridge;
+    const u = (process.env.GNOMON_LIVE_SESSION_URL ?? "").trim();
+    const t = (process.env.GNOMON_LIVE_SESSION_TOKEN ?? "").trim();
+    if (/^http:\/\/127\.0\.0\.1:\d+$/.test(u) && t.length >= 20) return { url: u, token: t };
+    return null;
+  })();
+  const liveFetchJson = async (
+    method: "GET" | "POST",
+    bridgePath: string,
+    payload?: unknown
+  ): Promise<{ status: number; body: Record<string, unknown> }> => {
+    if (!resolvedLiveBridge) return { status: 409, body: { error: "no live terminal session attached — run /remote-control inside gnomon launch" } };
+    const resp = await fetch(`${resolvedLiveBridge.url}${bridgePath}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${resolvedLiveBridge.token}`,
+        ...(payload !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(payload !== undefined ? { body: JSON.stringify(payload) } : {}),
+    });
+    const text = await resp.text();
+    try {
+      return { status: resp.status, body: JSON.parse(text) as Record<string, unknown> };
+    } catch {
+      return { status: resp.status, body: { error: text || "live bridge error" } };
+    }
+  };
   const allowedHosts = (): string[] => [
     `127.0.0.1:${port}`,
     `localhost:${port}`,
@@ -763,9 +799,70 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
         // Which shell the Start step writes its launch command for (`cd <path> && gnomon launch`, or `gnomon launch --dir <path>` on Windows).
         platform: process.platform,
         read_only: false,
+        live: Boolean(resolvedLiveBridge),
         projects: projects.map((p) => ({ id: p.id, name: p.name, root: p.root, source: p.source, hasSurface: p.hasSurface })),
         actions: DASHBOARD_ACTIONS,
       });
+    }
+    if (req.method === "GET" && path === "/api/live") {
+      if (!resolvedLiveBridge) return json(res, 200, { attached: false, status: null, events: [] });
+      try {
+        const r = await liveFetchJson("GET", "/state");
+        if (r.status !== 200) return fail(res, 502, String(r.body.error ?? "live terminal unavailable"));
+        return json(res, 200, { attached: true, ...r.body });
+      } catch {
+        return json(res, 200, { attached: false, status: null, events: [], error: "live terminal disconnected" });
+      }
+    }
+    if (req.method === "GET" && path === "/api/live/stream") {
+      if (!resolvedLiveBridge) return fail(res, 409, "no live terminal session attached");
+      const target = new URL(`${resolvedLiveBridge.url}/stream`);
+      const upstream = loadHttp().request(
+        {
+          hostname: target.hostname,
+          port: Number(target.port),
+          path: target.pathname,
+          method: "GET",
+          headers: { Authorization: `Bearer ${resolvedLiveBridge.token}`, Accept: "text/event-stream" },
+        },
+        (upRes) => {
+          res.writeHead(upRes.statusCode ?? 200, {
+            ...SECURITY_HEADERS,
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-cache, no-transform",
+            Connection: "keep-alive",
+          });
+          upRes.on("data", (chunk: Buffer) => {
+            try { res.write(chunk); } catch { upstream.destroy(); }
+          });
+          upRes.on("end", () => { try { res.end(); } catch {} });
+        }
+      );
+      upstream.on("error", () => {
+        if (!res.headersSent) fail(res, 502, "live terminal stream unavailable");
+        else try { res.end(); } catch {}
+      });
+      req.on("close", () => upstream.destroy());
+      upstream.end();
+      return;
+    }
+    if (req.method === "POST" && (path === "/api/live/prompt" || path === "/api/live/approve" || path === "/api/live/abort")) {
+      if (!resolvedLiveBridge) return fail(res, 409, "no live terminal session attached — run /remote-control inside gnomon launch");
+      let body: Record<string, unknown> = {};
+      if (path !== "/api/live/abort") {
+        try {
+          body = (await readBody(req, 65_536)) as Record<string, unknown>;
+        } catch (err) {
+          return fail(res, 400, (err as Error).message);
+        }
+      }
+      try {
+        const sub = path.slice("/api/live".length);
+        const r = await liveFetchJson("POST", sub, path === "/api/live/abort" ? {} : body);
+        return json(res, r.status, r.body);
+      } catch {
+        return fail(res, 502, "live terminal disconnected");
+      }
     }
     if (req.method === "GET" && path === "/api/projects") {
       projects.forEach(refresh);
