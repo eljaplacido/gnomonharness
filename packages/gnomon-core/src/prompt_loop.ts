@@ -14182,11 +14182,11 @@ export function processCommand(cmd: string, state: PromptState): boolean {
           },
         });
         const sess = { child, via, url: undefined as string | undefined, startedAt: new Date().toISOString() };
+        const cleanup = () => {
+          try { child.kill("SIGINT"); } catch {}
+        };
         if (!dryRun) {
           state.remoteSession = sess;
-          const cleanup = () => {
-            try { child.kill("SIGINT"); } catch {}
-          };
           process.once("exit", cleanup);
         }
         await new Promise<void>((res) => {
@@ -14203,6 +14203,12 @@ export function processCommand(cmd: string, state: PromptState): boolean {
             }
           };
           waitTimer = setTimeout(doneWaiting, 8000);
+          child.once("error", (err: Error) => {
+            if (!dryRun) process.removeListener("exit", cleanup);
+            if (state.remoteSession === sess) state.remoteSession = undefined;
+            console.error(`\nRemote control failed to start (${cmdBin}): ${err.message}`);
+            doneWaiting();
+          });
           child.stdout?.on("data", (chunk: Buffer) => {
             const text = chunk.toString("utf-8");
             const m = text.match(/https?:\/\/[^\s]+/);
@@ -14219,6 +14225,7 @@ export function processCommand(cmd: string, state: PromptState): boolean {
             process.stderr.write(chunk.toString("utf-8"));
           });
           child.once("exit", () => {
+            if (!dryRun) process.removeListener("exit", cleanup);
             if (state.remoteSession === sess) state.remoteSession = undefined;
             doneWaiting();
           });
