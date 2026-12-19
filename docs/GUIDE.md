@@ -1262,6 +1262,9 @@ Press **Tab** after `/` to list everything. These matter most:
 | `/skills` | Active skills: times fired, read and cited this session, estimated tokens per firing, and from the audit trail total firings, cited rate, last used and the latest trial verdict; pending proposals |
 | `/proposals` | The pending proposals to change `.gnomon/` (skills, memory, harness notes), with their paths. Read-only: a person decides them with `gnomon proposals accept\|reject` |
 | `/inbox [resolve ID [note]]` | The work items flagged in the dashboard for this project (the launch banner counts the open ones); resolve one when it is dealt with. Information, not instructions |
+| `/remote [via\|status\|stop]` · `/remote-control` | Open a one-use HTTPS + QR remote-control session right inside `gnomon launch` (`status` / `stop` to manage it) |
+| `/jobs [list\|status ID]` · `/team [status\|post\|msg]` | Inspect durable 4–24h worktree jobs (`.gnomon-jobs/`) and post to or check the shared multi-agent board (`.gnomon-team/`) |
+| `/recipe [list\|show NAME]` · `/notify` | Inspect `.gnomon/recipes/*.toml` workflows and webhook notification settings |
 | `/quit` | Leave. See the note on sealing in [section 9](#9-troubleshooting). |
 
 **Skills in the live trace.** `◆ skills  name ("word") ~420 tok  · ~420 tok`

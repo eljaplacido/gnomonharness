@@ -96,8 +96,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5499 TypeScript tests (4498 core, 975 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5622 total**, verified against the
+> **Status: working, pre-1.0.** 5501 TypeScript tests (4500 core, 975 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5624 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -3674,6 +3674,12 @@ undiscoverable.
 | `/skills` | Active skills with how often each fired, was read and cited (this session and across the audit trail), its context cost and latest trial verdict; pending proposals |
 | `/proposals` | The pending proposals to change `.gnomon/` (skills, memory, harness notes), with their paths. Read-only: a person decides them with `gnomon proposals accept\|reject` |
 | `/inbox [resolve ID [note]]` | The work items flagged in the dashboard for this project (the launch banner counts the open ones); resolve one when it is dealt with. Information, not instructions |
+| `/remote [via\|status\|stop]` | Open a one-use HTTPS + QR remote-control session for this project right from the terminal (alias: `/remote-control`) |
+| `/remote-control [via\|status\|stop]` | Alias for `/remote` — open remote-control link + QR for phone, tablet, or browser |
+| `/jobs [list\|status ID]` | Inspect durable 4–24h background worktree jobs under `.gnomon-jobs/` |
+| `/team [status\|post TITLE\|msg TEXT]` | Inspect or post to the shared multi-agent task board and mailbox under `.gnomon-team/` |
+| `/recipe [list\|show NAME]` | List or inspect portable content-hashed workflows in `.gnomon/recipes/*.toml` |
+| `/notify` | Show ChatOps webhook and signed human-approval receipt commands (`gnomon notify`) |
 | `/session [id]` | This session, earlier ones, and switching between them |
 | `/new` | Start a fresh session; the current one stays resumable |
 | `/explain [topic]` | What a feature is, how **this** repo has it set, and what to do with it |
