@@ -5601,7 +5601,7 @@ retirement has no text. Every proposal is written with `source: "improve"`,
 **Lint** (`improve_lint.ts`), applied to every proposal, deterministic. Findings
 are `<rule>: <message>` in `improve.lint.problems`, `rule` one of `secret`,
 `narration` (a date, a PR or issue number, a commit hash, "yesterday", first
-person, an incident story), `negative_claim` (a tool "does not work"), `loosens_policy`
+person, an incident story), `negative_claim` (a tool "does not work"), `loosens_policy`, `grader_leak` (verifier paths, `reward.txt`, grader verdicts, hardcoded literal test assertions)
 (ignore the rules, skip or disable an approval, sandbox, check or audit, act
 "without asking", `--yes`, `sudo`, a looser setting, never run the tests, edit
 `.gnomon/` or the audit records), `name` (not class-level: a date, a number, a hash,

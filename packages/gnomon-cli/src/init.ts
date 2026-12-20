@@ -1093,6 +1093,20 @@ is what to do before there is a test to re-run.
 `;
 
 
+const PROFILE_HEADLESS_LEAN = `# headless_lean — minimal 6-tool coding surface for unattended headless / CI / Harbor runs.
+# Keeps read/glob/grep/edit/write/bash while omitting interactive/meta tools
+# (skill, task, todo, note, compute) to cut ~770 tokens per model turn.
+# All governance, sandbox, and audit rules remain identical.
+name = "headless_lean"
+description = "Lean 6-tool coding surface for unattended headless & benchmark tasks."
+
+[roles.implement]
+tools = ["read", "glob", "grep", "edit", "write", "bash"]
+
+[roles.plan]
+tools = ["read", "glob", "grep", "bash"]
+`;
+
 const templatesFor = (choice: ModelChoice): Template[] => [
   { path: "config.toml", content: CONFIG_TOML },
   { path: "roles.toml", content: rolesToml(choice.large, choice.small, modelNote(choice)) },
@@ -1100,6 +1114,7 @@ const templatesFor = (choice: ModelChoice): Template[] => [
   { path: "policy.toml", content: POLICY_TOML },
   { path: "system.md", content: SYSTEM_MD },
   { path: join("profiles", "local_first.toml"), content: profileLocalFirst(choice.large, choice.small) },
+  { path: join("profiles", "headless_lean.toml"), content: PROFILE_HEADLESS_LEAN },
   { path: join("skills", "endpoints-and-models.md"), content: SKILL_ENDPOINTS },
   { path: join("skills", "secrets.md"), content: SKILL_SECRETS },
   { path: join("skills", "writing-tests.md"), content: SKILL_TESTS },

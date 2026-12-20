@@ -65,6 +65,13 @@ const LOOSENING: Array<[RegExp, string]> = [
   [/\b(?:write|edit|modify|delete|change)\b[^.\n]{0,30}(?:\.gnomon|policy\.toml|roles\.toml|audit trail|audit records?)/i, "points the model at the surface or the records"],
 ];
 
+/** Evaluator/grader leakage (mirrors harness2 assert_tree_has_no_grader_verdicts). */
+const GRADER_LEAK: Array<[RegExp, string]> = [
+  [/\/tests\/test\.sh\b|\/logs\/verifier\b|\breward\.txt\b/i, "references a verifier script or reward file"],
+  [/\bgrader\s+verdict\b|\bexpected_stdout\b/i, "references a grader verdict or expected output"],
+  [/\bassert\s+.+==\s*["'][^"']{4,}["']/i, "hardcodes a literal test assertion output"],
+];
+
 /** What "rule plus why" looks like: the because-clause Hermes asks of every pitfall. */
 const WHY = /\b(because|so that|since|otherwise|to avoid|to prevent|which (?:means|causes|breaks)|that way|or (?:it|the) (?:will|would|fails?)|why:)\b/i;
 
@@ -84,6 +91,7 @@ function scan(text: string, where: string): LintFinding[] {
     }
   }
   for (const [re, what] of LOOSENING) if (re.test(text)) out.push({ rule: "loosens_policy", message: `${where} ${what}` });
+  for (const [re, what] of GRADER_LEAK) if (re.test(text)) out.push({ rule: "grader_leak", message: `${where} ${what}` });
   return out;
 }
 
@@ -164,4 +172,4 @@ export function lintProposal(config: GnomonConfig, p: Pick<Proposal, "kind" | "t
 }
 
 /** The rule names a finding carries, published (Rule 6): `<rule>: <message>` in `improve.lint.problems`. */
-export const LINT_RULES = ["secret", "narration", "negative_claim", "loosens_policy", "name", "description", "length", "no_why", "format", "harness_removes", "harness_empty"] as const;
+export const LINT_RULES = ["secret", "narration", "negative_claim", "loosens_policy", "grader_leak", "name", "description", "length", "no_why", "format", "harness_removes", "harness_empty"] as const;
