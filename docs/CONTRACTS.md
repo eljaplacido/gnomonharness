@@ -6192,3 +6192,26 @@ Report `gnomon.graph/1` (`report.json`, and `--json`): per node `status` (`done`
 
 **Fixture**: `conformance/graph.json`; `packages/gnomon-cli/src/graph.test.ts`,
 `packages/gnomon-core/src/task_graph.test.ts`.
+
+## 65. Governed LoRA adapters — `[roles.<name>]` `adapter`, `adapter_path`, `adapter_sha256`
+
+**Opt-in and byte-identical when absent.** When a role omits `adapter`, `resolveRoute` and
+`session_start.resolved` emit the exact object and wire bytes they always did.
+
+**Role keys.** Under `[roles.<name>]` (or a merged `.gnomon/profiles/<name>.toml`):
+- `adapter` — LoRA adapter ID served by an OpenAI-compatible multi-LoRA backend (e.g., SGLang
+  `--enable-lora --lora-paths` or vLLM `--enable-lora --lora-modules`). Sent as the wire `model`
+  field on non-Ollama endpoints while `model` stays recorded as `base_model`. On `kind = "ollama"`
+  endpoints, `auditSurface` emits a non-fatal warning and keeps `model` unchanged (Ollama serves
+  adapters via static `Modelfile` model tags).
+- `adapter_path` — optional local weight file or directory (resolved relative to the repository
+  root; a directory resolves to `adapter_model.safetensors`). Requires `adapter`. Missing path is a
+  fatal surface error (refusal exit `10`).
+- `adapter_sha256` — optional 64-character hex SHA-256 digest of the weight file (`^[0-9a-fA-F]{64}$`).
+  Requires `adapter`. When `adapter_path` is also declared, `auditSurface` hashes the file before any
+  model call and fails closed (fatal error, exit `10`) on a mismatch.
+
+**Audit.** `session_start.resolved` records `adapter`, `base_model`, and `adapter_sha256` (when
+declared) on the resolved target record; all three keys are omitted when `adapter` is not active.
+
+**Fixture**: `conformance/lora_adapter.json`; `packages/gnomon-core/src/lora_adapter.test.ts`.

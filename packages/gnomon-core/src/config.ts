@@ -750,6 +750,12 @@ export interface EscalateDef extends FallbackDef {
 
 export interface RoleDef {
   model?: string;
+  /** Optional LoRA adapter id served by an OpenAI-compatible multi-LoRA backend (SGLang/vLLM). */
+  adapter?: string;
+  /** Optional local directory or weight file path for startup SHA-256 verification. */
+  adapter_path?: string;
+  /** Optional 64-hex SHA-256 digest of the adapter weight file; fails closed on drift. */
+  adapter_sha256?: string;
   /** A number, or `"provider"` to send none (sweep_knobs.ts). Absent is 0.2. */
   temperature?: number | "provider";
   /** A number, or `"provider"` to send none (sweep_knobs.ts). Absent is 0.9. */
@@ -2456,6 +2462,37 @@ export interface RouteTarget {
    * that never asked for it is the object it always was.
    */
   promptCache?: boolean;
+  /**
+   * Governed LoRA adapter metadata (CONTRACTS §65). Absent unless `[roles.<r>]`
+   * declares `adapter` on a non-Ollama endpoint, so surfaces without LoRAs keep
+   * the exact RouteTarget shape they always had.
+   */
+  adapter?: string;
+  baseModel?: string;
+  adapterPath?: string;
+  adapterSha256?: string;
+}
+
+/** Default weight filename checked when `adapter_path` points to a directory. */
+export const ADAPTER_WEIGHT_FILENAME = "adapter_model.safetensors";
+
+/** Required format for `[roles.<r>] adapter_sha256` (64 hex chars). */
+export const ADAPTER_SHA256_RE = /^[0-9a-fA-F]{64}$/;
+
+/** Resolve `adapter_path` to its concrete weight file (dir -> adapter_model.safetensors). */
+export function resolveAdapterWeightFile(root: string, adapterPath: string): string {
+  const abs = isAbsolute(adapterPath) ? adapterPath : resolve(root, adapterPath);
+  try {
+    if (statSync(abs).isDirectory()) return join(abs, ADAPTER_WEIGHT_FILENAME);
+  } catch {
+    // Missing path is reported cleanly by the caller.
+  }
+  return abs;
+}
+
+/** Compute lowercase SHA-256 hex digest of a local file. */
+export function sha256FileHex(filePath: string): string {
+  return createHash("sha256").update(readFileSync(filePath)).digest("hex");
 }
 
 /** The routing policy, resolved with defaults. */
@@ -3350,7 +3387,7 @@ export const BLOCK_KEYS: ReadonlyArray<readonly [file: "config.toml" | "policy.t
   ["policy.toml", "guard", ["broker", "broker_timeout_s"]],
 ];
 
-const ROLE_KEYS = new Set(["allowed_edit_formats", "bash_allow", "bash_deny", "converge_after", "description", "endpoint", "escalate", "fallback", "max_steps", "max_steps_total", "max_tokens", "model", "exec", "image", "source", "profile", "reasoning_effort", "task_allow", "temperature", "tools", "top_p", "write_allow", "governance"]);
+const ROLE_KEYS = new Set(["adapter", "adapter_path", "adapter_sha256", "allowed_edit_formats", "bash_allow", "bash_deny", "converge_after", "description", "endpoint", "escalate", "fallback", "max_steps", "max_steps_total", "max_tokens", "model", "exec", "image", "source", "profile", "reasoning_effort", "task_allow", "temperature", "tools", "top_p", "write_allow", "governance"]);
 
 /**
  * Spellings people reach for when they mean to supply a secret directly.
@@ -3901,6 +3938,63 @@ export function auditSurface(config: GnomonConfig): SurfaceProblem[] {
           fix: 'Set exec = "docker" on this role (or in [sandbox]), or remove source.',
           fatal: true,
         });
+      }
+    }
+
+    // Governed LoRA adapter checks (CONTRACTS §65).
+    {
+      const roleObj = rawRole as RoleDef | undefined;
+      const adapter = typeof roleObj?.adapter === "string" ? roleObj.adapter.trim() : "";
+      const adapterPath = typeof roleObj?.adapter_path === "string" ? roleObj.adapter_path.trim() : "";
+      const adapterSha = typeof roleObj?.adapter_sha256 === "string" ? roleObj.adapter_sha256.trim() : "";
+      if ((adapterPath || adapterSha) && !adapter) {
+        problems.push({
+          where,
+          problem: "adapter_path / adapter_sha256 requires `adapter` to be declared on the same role.",
+          fix: 'Declare `adapter = "<lora-id>"` alongside adapter_path / adapter_sha256, or remove them.',
+          fatal: true,
+        });
+      }
+      if (adapterSha && !ADAPTER_SHA256_RE.test(adapterSha)) {
+        problems.push({
+          where,
+          problem: `adapter_sha256 = "${adapterSha}" is not a 64-character hex SHA-256 digest.`,
+          fix: "Compute with `sha256sum adapter_model.safetensors` and set the 64-char hex digest.",
+          fatal: true,
+        });
+      }
+      if (adapter) {
+        const epName = roleObj?.endpoint ?? DEFAULT_ENDPOINT;
+        const ep = endpointAsDeclared(config, epName);
+        if (ep && endpointKind(ep) === "ollama") {
+          problems.push({
+            where,
+            problem: `adapter = "${adapter}" targets Ollama endpoint "${epName}", which does not support per-request OpenAI LoRA routing.`,
+            fix: "Serve multi-LoRA adapters on an OpenAI-compatible server (SGLang/vLLM), or bind an Ollama Modelfile tag directly in `model`.",
+            fatal: false,
+          });
+        }
+      }
+      if (adapterPath && adapter) {
+        const weightFile = resolveAdapterWeightFile(workRootOf(config), adapterPath);
+        if (!existsSync(weightFile)) {
+          problems.push({
+            where,
+            problem: `adapter weight file not found at "${weightFile}" (from adapter_path = "${adapterPath}").`,
+            fix: "Check adapter_path points to a weight file or directory containing adapter_model.safetensors.",
+            fatal: true,
+          });
+        } else if (adapterSha && ADAPTER_SHA256_RE.test(adapterSha)) {
+          const actual = sha256FileHex(weightFile);
+          if (actual !== adapterSha.toLowerCase()) {
+            problems.push({
+              where,
+              problem: `adapter_sha256 mismatch for "${adapter}" (${weightFile}): expected ${adapterSha.toLowerCase()}, got ${actual}.`,
+              fix: "Restore the expected adapter weights or update adapter_sha256 in roles.toml to pin the new digest.",
+              fatal: true,
+            });
+          }
+        }
       }
     }
 
@@ -5740,8 +5834,13 @@ export function routeRole(
     if (refused) throw new Error(refused);
   }
   const kind = endpointKind(endpoint);
+  const adapterName = typeof roleDef.adapter === "string" ? roleDef.adapter.trim() : "";
+  const useAdapter = Boolean(adapterName) && kind !== "ollama";
+  const wireModel = useAdapter ? adapterName : model;
+  const adapterPath = typeof roleDef.adapter_path === "string" && roleDef.adapter_path.trim() ? roleDef.adapter_path.trim() : undefined;
+  const adapterSha256 = typeof roleDef.adapter_sha256 === "string" && roleDef.adapter_sha256.trim() ? roleDef.adapter_sha256.trim().toLowerCase() : undefined;
   const target: RouteTarget = {
-    model,
+    model: wireModel,
     temperature,
     top_p,
     url,
@@ -5763,6 +5862,14 @@ export function routeRole(
     // The sweep knobs (sweep_knobs.ts): each absent unless declared, so an
     // undeclared surface builds the target it always did.
     ...knobsOf(roleDef, endpoint, kind),
+    ...(useAdapter
+      ? {
+          adapter: adapterName,
+          baseModel: model,
+          ...(adapterPath ? { adapterPath } : {}),
+          ...(adapterSha256 ? { adapterSha256 } : {}),
+        }
+      : {}),
   };
 
   let fallback: RouteTarget | undefined;
@@ -5862,7 +5969,7 @@ export function routeRole(
     };
   }
 
-  return { model, temperature, top_p, description, target, fallback, ...(escalate ? { escalate } : {}) };
+  return { model: wireModel, temperature, top_p, description, target, fallback, ...(escalate ? { escalate } : {}) };
 }
 
 /** A resolved `[roles.<name>.escalate]`: where to go, and when. */
