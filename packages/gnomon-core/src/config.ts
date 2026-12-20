@@ -6736,7 +6736,7 @@ export interface ResolvedDeadline {
   style: DeadlineNoteStyle;
 }
 
-export const DEADLINE_DEFAULTS: ResolvedDeadline = { notes: [0.5, 0.8], margin_ms: 30_000, style: "plan" };
+export const DEADLINE_DEFAULTS: ResolvedDeadline = { notes: [0.5, 0.8], margin_ms: 12_000, style: "plan" };
 
 export function resolveDeadline(config: GnomonConfig): ResolvedDeadline {
   const t = (config.config as { turn?: Record<string, unknown> } | undefined)?.turn;

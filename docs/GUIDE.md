@@ -1576,7 +1576,7 @@ esac
   wall clock, opt-in. At `[turn] deadline_notes` (default 50% and 80% of the
   budget) the next request carries one short note of the time left, as a
   mid-turn system message. A `bash` command's timeout is clamped to the time
-  left. At the deadline less `[turn] deadline_margin_ms` (30 s, at most a
+  left. At the deadline less `[turn] deadline_margin_ms` (12 s, at most a
   tenth of the budget) the turn stops itself: the call in flight is aborted,
   the record is final with `stop_reason: "deadline"` and `stop_detail`
   (`deadline`, `budget_ms`, `margin_ms`), the trail is sealed, and the exit is

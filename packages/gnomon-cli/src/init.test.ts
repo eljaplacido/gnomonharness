@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig, routeInput, resolveAudit, resolveVerify, workdirStateDir, workRootOf } from "gnomon-core";
+import { loadConfig, routeInput, resolveAudit, resolveVerify, workdirStateDir, workRootOf, buildSystemPrompt, buildToolSet } from "gnomon-core";
 import { join } from "node:path";
 import { initSurface, enableAuditBlock } from "./init.js";
 
@@ -372,6 +372,22 @@ describe("initSurface", () => {
     for (const name of ["read", "bash", "edit", "write"]) {
       expect(tools).toContain(`name = "${name}"`);
     }
+  });
+
+  it("scaffolded bash caps output lines and keeps call-1 overhead lean", async () => {
+    await initSurface({ dir: root });
+    const cfg = loadConfig(root);
+    const bash = (cfg.tools.tools ?? []).find((t) => t.name === "bash");
+    expect(bash?.max_lines).toBe(200);
+    const implTools = cfg.roles.implement?.tools ?? [];
+    const { schemas } = buildToolSet(cfg, implTools);
+    const schemaChars = schemas.reduce((n, s) => n + JSON.stringify(s).length, 0);
+    const sys = buildSystemPrompt(
+      { config: cfg, cwd: root, role: "implement", history: [], tokens: { input: 0, output: 0 } } as never,
+      "implement",
+      "Fix the bug."
+    );
+    expect(schemaChars + sys.length).toBeLessThanOrEqual(8500);
   });
 
   it("the scaffolded surface declares context and ui policy", async () => {

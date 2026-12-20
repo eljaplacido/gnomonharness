@@ -96,8 +96,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5517 TypeScript tests (4507 core, 984 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5640 total**, verified against the
+> **Status: working, pre-1.0.** 5518 TypeScript tests (4507 core, 985 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5641 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -1020,7 +1020,7 @@ stall_repeats = 3                 # identical calls in a row that count as going
 nudge_after_idle = 12             # calls without changing a file before the model is nudged (0 = never)
 converge_refire = 6               # calls between convergence re-pushes past converge_after
 deadline_notes = [0.5, 0.8]       # gnomon task --deadline: budget fractions that get a time-left note
-deadline_margin_ms = 30000        # gnomon task --deadline: stop this long before it (at most a tenth)
+deadline_margin_ms = 12000        # gnomon task --deadline: stop this long before it (at most a tenth)
 deliverable_first = false         # gnomon task --deadline: name the task's missing outputs at 40% and 70%
 deadline_note = "plan"            # gnomon task --deadline: "continue" = one keep-going note at 80%, "none" = no time note, "upfront" = budget stated once in request 1 (TEMPORARY, for SW1)
 prompt_profile = "default"        # "unattended": no stop sentences, edge-case/measurement lines, nudge 0; "peer": no stop sentences, nudge 0
