@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig, routeInput, resolveAudit, resolveVerify, workdirStateDir, workRootOf } from "gnomon-core";
+import { loadConfig, routeInput, resolveAudit, resolveVerify, workdirStateDir, workRootOf, buildSystemPrompt, buildToolSet } from "gnomon-core";
 import { join } from "node:path";
 import { initSurface, enableAuditBlock } from "./init.js";
 
@@ -331,6 +331,7 @@ describe("initSurface", () => {
       "policy.toml",
       "system.md",
       join("profiles", "local_first.toml"),
+      join("profiles", "headless_lean.toml"),
       // Scaffolded from 2026-09-03. `init` shipped no skills at all until then,
       // so every new project started with none of the rules this repository had
       // already written down for itself — and a local model asked to configure
@@ -372,6 +373,39 @@ describe("initSurface", () => {
     for (const name of ["read", "bash", "edit", "write"]) {
       expect(tools).toContain(`name = "${name}"`);
     }
+  });
+
+  it("scaffolded bash caps output lines and keeps call-1 overhead lean", async () => {
+    await initSurface({ dir: root });
+    const cfg = loadConfig(root);
+    const bash = (cfg.tools.tools ?? []).find((t) => t.name === "bash");
+    expect(bash?.max_lines).toBe(200);
+    const { schemas } = buildToolSet(cfg, "implement");
+    const schemaChars = schemas.reduce((n, s) => n + JSON.stringify(s).length, 0);
+    const sys = buildSystemPrompt(
+      { config: cfg, cwd: root, role: "implement", history: [], tokens: { input: 0, output: 0 } } as never,
+      "implement",
+      "Fix the bug."
+    );
+    expect(schemaChars + sys.length).toBeLessThanOrEqual(8500);
+  });
+
+  it("scaffolds profiles/headless_lean.toml merging 6 coding tools without shadowing routing", async () => {
+    await initSurface({ dir: root });
+    expect(existsSync(join(root, ".gnomon", "profiles", "headless_lean.toml"))).toBe(true);
+    const base = loadConfig(root);
+    const lean = loadConfig(root, "headless_lean");
+    expect(lean.roles.implement?.tools).toEqual(["read", "glob", "grep", "edit", "write", "bash"]);
+    expect(lean.roles.implement?.model).toBe(base.roles.implement?.model);
+    expect(lean.roles.implement?.endpoint).toBe(base.roles.implement?.endpoint);
+    const { schemas } = buildToolSet(lean, "implement");
+    const schemaChars = schemas.reduce((n, s) => n + JSON.stringify(s).length, 0);
+    const sys = buildSystemPrompt(
+      { config: lean, cwd: root, role: "implement", history: [], tokens: { input: 0, output: 0 } } as never,
+      "implement",
+      "Fix the bug."
+    );
+    expect(schemaChars + sys.length).toBeLessThanOrEqual(5600);
   });
 
   it("the scaffolded surface declares context and ui policy", async () => {

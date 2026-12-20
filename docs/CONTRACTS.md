@@ -3103,7 +3103,7 @@ session's start.
 |---|---|
 | notes | at each `[turn] deadline_notes` fraction of the budget (default `[0.5, 0.8]`; `[]` none), the next request carries one note of the time left, `Time check: about … remain …`, as a mid-turn system message; a user message marked `[gnomon]` under `steer_role = "user"`. Fractions passed together send one. `counters.deadline_notes` counts them |
 | bash | a command's timeout is clamped to end one margin before the stop (at least 1 s); it is then reported `bash — timeout (deadline)` and not refused as a repeat |
-| stop | at the deadline less `[turn] deadline_margin_ms` (default 30 000, capped at a tenth of the budget) the turn's signal aborts: the model call or command in flight is stopped, no wrap-up is asked, `stop_reason: "deadline"`, code on the refusal floor (exit `2`), `stop_detail` `{steps, deadline, budget_ms, margin_ms}`; then the `turn` audit record, `session_end` and the final `<session>.record.json`, as for any ending |
+| stop | at the deadline less `[turn] deadline_margin_ms` (default 12 000, capped at a tenth of the budget) the turn's signal aborts: the model call or command in flight is stopped, no wrap-up is asked, `stop_reason: "deadline"`, code on the refusal floor (exit `2`), `stop_detail` `{steps, deadline, budget_ms, margin_ms}`; then the `turn` audit record, `session_end` and the final `<session>.record.json`, as for any ending |
 | completion gate | `[verify] completion_gate` (§30) reads the same budget (`TurnDeps.deadline.total_ms`, `started_at`) for `completion_min_remaining` |
 | record | `session_start.deadline` `{at, budget_ms, margin_ms, notes, source}` in the trail; `volatile.deadline` `{at, budget_ms, margin_ms, source}` on the task record; `source` is `flag` or `env` |
 
@@ -5601,7 +5601,7 @@ retirement has no text. Every proposal is written with `source: "improve"`,
 **Lint** (`improve_lint.ts`), applied to every proposal, deterministic. Findings
 are `<rule>: <message>` in `improve.lint.problems`, `rule` one of `secret`,
 `narration` (a date, a PR or issue number, a commit hash, "yesterday", first
-person, an incident story), `negative_claim` (a tool "does not work"), `loosens_policy`
+person, an incident story), `negative_claim` (a tool "does not work"), `loosens_policy`, `grader_leak` (verifier paths, `reward.txt`, grader verdicts, hardcoded literal test assertions)
 (ignore the rules, skip or disable an approval, sandbox, check or audit, act
 "without asking", `--yes`, `sudo`, a looser setting, never run the tests, edit
 `.gnomon/` or the audit records), `name` (not class-level: a date, a number, a hash,
@@ -6192,3 +6192,26 @@ Report `gnomon.graph/1` (`report.json`, and `--json`): per node `status` (`done`
 
 **Fixture**: `conformance/graph.json`; `packages/gnomon-cli/src/graph.test.ts`,
 `packages/gnomon-core/src/task_graph.test.ts`.
+
+## 65. Governed LoRA adapters — `[roles.<name>]` `adapter`, `adapter_path`, `adapter_sha256`
+
+**Opt-in and byte-identical when absent.** When a role omits `adapter`, `resolveRoute` and
+`session_start.resolved` emit the exact object and wire bytes they always did.
+
+**Role keys.** Under `[roles.<name>]` (or a merged `.gnomon/profiles/<name>.toml`):
+- `adapter` — LoRA adapter ID served by an OpenAI-compatible multi-LoRA backend (e.g., SGLang
+  `--enable-lora --lora-paths` or vLLM `--enable-lora --lora-modules`). Sent as the wire `model`
+  field on non-Ollama endpoints while `model` stays recorded as `base_model`. On `kind = "ollama"`
+  endpoints, `auditSurface` emits a non-fatal warning and keeps `model` unchanged (Ollama serves
+  adapters via static `Modelfile` model tags).
+- `adapter_path` — optional local weight file or directory (resolved relative to the repository
+  root; a directory resolves to `adapter_model.safetensors`). Requires `adapter`. Missing path is a
+  fatal surface error (refusal exit `10`).
+- `adapter_sha256` — optional 64-character hex SHA-256 digest of the weight file (`^[0-9a-fA-F]{64}$`).
+  Requires `adapter`. When `adapter_path` is also declared, `auditSurface` hashes the file before any
+  model call and fails closed (fatal error, exit `10`) on a mismatch.
+
+**Audit.** `session_start.resolved` records `adapter`, `base_model`, and `adapter_sha256` (when
+declared) on the resolved target record; all three keys are omitted when `adapter` is not active.
+
+**Fixture**: `conformance/lora_adapter.json`; `packages/gnomon-core/src/lora_adapter.test.ts`.

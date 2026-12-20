@@ -1010,7 +1010,7 @@ export const PROPERTY_SUITES = [
     question: "Does every change that alters behaviour move the surface hash?",
     dir: "benchmarks/surface-fidelity",
     prefix: "result",
-    published: "15/15",
+    published: "16/16",
     unit: "paths",
   },
   {

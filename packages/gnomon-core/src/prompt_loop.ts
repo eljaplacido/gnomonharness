@@ -6526,6 +6526,10 @@ export function buildSystemPrompt(
 export interface ResolvedTargetRecord {
   endpoint?: string;
   model: string;
+  /** Present only when `[roles.<r>] adapter` routes to a LoRA on an OpenAI-compatible backend (CONTRACTS §65). */
+  adapter?: string;
+  base_model?: string;
+  adapter_sha256?: string;
   /** endpointLocality's loopback or private */
   local: boolean;
   /** `on` from the first request; `on_reasoning` from the request after the first tool call answered with reasoning; `off` */
@@ -6548,6 +6552,9 @@ export function resolvedTargetRecord(config: GnomonConfig, t: RouteTarget): Reso
   return {
     ...(t.endpoint ? { endpoint: t.endpoint } : {}),
     model: t.model,
+    ...(t.adapter ? { adapter: t.adapter } : {}),
+    ...(t.baseModel ? { base_model: t.baseModel } : {}),
+    ...(t.adapterSha256 ? { adapter_sha256: t.adapterSha256 } : {}),
     local: isLocalEndpoint(t.url),
     replay: t.replayReasoning ? "on" : t.replayReasoningAuto ? "on_reasoning" : "off",
     replay_source: t.replayReasoning

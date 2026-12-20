@@ -324,7 +324,7 @@ describe("--deadline: parsing and settings", () => {
 
   it("[turn] deadline_notes and deadline_margin_ms, with defaults", () => {
     expect(resolveDeadline({ config: {} } as never)).toEqual(DEADLINE_DEFAULTS);
-    expect(DEADLINE_DEFAULTS).toEqual({ notes: [0.5, 0.8], margin_ms: 30_000, style: "plan" });
+    expect(DEADLINE_DEFAULTS).toEqual({ notes: [0.5, 0.8], margin_ms: 12_000, style: "plan" });
     expect(
       resolveDeadline({ config: { turn: { deadline_notes: [0.9, 0.25, 2, 0.25], deadline_margin_ms: 5000 } } } as never)
     ).toEqual({ notes: [0.25, 0.9], margin_ms: 5000, style: "plan" });

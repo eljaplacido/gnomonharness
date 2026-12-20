@@ -217,12 +217,14 @@ function variants(baseAbs, kind) {
     const lines = before.split("\n");
     const scalars = lines
       .map((l, i) => [l, i])
-      .filter(([l]) => /^\s*[A-Za-z_][\w.-]*\s*=\s*("[^"]*"|-?\d+|true|false)\s*(#.*)?$/.test(l));
+      .filter(([l]) => /^\s*[A-Za-z_][\w.-]*\s*=\s*("[^"]*"|-?\d+|true|false|\[[^\]]*\])\s*(#.*)?$/.test(l));
     for (const [line, i] of scalars.slice(0, 12)) {
       out.push({ name: `rewrite ${line.split("=")[0].trim()}`, applyTo: (abs) => {
         const m = line.match(/^(\s*[A-Za-z_][\w.-]*\s*=\s*)(.*)$/);
         const v = m[2].trim().replace(/\s*#.*$/, "");
-        const next = v.startsWith('"') ? '"gnomon_fidelity_probe"' : v === "true" ? "false" : v === "false" ? "true" : "999999";
+        const next = v.startsWith("[")
+          ? '["read"]'
+          : v.startsWith('"') ? '"gnomon_fidelity_probe"' : v === "true" ? "false" : v === "false" ? "true" : "999999";
         const copy = [...lines]; copy[i] = `${m[1]}${next}`;
         writeFileSync(abs, copy.join("\n"));
       }});

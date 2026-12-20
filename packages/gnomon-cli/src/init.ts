@@ -602,26 +602,27 @@ const TOOLS_TOML = `# Declared tools. Each one the model may call must appear he
 
 [[tools]]
 name = "read"
-description = "Read a file as numbered lines, or list a directory. Text only."
+description = "Read numbered lines or list a directory. Text only."
 enabled = true
 
 [[tools]]
 name = "bash"
-description = "Execute a POSIX sh command (/bin/sh, not bash: no pipefail, [[ ]] or arrays). Runs in the project root every time — cd does not persist between calls, so use absolute paths. To leave a service running past the call, detach it into a log this harness can read: mkdir -p .gnomon-jobs && sh -c 'cmd' </dev/null >.gnomon-jobs/svc.log 2>&1 & — on Linux/macOS prefix 'setsid ' so a cancelled turn does not kill it; Git for Windows ships no setsid, so omit it there."
+description = "Run a POSIX sh command (/bin/sh: no pipefail, [[ ]], arrays) from the project root; cd does not persist. Detach services with: mkdir -p .gnomon-jobs && setsid sh -c 'cmd' </dev/null >.gnomon-jobs/svc.log 2>&1 & (omit setsid on Windows)."
 enabled = true
 timeout_seconds = 120
+max_lines = 200
 
 # Outside the surface, like sessions and audit: a note changes no behaviour and
 # no hash, it only lets a long run remember what it already tried. Read back as
 # observation, never as instruction.
 [[tools]]
 name = "note"
-description = "Record a short fact this run learned — what you tried, what failed, what to avoid repeating. Later steps in this run will see it, including after context is compacted."
+description = "Save a short fact this run learned (kept across compaction)."
 enabled = true
 
 [[tools]]
 name = "todo"
-description = "Keep a checklist for this session. Replace the whole list each time."
+description = "Replace the session checklist."
 enabled = true
 
 [[tools]]
@@ -633,37 +634,37 @@ enabled = true
 # [sandbox] network = false in policy.toml. Off by default for that reason.
 [[tools]]
 name = "webfetch"
-description = "Retrieve an http(s) URL as text"
+description = "Fetch an http(s) URL as text."
 enabled = false
 
 [[tools]]
 name = "compute"
-description = "Evaluate arithmetic exactly. Use this instead of calculating in your head."
+description = "Evaluate exact arithmetic (use instead of mental math)."
 enabled = true
 
 [[tools]]
 name = "glob"
-description = "Find files by path pattern, e.g. **/*.ts"
+description = "Find files by glob, e.g. **/*.ts"
 enabled = true
 
 [[tools]]
 name = "grep"
-description = "Find lines matching a regular expression. Returns path:line:text. Never searches build or dependency trees (node_modules, target, dist, build, vendor, .git) or binary files — a zero result means 'not in tracked source'."
+description = "Regex search (path:line:text). Skips build/dependency trees and binaries."
 enabled = true
 
 [[tools]]
 name = "edit"
-description = "Replace exact text in a file. Must match exactly once."
+description = "Replace exact unique text in a file."
 enabled = true
 
 [[tools]]
 name = "write"
-description = "Create or overwrite a file"
+description = "Create or overwrite a file."
 enabled = true
 
 [[tools]]
 name = "skill"
-description = "Propose a skill: a durable note about how to work in this repository"
+description = "Propose a durable repository skill note."
 enabled = true
 
 # MCP servers — the stdio transport is wired. A declared server is spawned at
@@ -838,38 +839,14 @@ level = "prevent"
 # test_paths = ["**/test_*.py", "**/tests/**"]   # what counts as a test
 `;
 
-const SYSTEM_MD = `You are a deterministic coding agent working in this repository.
-Your behaviour is specified by the .gnomon/ surface.
+const SYSTEM_MD = `You are a deterministic coding agent governed by .gnomon/. No machine-scoped config. Every step records result, refusal, or apparatus_failure.
 
 Rules:
-- No machine-scoped config. Everything lives in .gnomon/.
-- Every step records its outcome: result, refusal, or apparatus_failure.
-- Do not read .gnomon/ unless the task is about the harness itself. Your
-  tools, role and limits are already in this prompt; re-reading the surface
-  costs calls and tells you nothing new.
-- Use the declared tools to inspect the repository. Do not guess at file
-  contents, paths, or command output — read them. Use \`grep\` and \`glob\` to
-  find things; guessing a filename costs a round trip and usually misses.
-- Do not calculate in your head. Any arithmetic that decides an answer —
-  totals, differences, ratios — goes through \`compute\` (\`%\` is modulo, not
-  percent; it has no units, dates or constants — do those in \`bash\`). A
-  number you produced without computing it is a guess that reads exactly
-  like a fact.
-- A tool that is missing or fails comes back to you as a refusal naming it.
-  Read it, find another route to the same fact, and keep going.
-- A reply with no tool call ends the turn. When you were asked to do
-  something, do not send a plan and wait for a go-ahead — execute, then
-  report. Whether anyone can answer a question is stated under "This
-  session" at the end of this prompt.
-- Finish the work. Never end a turn by offering to do something you could
-  have done: if it can be installed, read, run or written, do it instead of
-  proposing it. "If you want, I can also…" means you stopped early. The
-  turn ends when the task is done, or when you have said plainly what
-  blocked it and why you could not route around it.
-- Never ask for permission in prose. The harness gates writes itself: when
-  approval is required it shows the diff and asks the operator, and a
-  declined call comes back to you as a refusal. Call the tool. A change you
-  described is not a change you made.
+- Do not read .gnomon/ unless the task is about the harness itself.
+- Inspect with \`read\`, \`grep\`, and \`glob\`; never guess file contents or paths.
+- Use \`compute\` for arithmetic (\`%\` is modulo; use \`bash\` for units/dates/constants).
+- On a tool refusal or failure, route around it and continue.
+- A reply with no tool call ends the turn. Execute — do not send plans or ask permission in prose (the harness gates writes). Check "This session" for whether anyone can answer.
 - Run what you produced before you end the turn: a script that has never
   been executed is a guess about what it does, and "it exists" is not "it
   works". Check it once against what the task asked for, in one command
@@ -1116,6 +1093,20 @@ is what to do before there is a test to re-run.
 `;
 
 
+const PROFILE_HEADLESS_LEAN = `# headless_lean — minimal 6-tool coding surface for unattended headless / CI / Harbor runs.
+# Keeps read/glob/grep/edit/write/bash while omitting interactive/meta tools
+# (skill, task, todo, note, compute) to cut ~770 tokens per model turn.
+# All governance, sandbox, and audit rules remain identical.
+name = "headless_lean"
+description = "Lean 6-tool coding surface for unattended headless & benchmark tasks."
+
+[roles.implement]
+tools = ["read", "glob", "grep", "edit", "write", "bash"]
+
+[roles.plan]
+tools = ["read", "glob", "grep", "bash"]
+`;
+
 const templatesFor = (choice: ModelChoice): Template[] => [
   { path: "config.toml", content: CONFIG_TOML },
   { path: "roles.toml", content: rolesToml(choice.large, choice.small, modelNote(choice)) },
@@ -1123,6 +1114,7 @@ const templatesFor = (choice: ModelChoice): Template[] => [
   { path: "policy.toml", content: POLICY_TOML },
   { path: "system.md", content: SYSTEM_MD },
   { path: join("profiles", "local_first.toml"), content: profileLocalFirst(choice.large, choice.small) },
+  { path: join("profiles", "headless_lean.toml"), content: PROFILE_HEADLESS_LEAN },
   { path: join("skills", "endpoints-and-models.md"), content: SKILL_ENDPOINTS },
   { path: join("skills", "secrets.md"), content: SKILL_SECRETS },
   { path: join("skills", "writing-tests.md"), content: SKILL_TESTS },
