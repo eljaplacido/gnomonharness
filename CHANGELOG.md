@@ -26,6 +26,17 @@
 
 ## [Unreleased]
 
+## [0.6.16] — 2026-12-20
+
+365° multi-harness benchmark (**1,332 total cells** across 6–8 harnesses on Cloud `deepseek-v4.1-flash` + `glm-5.3-flash`, Local RTX 5090 SGLang NVFP4, Local GB10 Ollama, and structural/T3 Code ACP probes), token/prompt fast-wins, and Slice 1 of governed LoRA adapters.
+
+- **Lean headless coding profile (`profiles/headless_lean.toml`) & scaffold prompt trim (`init.ts`, `config.ts`):** Trims scaffolded `SYSTEM_MD` and `TOOLS_TOML` (~485 tok/call savings), caps `bash max_lines = 200`, raises `DEADLINE_DEFAULTS.margin_ms = 12_000`, and scaffolds opt-in `profiles/headless_lean.toml` (6 core coding tools: `read, glob, grep, edit, write, bash`; Call #1 prompt tokens drop `3,073 → 2,169` tok, `-29.4%`). Keeps existing pinned surfaces byte-for-byte identical.
+- **Governed LoRA adapters — Slice 1 (`CONTRACTS §65`, `conformance/lora_adapter.json`):** Adds opt-in per-role `adapter`, `adapter_path`, and `adapter_sha256` keys in `roles.toml` with fail-closed SHA-256 weight verification in `auditSurface()`, OpenAI-compatible wire routing (`target.model = adapter`, preserving `baseModel`), `session_start` provenance (`adapter`, `base_model`, `adapter_sha256`), and a zero-dependency ATIF-v1.7 → SFT/DPO dataset exporter (`scripts/lora/export_atif_dataset.py`) with a built-in 27-task Terminal-Bench 2.1 anti-contamination blocklist.
+- **Anti-gaming lint & surface-fidelity array probe (`improve_lint.ts`, `fidelity.mjs`):** Adds `grader_leak` lint rule (`conformance/improve.json`) to block verifier/grader leakage in `gnomon improve` candidates and extends `surface-fidelity` to mutate TOML array fields (**16/16 paths faithful**, 0 false positives, 0 false negatives).
+- **365° Multi-Harness Benchmark Artifacts (`benchmarks/results/multi-365-2026-12-20/`):** Full 27-task Cloud TB 2.1 (`gnomon_v0616_lean` **#1 HLB `w70 = 98.4`**, `162/162` valid, `$0.0056`/cell, `79.1s` vs `pi 98.0`, `gnomon_v0615 95.1`, `goose 93.6`, `bionic 90.5`, `claude 2.1.353 85.9`; `100.0` HLB on `deepseek-v4.1-flash`), Cloud `core10` 8-arm (**#1 `96.7`**), Local RTX 5090 NVFP4 (`gnomon_v0616` default **#1 `70.0`**, `86.7%` solve, `70.0%` `pass^3`, `-28.5%` tokens), and Local GB10 Ollama (**#1 `70.0`**, `48.1%` solve).
+
+`.gnomon/ci.sh` gates verified on the release commit (**5,648 tests**: 5,525 TypeScript + 123 Rust; 5/5 property suites).
+
 ## [0.6.15] — 2026-12-19
 
 365° head-to-head benchmark vs. LM Studio Bionic (`0.1.4-1`, 492/492 paired trials across 4 models & 3 benchmarks + 6 systems/safety suites) and five concrete harness improvements diagnosed directly from live traces — all without weakening determinism, auditability, or host containment.
@@ -6449,7 +6460,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.15...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.16...HEAD
+[0.6.16]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.15...v0.6.16
 [0.6.15]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.14...v0.6.15
 [0.6.14]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.13...v0.6.14
 [0.6.13]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.12...v0.6.13
