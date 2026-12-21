@@ -26,6 +26,16 @@
 
 ## [Unreleased]
 
+## [0.6.18] — 2026-12-21
+
+Native OpenAI `/v1/responses` wire support and `cache_write_tokens` usage-detail parsing — unifying `gnomon` onto one bridge-free wire path across OpenAI GPT-6/reasoning models, `/v1/chat/completions`, and local Ollama/SGLang engines.
+
+- **Native OpenAI `/v1/responses` wire adapter (`openai_responses.ts`, `prompt_loop.ts`, `config.ts`):** Automatically recognizes `/responses` URLs as `kind = "openai"`, translates `ChatMessage[]` and function tool definitions (`developer`, `function_call`, `function_call_output`, `reasoning: { effort }`, omitting sampling params when reasoning is active), parses SSE streams (`response.output_text.delta`, `response.completed`, `response.failed`, and maps mid-stream `rate_limit_exceeded` to HTTP `429` retryable code `12`), and performs origin-scoped `encrypted_content` reasoning replay for 90%+ prompt prefix caching without any external bridge. Leaves `/v1/chat/completions` and Ollama paths byte-for-byte unchanged.
+- **OpenAI GPT-6 `cache_write_tokens` usage-detail parsing (`mediators.ts`, `prompt_cache.test.ts`):** Extends `readUsageDetail()` to read `cache_write_tokens` from `input_tokens_details` and `prompt_tokens_details` alongside `cached_tokens` and `reasoning_tokens`.
+- **Validated apples-to-apples on `ambiguity-coding-bench` (`gpt-6-luna` `high`, OpenCode Go native `/v1/responses`):** Single unified `gnomon` default arm ranked `#1` (`32.63/40` vs `gnomon peer 31.63` vs `opencode 1.18.32 31.25`), `3.18×` faster (`54.7s` vs `174.2s`), `-65.8%` wire tokens (`165.6k` vs `484.0k`), and `-52.2%` `list_cost` (`$0.0075` vs `$0.0157`).
+
+`.gnomon/ci.sh` gates verified on the release commit (**5,656 tests**: 5,533 TypeScript + 123 Rust; 5/5 property suites).
+
 ## [0.6.17] — 2026-12-21
 
 Narrowed endpoints skill trigger, OpenAI Responses API usage-detail parsing, and SGLang 1.0+ LoRA routing documentation — the three zero-regression changes retained after a 60-cell Terminal-Bench 2.1 `core10` acid test.
@@ -6471,7 +6481,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.17...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.18...HEAD
+[0.6.18]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.17...v0.6.18
 [0.6.17]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.16...v0.6.17
 [0.6.16]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.15...v0.6.16
 [0.6.15]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.14...v0.6.15
