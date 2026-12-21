@@ -26,6 +26,23 @@
 
 ## [Unreleased]
 
+## [0.6.19] — 2026-12-21
+
+Resilient OpenAI `/v1/responses` + Sign in with ChatGPT (SIWC) compatibility, opt-in `--preset thorough` deep-engineering mode, `cumulative_drift` offline audit scanning, and Mobile Mesh PWA / cross-origin remote pairing.
+
+- **OpenAI `/v1/responses` & SIWC compatibility (`openai_responses.ts`, `prompt_loop.ts`, `setup.ts`, `setup_host.ts`, `index.ts`, `dashboard_server.ts` — PR #396):**
+  - **Resilient SSE stream sniffing (`classifyStreamBody()`):** When `stream: true` is requested on `/v1/responses` and an upstream gateway omits or mislabels `Content-Type`, peeks a bounded prefix for valid Responses SSE events (`event: response.*` / `data: {"type":"response.*"}`) and replays those bytes into the SSE parser while preserving ordinary JSON responses, HTTP errors, and interrupted-stream detection (zero bytes peeked when `Content-Type` is already `text/event-stream` or JSON).
+  - **Reasoning-by-default sampling omission (`isReasoningByDefaultModel()`):** Omits `temperature` and `top_p` automatically on OpenAI reasoning-by-default models (`o1*`, `o3*`, `o4*`, `gpt-5*`, `gpt-6*`, including `gpt-6.3-astra`) even when `reasoning_effort` is unset, preventing HTTP 400 rejections on agent runs.
+  - **Full SIWC discovery & first-class `--preset openai`:** Discovers models via `openAiModelsUrl()` / `parseOpenAiModelIds()` (including SIWC `models[].slug` where `visibility === "list"`), probes `/responses` with `{ model, input: "hi", max_output_tokens: 16, store: false, stream: true }`, and exposes `--preset openai` (`https://api.openai.com/v1/responses`, `OPENAI_API_KEY`) in both CLI and Dashboard v2.
+- **Opt-in `gnomon init --preset thorough` & governance hardening (`init.ts`, `audit.ts`, `doctor.ts` — PR #395):**
+  - **`gnomon init --preset thorough`:** Opt-in deep-engineering surface preset enabling `todo_gate`, `nudge_after_idle = 0`, `require_change`, `require_exec_after_last_write`, `finish_gate = "v2"`, and `skills/deep-verification.md` while leaving default surfaces byte-identical. On the full 27-task Terminal-Bench 2.1 cloud sweep (`162/162` valid cells), `--preset thorough` reached **136/162 (84.0%)** solve and **72.2% pass^3** (vs default **128/162 (79.0%)** at lowest tokens/cost/wall), and **21/30 (70.0%, 60.0% pass^3)** on OpenAI `gpt-6-luna` `core10`.
+  - **Offline `cumulative_drift` audit scan rule (`W50 F50`):** Flags sessions whose cumulative write-to-verify drift exceeds threshold (`conformance/audit_scan.json`, `docs/CONTRACTS.md §62`).
+  - **`gnomon doctor` `readonly_bash` hint:** Non-blocking diagnostic hint when a surface omits `readonly_bash` guidance.
+- **Mobile Mesh PWA & cross-origin remote pairing (`remote.ts`, `site/mobile.html`, `site/` — PR #394):**
+  - Opt-in `gnomon remote --allow-mobile-origin <origin>` CORS pairing for the 4-tab Gnomon Mobile Mesh PWA (`Chat`, `Nodes`, `Use Cases`, `More`), live terminal steering & 1-tap approvals, plus the published 12-slide Cross-Disciplinary Science Monograph PDF.
+
+`.gnomon/ci.sh` gates verified on the release commit (**5,667 tests**: 5,544 TypeScript + 123 Rust; 5/5 property suites; `gnomon chaos` 37/37; `gnomon security test --host all` 68/68).
+
 ## [0.6.18] — 2026-12-21
 
 Native OpenAI `/v1/responses` wire support and `cache_write_tokens` usage-detail parsing — unifying `gnomon` onto one bridge-free wire path across OpenAI GPT-6/reasoning models, `/v1/chat/completions`, and local Ollama/SGLang engines.
@@ -6481,7 +6498,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.18...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.19...HEAD
+[0.6.19]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.18...v0.6.19
 [0.6.18]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.17...v0.6.18
 [0.6.17]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.16...v0.6.17
 [0.6.16]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.15...v0.6.16
