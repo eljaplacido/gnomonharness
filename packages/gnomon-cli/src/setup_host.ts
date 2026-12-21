@@ -22,6 +22,8 @@ import {
   listCredentials,
   credentialsPath,
   applyCredentials,
+  openAiModelsUrl,
+  parseOpenAiModelIds,
   probeEndpointAuth,
   causeCode,
   type EndpointConfig,
@@ -214,12 +216,11 @@ function endpointConfig(block: EndpointBlock): EndpointConfig {
 async function listCloudModels(block: EndpointBlock): Promise<string[]> {
   if (block.api_key_env && !process.env[block.api_key_env]) applyCredentials(undefined, [block.api_key_env]);
   const key = block.api_key_env ? process.env[block.api_key_env] : undefined;
-  const url = block.kind === "ollama" ? block.url.replace(/\/api\/chat\/?$/, "/api/tags") : block.url.replace(/\/chat\/completions\/?$/, "/models");
+  const url = block.kind === "ollama" ? block.url.replace(/\/api\/chat\/?$/, "/api/tags") : openAiModelsUrl(block.url);
   try {
     const res = await fetch(url, { headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(15000) });
     if (!res.ok) return [];
-    const j = (await res.json()) as { data?: Array<{ id?: string }>; models?: Array<{ name?: string }> };
-    return [...(j.data ?? []).map((d) => d.id ?? ""), ...(j.models ?? []).map((m) => m.name ?? "")].filter(Boolean).sort();
+    return parseOpenAiModelIds(await res.json());
   } catch {
     return [];
   }

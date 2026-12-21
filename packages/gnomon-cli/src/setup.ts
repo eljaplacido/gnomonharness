@@ -15,6 +15,8 @@
 
 import {
   routeRole,
+  openAiModelsUrl,
+  parseOpenAiModelIds,
   isLoopbackUrl,
   causeCode,
   keyHostIsDefault,
@@ -182,7 +184,7 @@ export async function checkReadiness(
   const ollama = (target.kind ?? "ollama") === "ollama";
   const listUrl = ollama
     ? target.url.replace(/\/api\/chat\/?$/, "/api/tags")
-    : target.url.replace(/\/chat\/completions\/?$/, "/models");
+    : openAiModelsUrl(target.url);
 
   let res: Response;
   try {
@@ -204,14 +206,7 @@ export async function checkReadiness(
 
   let served: string[] = [];
   try {
-    const json = (await res.json()) as {
-      models?: Array<{ name?: string; model?: string }>;
-      data?: Array<{ id?: string }>;
-    };
-    served = (json.models ?? [])
-      .map((m) => m.name ?? m.model ?? "")
-      .concat((json.data ?? []).map((m) => m.id ?? ""))
-      .filter(Boolean);
+    served = parseOpenAiModelIds(await res.json());
   } catch {
     return { ready: true };
   }
@@ -280,6 +275,14 @@ export const ENDPOINT_PRESETS: Record<string, EndpointPreset> = {
     provider: "openrouter",
     note: "OpenRouter — many providers behind one key",
   },
+  openai: {
+    name: "openai",
+    url: "https://api.openai.com/v1/responses",
+    kind: "openai",
+    api_key_env: "OPENAI_API_KEY",
+    provider: "openai",
+    note: "OpenAI Platform API (/v1/responses) — OPENAI_API_KEY",
+  },
   ollama: {
     name: "local",
     url: "http://127.0.0.1:11434/api/chat",
@@ -310,6 +313,7 @@ export const SETUP_CHOICES: SetupChoice[] = [
   { preset: "openrouter", label: "OpenRouter", note: "many providers behind one key" },
   { preset: "opencode-go", label: "OpenCode Go", note: "the opencode.ai subscription" },
   { preset: "opencode-zen", label: "OpenCode Zen", note: "opencode.ai, pay-as-you-go" },
+  { preset: "openai", label: "OpenAI", note: "api.openai.com (/v1/responses) — OPENAI_API_KEY" },
   { preset: "custom", label: "Custom", note: "any OpenAI- or Ollama-shaped URL" },
   { preset: "skip", label: "Skip", note: "start anyway; `gnomon endpoint add` later" },
 ];

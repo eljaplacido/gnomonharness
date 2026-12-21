@@ -3,8 +3,8 @@ import { createServer, type Server } from "node:http";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { kindFromUrl, loadConfig } from "./config.js";
-import { buildResponsesPayload, isResponsesUrl, parseResponsesObject, readResponsesStream } from "./openai_responses.js";
+import { kindFromUrl, loadConfig, probeEndpointAuth } from "./config.js";
+import { buildResponsesPayload, classifyStreamBody, isReasoningByDefaultModel, isResponsesUrl, openAiModelsUrl, parseOpenAiModelIds, parseResponsesObject, readResponsesStream } from "./openai_responses.js";
 import { runTask } from "./prompt_loop.js";
 
 const servers: Server[] = [];
@@ -224,5 +224,137 @@ describe("openai_responses", () => {
     expect(measured.cached_tokens).toBe(95);
     expect(measured.cache_write_tokens).toBe(145);
     expect(measured.reasoning_tokens).toBe(20);
+  });
+
+  it("streams /v1/responses SSE even when a gateway omits or mislabels Content-Type, and keeps JSON fallback intact", async () => {
+    const enc = new TextEncoder();
+    const makeStream = (text: string) =>
+      new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          ctrl.enqueue(enc.encode(text));
+          ctrl.close();
+        },
+      });
+
+    // Unit-level classification: missing or text/plain Content-Type with SSE payload -> isSse=true with full replay
+    const sseNoHeader = await classifyStreamBody(makeStream("event: response.created\ndata: {\"id\":\"r1\"}\n\n"), "");
+    expect(sseNoHeader.isSse).toBe(true);
+    expect(await new Response(sseNoHeader.body).text()).toContain("event: response.created");
+
+    const sseOctet = await classifyStreamBody(makeStream("data: {\"type\":\"response.completed\"}\n\n"), "application/octet-stream");
+    expect(sseOctet.isSse).toBe(true);
+
+    const jsonNoHeader = await classifyStreamBody(makeStream('{"id":"r2","output":[]}'), "");
+    expect(jsonNoHeader.isSse).toBe(false);
+    expect(JSON.parse(await new Response(jsonNoHeader.body).text())).toEqual({ id: "r2", output: [] });
+
+    // End-to-end mock /v1/responses server that omits Content-Type on a streamed SSE reply
+    const srv = createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        res.statusCode = 200;
+        res.removeHeader("Content-Type");
+        res.write('event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"ASTRA"}\n\n');
+        res.end(
+          `data: ${JSON.stringify({
+            type: "response.completed",
+            response: {
+              id: "r_noct",
+              output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "ASTRA_OK" }] }],
+              usage: { input_tokens: 40, output_tokens: 5 },
+            },
+          })}\n\n`
+        );
+      });
+    });
+    servers.push(srv);
+    await new Promise<void>((res) => srv.listen(0, "127.0.0.1", () => res()));
+    const port = (srv.address() as any).port;
+
+    const root = mkdtempSync(join(tmpdir(), "gnomon-resp-noct-"));
+    dirs.push(root);
+    mkdirSync(join(root, ".gnomon"), { recursive: true });
+    writeFileSync(
+      join(root, ".gnomon", "config.toml"),
+      `[defaults]\nmax_tokens = 4096\nmax_context_tokens = 128000\nstream = true\n\n` +
+        `[endpoints.target]\nurl = "http://127.0.0.1:${port}/backend-api/codex/responses"\nkind = "openai"\nstream = true\n`
+    );
+    writeFileSync(
+      join(root, ".gnomon", "roles.toml"),
+      `[roles.implement]\nmodel = "gpt-6.3-astra"\nendpoint = "target"\ntools = []\nmax_steps = 2\n`
+    );
+    writeFileSync(join(root, ".gnomon", "system.md"), "be brief\n");
+    writeFileSync(join(root, ".gnomon", "tools.toml"), "");
+
+    const out = await runTask(loadConfig(root), "Say hi", { role: "implement", yes: true });
+    expect(out.code).toBe(0);
+    expect(out.output).toContain("ASTRA_OK");
+  });
+
+  it("derives /models and probeEndpointAuth payload correctly for /v1/responses endpoints", async () => {
+    expect(openAiModelsUrl("https://api.openai.com/v1/responses")).toBe("https://api.openai.com/v1/models");
+    expect(openAiModelsUrl("https://api.openai.com/v1/chat/completions")).toBe("https://api.openai.com/v1/models");
+
+    let captured: Record<string, unknown> | null = null;
+    const srv = createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        captured = JSON.parse(body);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: "r_probe", output: [] }));
+      });
+    });
+    servers.push(srv);
+    await new Promise<void>((res) => srv.listen(0, "127.0.0.1", () => res()));
+    const port = (srv.address() as any).port;
+
+    const probe = await probeEndpointAuth({ url: `http://127.0.0.1:${port}/v1/responses`, kind: "openai" }, "gpt-6.3-astra");
+    expect(probe.ok).toBe(true);
+    expect(captured).toMatchObject({ model: "gpt-6.3-astra", input: "hi", max_output_tokens: 16, store: false, stream: true });
+    expect((captured as Record<string, unknown> | null)?.messages).toBeUndefined();
+  });
+
+  it("omits temperature/top_p on reasoning-by-default models when reasoning_effort is unset, and parses SIWC models[].slug", () => {
+    expect(isReasoningByDefaultModel("gpt-6.3-astra")).toBe(true);
+    expect(isReasoningByDefaultModel("o3-mini")).toBe(true);
+    expect(isReasoningByDefaultModel("gpt-4.1")).toBe(false);
+
+    // Default reviewer role (temperature=0.2, top_p=0.9, no reasoning_effort) on gpt-6.3-astra: must omit sampling
+    const astra = buildResponsesPayload(
+      { model: "gpt-6.3-astra", url: "https://api.openai.com/v1/responses", kind: "openai", maxTokens: 4096, temperature: 0.2, top_p: 0.9 } as any,
+      [{ role: "user", content: "review" }],
+      [],
+      true,
+      "self"
+    );
+    expect(astra.temperature).toBeUndefined();
+    expect(astra.top_p).toBeUndefined();
+    expect(astra.store).toBe(false);
+    expect(astra.stream).toBe(true);
+
+    // Explicit reasoning_effort = "none" allows sampling; non-reasoning model allows sampling
+    const astraNone = buildResponsesPayload(
+      { model: "gpt-6.3-astra", url: "https://api.openai.com/v1/responses", kind: "openai", reasoningEffort: "none", temperature: 0.2, top_p: 0.9 } as any,
+      [{ role: "user", content: "review" }],
+      [],
+      true,
+      "self"
+    );
+    expect(astraNone.reasoning).toEqual({ effort: "none" });
+    expect(astraNone.temperature).toBe(0.2);
+    expect(astraNone.top_p).toBe(0.9);
+
+    // SIWC /v1/models discovery format alongside Platform data[].id and Ollama models[].name
+    expect(
+      parseOpenAiModelIds({
+        models: [
+          { slug: "gpt-6.3-astra", display_name: "GPT-6.3 Astra", visibility: "list" },
+          { slug: "internal-hidden", visibility: "hide" },
+        ],
+      })
+    ).toEqual(["gpt-6.3-astra"]);
+    expect(parseOpenAiModelIds({ data: [{ id: "gpt-6-luna" }] })).toEqual(["gpt-6-luna"]);
   });
 });

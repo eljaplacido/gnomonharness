@@ -693,7 +693,7 @@ export async function runSetup(opts: SetupOptions, deps: SetupDeps): Promise<Set
       rows.push({
         label: "Custom: any OpenAI-compatible URL",
         pick: async () => {
-          const url = (await io.ask("  URL (…/chat/completions): ", "")).trim();
+          const url = (await io.ask("  URL (…/v1/responses or …/chat/completions): ", "")).trim();
           if (!url) return undefined;
           const keyEnv = (await io.ask("  Key variable name [CLOUD_API_KEY]: ", "CLOUD_API_KEY")).trim() || "CLOUD_API_KEY";
           const r = resolveCloudEndpoint(url, surfaceTexts["config.toml"], keyEnv);
