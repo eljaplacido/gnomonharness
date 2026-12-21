@@ -19,6 +19,8 @@ import {
   recomputeManifest,
   declaredKeyVars,
   checkRoleModels,
+  openAiModelsUrl,
+  parseOpenAiModelIds,
   loadConfig,
   SessionManager,
   resolveGnomonDir,
@@ -883,7 +885,7 @@ async function cmdEndpoint(args: CliArgs): Promise<void> {
       // shell.
       console.log(`\n  Supplied from ${credentialsPath()}: ${supplied.join(", ")}`);
     }
-    console.log("\n  gnomon endpoint add [--preset opencode-go|opencode-zen|openrouter|ollama]");
+    console.log("\n  gnomon endpoint add [--preset openai|opencode-go|opencode-zen|openrouter|ollama]");
     console.log("  gnomon endpoint test <name>   — run one token through it");
     return;
   }
@@ -1025,7 +1027,7 @@ async function endpointAdd(
   const url =
     args.flags.url ??
     preset?.url ??
-    (interactive ? await ask("URL (…/chat/completions or …/api/chat): ") : "");
+    (interactive ? await ask("URL (…/v1/responses, …/chat/completions, or …/api/chat): ") : "");
   if (!url) {
     console.error("An endpoint needs a url. Pass --url.");
     return "failed";
@@ -1328,7 +1330,7 @@ async function listModelsAt(endpoint: {
   const listUrl =
     endpoint.kind === "ollama"
       ? endpoint.url.replace(/\/api\/chat\/?$/, "/api/tags")
-      : endpoint.url.replace(/\/chat\/completions\/?$/, "/models");
+      : openAiModelsUrl(endpoint.url);
   const key = endpoint.api_key_env ? process.env[endpoint.api_key_env] : undefined;
   try {
     const res = await fetch(listUrl, {
@@ -1336,15 +1338,7 @@ async function listModelsAt(endpoint: {
       signal: AbortSignal.timeout(15000),
     });
     if (!res.ok) return [];
-    const json = (await res.json()) as {
-      models?: Array<{ name?: string; model?: string }>;
-      data?: Array<{ id?: string }>;
-    };
-    return (json.models ?? [])
-      .map((m) => m.name ?? m.model ?? "")
-      .concat((json.data ?? []).map((m) => m.id ?? ""))
-      .filter(Boolean)
-      .sort();
+    return parseOpenAiModelIds(await res.json());
   } catch {
     return [];
   }
@@ -3403,7 +3397,7 @@ Commands:
     add   Declare an endpoint end to end: provider, key, model, roles. It
           asks the endpoint to run one token before writing anything, so a
           rejected key is caught here rather than mid-task. Presets:
-          --preset opencode-go | opencode-zen | openrouter | ollama
+          --preset openai | opencode-go | opencode-zen | openrouter | ollama
           Scriptable: --name --url --kind --key-env --model --role
     test  Run one token through a declared endpoint (or all of them) and
           report what came back. A model listing is not a test of a key —

@@ -5428,9 +5428,12 @@ export async function probeEndpointAuth(
   }
 
   const ollama = endpointKind(endpoint) === "ollama";
+  const responses = !ollama && /\/responses\/?$/i.test(endpoint.url.split(/[?#]/)[0] ?? "");
   const body = ollama
     ? { model, messages: [{ role: "user", content: "hi" }], stream: false }
-    : { model, messages: [{ role: "user", content: "hi" }], max_tokens: 1 };
+    : responses
+      ? { model, input: "hi", max_output_tokens: 16, store: false, stream: true }
+      : { model, messages: [{ role: "user", content: "hi" }], max_tokens: 1 };
 
   try {
     const res = await fetch(endpoint.url, {
@@ -5447,7 +5450,10 @@ export async function probeEndpointAuth(
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (res.ok) return { ok: true, status: res.status };
+    if (res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return { ok: true, status: res.status };
+    }
     const text = (await res.text().catch(() => "")).slice(0, 300);
     return { ok: false, status: res.status, detail: text || res.statusText };
   } catch (err) {

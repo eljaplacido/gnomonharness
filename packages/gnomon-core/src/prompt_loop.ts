@@ -19,7 +19,7 @@ import { resolve, dirname, join, basename, sep, relative } from "node:path";
 import { existsSync, readFileSync, writeFileSync, readdirSync, mkdirSync, realpathSync, renameSync } from "node:fs";
 import { readRegular } from "./root_fs.js";
 import { createHash } from "node:crypto";
-import { buildResponsesPayload, isResponsesUrl, parseResponsesObject, readResponsesStream } from "./openai_responses.js";
+import { buildResponsesPayload, classifyStreamBody, isResponsesUrl, openAiModelsUrl, parseOpenAiModelIds, parseResponsesObject, readResponsesStream } from "./openai_responses.js";
 import { gnomonDataDir } from "./credentials.js";
 import { sayOnce, noticeKey, isAttention } from "./startup_notes.js";
 import { plain as stripAnsi } from "./width.js";
@@ -2509,9 +2509,10 @@ async function callEndpointOnce(
     } as RequestInit);
     answered = true;
     // A reply that is not an event stream (an error status, or a server that
-    // ignored `stream: true`) arrives as one body: there is no first token to
-    // wait for, and the request deadline times it as it always did.
-    if (!/text\/event-stream/i.test(res.headers?.get?.("content-type") ?? "")) firstToken();
+    // ignored `stream: true` with explicit JSON) arrives as one body: there is
+    // no first token to wait for, and the request deadline times it as before.
+    const rawContentType = res.headers?.get?.("content-type") ?? "";
+    if (!res.ok || !streamed || /(?:application\/json|\+json)/i.test(rawContentType)) firstToken();
 
     if (!res.ok) {
       // The body carries the reason; the status alone does not. Reporting
@@ -2650,13 +2651,19 @@ async function callEndpointOnce(
     trace.reached = true;
 
     // A server that ignores `stream: true` answers with one JSON body, and is
-    // read as one. Only a body that says it is an event stream is parsed as
-    // one, so a server that cannot stream needs no declaration to keep working.
+    // read as one. When `Content-Type` is `text/event-stream` we stream at once;
+    // when a proxy or gateway omits/mislabels `Content-Type` on a `stream: true`
+    // response, classifyStreamBody peeks the leading bytes so valid SSE still
+    // streams instead of crashing in res.json().
     const contentType = res.headers?.get?.("content-type") ?? "";
+    const classified = streamed && res.body ? await classifyStreamBody(res.body, contentType) : null;
+    if (classified && !classified.isSse) firstToken();
+    const readJsonBody = async (): Promise<any> =>
+      classified ? JSON.parse(await new Response(classified.body).text()) : res.json();
     if (useResponses) {
-      if (streamed && res.body && /text\/event-stream/i.test(contentType)) {
+      if (classified?.isSse) {
         const rs = await readResponsesStream(
-          res.body,
+          classified.body,
           () => {
             trace.firstByteAt ??= Date.now();
             rearm();
@@ -2711,7 +2718,7 @@ async function callEndpointOnce(
       }
       let json: any;
       try {
-        json = await res.json();
+        json = await readJsonBody();
       } catch (err) {
         if (!(err instanceof SyntaxError || (err as { name?: unknown })?.name === "SyntaxError")) throw err;
         drained = true;
@@ -2739,9 +2746,9 @@ async function callEndpointOnce(
         ...(parsed.responsesReasoning ? { responsesReasoning: parsed.responsesReasoning, origin: parsed.origin } : {}),
       };
     }
-    if (streamed && res.body && /text\/event-stream/i.test(contentType)) {
+    if (classified?.isSse) {
       const s = await readChatStream(
-        res.body,
+        classified.body,
         () => {
           trace.firstByteAt ??= Date.now();
           rearm();
@@ -2842,7 +2849,7 @@ async function callEndpointOnce(
     // V8's message quotes the start of the body, which is the diagnosis.
     let json: any;
     try {
-      json = await res.json();
+      json = await readJsonBody();
     } catch (err) {
       if (!(err instanceof SyntaxError || (err as { name?: unknown })?.name === "SyntaxError")) throw err;
       drained = true;
@@ -11625,7 +11632,7 @@ export async function listModels(config: GnomonConfig): Promise<EndpointModels[]
     const listUrl =
       kind === "ollama"
         ? ep.url.replace(/\/api\/chat\/?$/, "/api/tags")
-        : ep.url.replace(/\/chat\/completions\/?$/, "/models");
+        : openAiModelsUrl(ep.url);
 
     const key = ep.api_key_env ? process.env[ep.api_key_env] : undefined;
     if (ep.api_key_env && !key) {
@@ -11652,14 +11659,7 @@ export async function listModels(config: GnomonConfig): Promise<EndpointModels[]
         });
         continue;
       }
-      const json = (await res.json()) as {
-        models?: Array<{ name?: string; model?: string }>;
-        data?: Array<{ id?: string }>;
-      };
-      const models = (json.models ?? []).map((m) => m.name ?? m.model ?? "")
-        .concat((json.data ?? []).map((m) => m.id ?? ""))
-        .filter(Boolean)
-        .sort();
+      const models = parseOpenAiModelIds(await res.json());
       out.push({ endpoint: name, url: listUrl, models });
     } catch (err) {
       out.push({

@@ -23,6 +23,131 @@ export function isResponsesUrl(url: string): boolean {
   return /\/responses$/i.test(path.replace(/\/+$/, ""));
 }
 
+/**
+ * Derive an OpenAI-compatible `/models` listing URL from either a
+ * `/chat/completions` or `/responses` inference URL.
+ */
+export function openAiModelsUrl(url: string): string {
+  return url.replace(/\/(?:chat\/completions|responses)\/?$/i, "/models");
+}
+
+/**
+ * Extract model ids from OpenAI Platform (`data[].id`), Ollama (`models[].name`
+ * / `model`), and OpenAI Sign-in-with-ChatGPT (`models[].slug` where
+ * `visibility === "list"` when `visibility` is present).
+ */
+export function parseOpenAiModelIds(json: unknown): string[] {
+  if (!json || typeof json !== "object") return [];
+  const doc = json as {
+    data?: Array<{ id?: unknown }>;
+    models?: Array<{ name?: unknown; model?: unknown; slug?: unknown; visibility?: unknown }>;
+  };
+  const out: string[] = [];
+  for (const m of doc.models ?? []) {
+    if (!m || typeof m !== "object") continue;
+    if (typeof m.slug === "string" && m.slug) {
+      if (m.visibility === undefined || m.visibility === "list") out.push(m.slug);
+      continue;
+    }
+    const id = typeof m.name === "string" ? m.name : typeof m.model === "string" ? m.model : "";
+    if (id) out.push(id);
+  }
+  for (const d of doc.data ?? []) {
+    if (d && typeof d === "object" && typeof d.id === "string" && d.id) out.push(d.id);
+  }
+  return [...new Set(out)].sort();
+}
+
+/**
+ * True for OpenAI reasoning-by-default model families (o1/o3/o4, gpt-5+, gpt-6+)
+ * that reject `temperature` / `top_p` on `/v1/responses` unless `reasoning.effort`
+ * is explicitly set to `"none"`.
+ */
+export function isReasoningByDefaultModel(model: string): boolean {
+  return /^(?:o[1-9]|gpt-[5-9])(?:[-.\s]|$)/i.test(model.trim());
+}
+
+/**
+ * Decide whether an HTTP 200 body to a `stream: true` request is an SSE stream,
+ * even when an OpenAI-compatible gateway or auth proxy omitted or mislabelled
+ * `Content-Type` (e.g. missing header, `text/plain`, `application/octet-stream`).
+ *
+ * - Explicit `text/event-stream` -> `{ isSse: true, body }` (zero bytes read).
+ * - Explicit JSON (`application/json`, `+json`) -> `{ isSse: false, body }` (zero bytes read).
+ * - Otherwise -> peeks the first non-whitespace bytes and returns a replay
+ *   stream that prepends the peeked chunks verbatim before forwarding `body`.
+ */
+export async function classifyStreamBody(
+  body: ReadableStream<Uint8Array>,
+  contentType: string
+): Promise<{ isSse: boolean; body: ReadableStream<Uint8Array> }> {
+  if (/text\/event-stream/i.test(contentType)) return { isSse: true, body };
+  if (/(?:application\/json|\+json)/i.test(contentType)) return { isSse: false, body };
+
+  const reader = body.getReader();
+  const buffered: Uint8Array[] = [];
+  const decoder = new TextDecoder();
+  let sample = "";
+  let done = false;
+
+  try {
+    while (!done && sample.trimStart().length < 16) {
+      const next = await reader.read();
+      if (next.done) {
+        done = true;
+        break;
+      }
+      if (next.value && next.value.byteLength > 0) {
+        buffered.push(next.value);
+        sample += decoder.decode(next.value, { stream: true });
+        if (sample.length >= 256) break;
+      }
+    }
+  } catch (err) {
+    reader.releaseLock();
+    throw err;
+  }
+
+  const lead = sample.replace(/^\uFEFF/, "").trimStart();
+  const isSse = /^(?:data:|event:|id:|retry:|:)/.test(lead);
+
+  const replay = new ReadableStream<Uint8Array>({
+    start(ctrl) {
+      for (const chunk of buffered) ctrl.enqueue(chunk);
+      if (done) {
+        reader.releaseLock();
+        ctrl.close();
+      }
+    },
+    async pull(ctrl) {
+      if (done) return;
+      try {
+        const next = await reader.read();
+        if (next.done) {
+          done = true;
+          reader.releaseLock();
+          ctrl.close();
+          return;
+        }
+        if (next.value) ctrl.enqueue(next.value);
+      } catch (err) {
+        reader.releaseLock();
+        ctrl.error(err);
+      }
+    },
+    async cancel(reason) {
+      done = true;
+      try {
+        await reader.cancel(reason);
+      } finally {
+        reader.releaseLock();
+      }
+    },
+  });
+
+  return { isSse, body: replay };
+}
+
 /** Strip a Responses `reasoning` output item down to the replayable fields. */
 export function cleanReasoningItem(item: Record<string, unknown>): Record<string, unknown> {
   const cleaned: Record<string, unknown> = { type: "reasoning" };
@@ -113,7 +238,16 @@ export function buildResponsesPayload(
   const hasReasoning = Boolean(target.reasoningEffort && target.reasoningEffort !== "none");
   if (hasReasoning) {
     payload.reasoning = { effort: target.reasoningEffort };
-  } else {
+  } else if (target.reasoningEffort === "none") {
+    payload.reasoning = { effort: "none" };
+    const omitted = new Set(target.samplingOmitted ?? []);
+    if (!omitted.has("temperature") && target.temperature !== undefined) {
+      payload.temperature = target.temperature;
+    }
+    if (!omitted.has("top_p") && target.top_p !== undefined) {
+      payload.top_p = target.top_p;
+    }
+  } else if (!isReasoningByDefaultModel(target.model)) {
     const omitted = new Set(target.samplingOmitted ?? []);
     if (!omitted.has("temperature") && target.temperature !== undefined) {
       payload.temperature = target.temperature;

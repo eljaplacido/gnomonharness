@@ -17,6 +17,7 @@
  */
 
 export * from "./config.js";
+export * from "./openai_responses.js";
 export * from "./secrets_in_root.js";
 export * from "./git_safe.js";
 export * from "./root_fs.js";

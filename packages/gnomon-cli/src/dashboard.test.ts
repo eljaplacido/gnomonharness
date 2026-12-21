@@ -491,7 +491,7 @@ describe("each endpoint, against fixture projects", () => {
     expect(s.json.declared.roles.length).toBeGreaterThan(0);
     expect(s.json.has_surface).toBe(true);
     // What the cloud step offers comes from setup's own presets and catalog.
-    expect(s.json.cloud_presets.map((p: { key: string }) => p.key).sort()).toEqual(["opencode-go", "opencode-zen", "openrouter"]);
+    expect(s.json.cloud_presets.map((p: { key: string }) => p.key).sort()).toEqual(["openai", "opencode-go", "opencode-zen", "openrouter"]);
     expect(s.json.catalog).toMatchObject({ as_of: expect.any(String) });
     const r = await act("doctor.scan", { project: projects[0]!.id });
     expect(r.json).toMatchObject({ available: true, exit: 0, doctor: { os: "testos" } });
