@@ -278,3 +278,28 @@ describe("gnomon doctor: shared surface usability with gnomon task (#272, #274)"
     expect(f!.message).toContain("offered no tools");
   });
 });
+
+describe("gnomon doctor: readonly_bash info hint", () => {
+  it('notes readonly_bash when gate = "on_write" and unset, without changing exit, and stays silent once set or under other gates', async () => {
+    const dir = tmpProject();
+    await setUp(dir, rtx4090());
+    const policy = join(dir, ".gnomon", "policy.toml");
+
+    const base = await runDoctor({ dir }, doctorDeps(rtx4090()));
+    expect(base.report.exit).toBe(DOCTOR_EXIT.clear);
+    const hint = base.report.findings.find((f) => f.kind === "surface" && f.severity === "info" && f.message.includes("readonly_bash"));
+    expect(hint).toBeDefined();
+    expect(hint!.fix).toContain('readonly_bash = "allow"');
+
+    // Setting readonly_bash = "allow" silences the hint.
+    const raw = readFileSync(policy, "utf-8");
+    writeFileSync(policy, raw.replace(/^gate = "on_write".*$/m, 'gate = "on_write"\nreadonly_bash = "allow"'));
+    const allowed = await runDoctor({ dir }, doctorDeps(rtx4090()));
+    expect(allowed.report.findings.some((f) => f.message.includes("readonly_bash"))).toBe(false);
+
+    // Under gate = "always" or gate = "never", readonly_bash does not apply, so no hint.
+    writeFileSync(policy, raw.replace(/^gate = "on_write".*$/m, 'gate = "always"'));
+    const always = await runDoctor({ dir }, doctorDeps(rtx4090()));
+    expect(always.report.findings.some((f) => f.message.includes("readonly_bash"))).toBe(false);
+  });
+});

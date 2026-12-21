@@ -27,7 +27,9 @@ import {
   listRoles,
   loadConfig,
   recomputeManifest,
+  resolveApprovalGate,
   resolveExec,
+  resolveReadonlyBash,
   routeRole,
   surfaceFindingsFor,
   type GnomonConfig,
@@ -253,6 +255,14 @@ export async function runDoctor(opts: { dir: string }, deps: DoctorDeps): Promis
           fix: 'exec = "docker" for Windows ([sandbox] in .gnomon/policy.toml, or per role in roles.toml), or run gnomon inside WSL2',
         });
       }
+    }
+    if (declared && resolveApprovalGate(declared) === "on_write" && resolveReadonlyBash(declared) !== "allow") {
+      add({
+        kind: "surface",
+        severity: "info",
+        message: 'approval gate is "on_write" with readonly_bash unset: read-only shell commands (ls, rg, git status, cat) still stop for approval',
+        fix: 'set readonly_bash = "allow" under [approval] in .gnomon/policy.toml to let proven read-only bash calls pass without asking',
+      });
     }
     if (declared) {
       // Doctor reaches every role's endpoint with its key, and it never runs a

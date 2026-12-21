@@ -1134,9 +1134,34 @@ export function scaffoldTexts(choice: ModelChoice): Record<string, string> {
   return out;
 }
 
+const SKILL_DEEP_VERIFICATION = `+++
+name = "deep verification and persistent regression tests"
+description = "When working on multi-file, UI, concurrency, or ambiguous specifications: persist regression tests, verify lifecycle invariants, and surface assumption forks"
+match = '\\b(fix|bug|refactor|feature|implement|ui|react|component|async|race|concurrent|timeout|debounce|filter|sort|modal|state|api|endpoint|ambiguous|spec|requirement|regression)\\b'
+roles = ["implement", "implementor", "coordinator", "plan", "critique"]
++++
+
+**Write persistent regression tests into the project test suite, not throwaway one-liners.**
+
+- Before concluding a code change, add or update a test inside the repository's real test suite that pins the bug or new contract (including edge cases: empty input, rapid repeated actions, unmount/cleanup, and error paths).
+- Run the full relevant test suite after your final edit and confirm it passes with zero skipped assertions.
+
+**Check lifecycle and concurrency invariants.**
+
+- For UI and async code, explicitly verify: event/timer/subscription cleanup on unmount, stale-response guards on overlapping async calls, debounce/throttle cancellation, and state synchronization across interactions.
+- Re-read the full diff (\`git diff\`) before answering to confirm no temporary debug code, unused imports, or unintended edits remain.
+
+**Surface ambiguity forks instead of silently guessing.**
+
+- When a requirement admits more than one reasonable interpretation, implement the most cohesive default consistent with existing conventions AND state the interpretation you chose (plus the alternative) clearly in one brief section of your final report.
+`;
+
 // ---------------------------------------------------------------------------
 // Scaffolding
 // ---------------------------------------------------------------------------
+
+export const INIT_PRESETS = ["default", "thorough"] as const;
+export type InitPreset = (typeof INIT_PRESETS)[number];
 
 export interface InitOptions {
   /** Project root to initialise (default: cwd) */
@@ -1169,6 +1194,14 @@ export interface InitOptions {
    * Useful in clean-tree git repos, CI, and benchmarks.
    */
   external?: boolean;
+  /**
+   * Optional scaffold preset (`"default"` or `"thorough"`). `"thorough"` opts
+   * into deeper verification and multi-file discipline (`todo_gate`,
+   * `nudge_after_idle = 0`, `require_change`, `require_exec_after_last_write`,
+   * `finish_gate = "v2"`, and `.gnomon/skills/deep-verification.md`) without
+   * changing the default scaffold.
+   */
+  preset?: InitPreset;
 }
 
 export interface InitResult {
@@ -1201,6 +1234,8 @@ export interface InitResult {
    * are created or modified inside `root`.
    */
   external?: { root: string; stateDir: string };
+  /** Set when a non-default preset (e.g. `"thorough"`) was scaffolded. */
+  preset?: InitPreset;
 }
 
 /** Directories gnomon creates next to .gnomon/ that must stay out of git. */
@@ -1289,6 +1324,27 @@ export function enableAuditBlock(config: string): string {
   );
 }
 
+const THOROUGH_IDLE =
+  "nudge_after_idle = 12        # calls without changing a file before the model is nudged to decide (0 = never)\n";
+
+/**
+ * Rewrite the scaffolded [turn] block for `--preset thorough`: disable early
+ * idle convergence nudges and require an explicit todo checklist before
+ * finishing multi-step work. Throws if the template has moved.
+ */
+export function applyThoroughTurnBlock(config: string): string {
+  const idx = config.indexOf(THOROUGH_IDLE);
+  if (idx < 0) {
+    throw new Error("init: the config.toml template's [turn] block changed shape; update applyThoroughTurnBlock");
+  }
+  return (
+    config.slice(0, idx) +
+    "nudge_after_idle = 0         # --preset thorough: do not nudge early on deep multi-file work\n" +
+    "todo_gate = true             # --preset thorough: close open checklist items before finishing\n" +
+    config.slice(idx + THOROUGH_IDLE.length)
+  );
+}
+
 /**
  * Write a `.gnomon/` surface into a project.
  *
@@ -1296,6 +1352,13 @@ export function enableAuditBlock(config: string): string {
  * would silently change how an already-configured project behaves.
  */
 export async function initSurface(options: InitOptions = {}): Promise<InitResult> {
+  const preset = options.preset ?? "default";
+  if (!(INIT_PRESETS as readonly string[]).includes(preset)) {
+    throw new Error(`Unknown --preset "${preset}". Expected one of: ${INIT_PRESETS.join(", ")}.`);
+  }
+  if (preset !== "default" && (options.from || options.noVerify)) {
+    throw new Error(`--preset ${preset} cannot be combined with --from or --no-verify.`);
+  }
   const root = resolve(options.dir ?? process.cwd());
   // A directory gnomon cannot write — or one initialised with --external —
   // keeps its surface in the state directory, keyed by its path, and is still
@@ -1340,6 +1403,10 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
   // (package.json script, Cargo.toml, ...); see detectVerifyCommand.
   const verifyCommand = options.from || options.noVerify ? null : detectVerifyCommand(root);
   if (verifyCommand) {
+    const thoroughVerify =
+      preset === "thorough"
+        ? `max_rounds = 2\nrequire_change = true\nrequire_exec_after_last_write = true\nfinish_gate = "v2"\n`
+        : `max_rounds = 1\n`;
     templates = templates.map((t) =>
       t.path === "policy.toml"
         ? {
@@ -1349,7 +1416,7 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
               `\n# Detected at 'gnomon init' from this project's own files.\n` +
               `[verify]\ncommand = ${JSON.stringify(verifyCommand)}\n` +
               `after = "change"         # any turn that changed a file, by write/edit or the shell\n` +
-              `max_rounds = 1\n` +
+              thoroughVerify +
               // A check that passes is only evidence if the tests it runs pin
               // something. On by default with the check it guards: a new test
               // that passes against the code as it was is handed back. It
@@ -1359,6 +1426,31 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
           }
         : t
     );
+  } else if (preset === "thorough") {
+    templates = templates.map((t) =>
+      t.path === "policy.toml"
+        ? {
+            ...t,
+            content:
+              t.content +
+              `\n# Added by 'gnomon init --preset thorough' (no project test command detected).\n` +
+              `[verify]\n` +
+              `require_change = true\n` +
+              `require_exec_after_last_write = true\n` +
+              `finish_gate = "v2"\n`,
+          }
+        : t
+    );
+  }
+
+  if (preset === "thorough") {
+    templates = templates.map((t) =>
+      t.path === "config.toml" ? { ...t, content: applyThoroughTurnBlock(t.content) } : t
+    );
+    templates = [
+      ...templates,
+      { path: join("skills", "deep-verification.md"), content: SKILL_DEEP_VERIFICATION },
+    ];
   }
 
   // The trail on by default, so a new surface can say afterwards what it
@@ -1480,5 +1572,6 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
     ...(claudeCode ? { claudeCode } : {}),
     ...(readOnly ? { readOnly } : {}),
     ...(external ? { external } : {}),
+    ...(preset !== "default" ? { preset } : {}),
   };
 }

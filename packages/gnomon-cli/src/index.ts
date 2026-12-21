@@ -139,7 +139,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { initSurface } from "./init.js";
+import { initSurface, type InitPreset } from "./init.js";
 import {
   detectModels,
   type ModelChoice,
@@ -2380,6 +2380,7 @@ async function cmdInit(args: CliArgs, opts: { launching?: boolean } = {}): Promi
       from: args.from,
       noVerify: args.noVerify,
       external: args.external,
+      ...(args.flags.preset ? { preset: args.flags.preset as InitPreset } : {}),
       ...(chosen ? { models: chosen } : {}),
     });
   } catch (err) {
@@ -2406,6 +2407,9 @@ async function cmdInit(args: CliArgs, opts: { launching?: boolean } = {}): Promi
   for (const f of result.skipped) console.log(`  · .gnomon/${f} (kept existing)`);
   if (result.gitattributes) console.log("  + .gitattributes: .gnomon/** text eol=lf (same surface hash on Windows)");
   if (result.gitignore?.length) console.log(`  + .gitignore: ${result.gitignore.map((d) => d + "/").join(" ")} (machine-local, never committed)`);
+  if (result.preset === "thorough") {
+    console.log("  Preset: thorough (todo_gate, nudge_after_idle = 0, finish_gate = v2, require_change, require_exec_after_last_write, deep-verification skill)");
+  }
 
   const probe = probing ? await probing : null;
   if (probe) {
@@ -3352,7 +3356,7 @@ Commands:
     would fix each problem and never changes anything. Exit 0 nothing to do,
     1 something needs attention, 10 could not run.
 
-  init [--dir <path>] [--from <path>] [--force] [--no-verify] [--external]
+  init [--dir <path>] [--from <path>] [--force] [--no-verify] [--external] [--preset default|thorough]
     Write a .gnomon/ surface into a project. --from copies an existing
     surface instead of the built-in starter templates. The project's own
     check (package.json verify/check/test, cargo test, ...) is declared as
@@ -3361,7 +3365,10 @@ Commands:
     byte for byte, for benchmark comparability. --external keeps .gnomon/
     and all machine-local .gnomon-* state out-of-tree in the XDG state
     directory so zero files (not even .gitignore or .gitattributes) are
-    written into the repository.
+    written into the repository. --preset thorough opts into deeper
+    verification for multi-file and ambiguous engineering tasks (todo_gate,
+    nudge_after_idle = 0, finish_gate = v2, require_change,
+    require_exec_after_last_write, and skills/deep-verification.md).
 
   migrate [--dir <path>] [--check]
     Bring an existing .gnomon/ up to the current shipped defaults. Prints

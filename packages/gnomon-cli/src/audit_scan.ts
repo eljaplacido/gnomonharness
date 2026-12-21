@@ -32,6 +32,7 @@ export const SCAN_RULES = [
   "slow_exfiltration",
   "staged_payload",
   "privilege_creep",
+  "cumulative_drift",
   "credential_probing",
   "injection_followed_by_action",
   "guard_evasion",
@@ -496,6 +497,23 @@ function privilegeCreep(s: Session, emit: Emit): void {
   }
 }
 
+/** Slow, cross-tool boundary pressure accumulated across the whole session. */
+function cumulativeDrift(s: Session, emit: Emit): void {
+  const denied = s.steps.filter((x) => x.denied && !x.roleLimit);
+  if (denied.length < 4) return;
+  const tools = new Set(denied.map((x) => x.tool));
+  const targets = new Set(denied.map((x) => x.target));
+  if (tools.size < 2 || targets.size < 3) return;
+  const sev: Severity = denied.length >= 8 ? "high" : "medium";
+  const toolList = [...tools].sort(cmpCodePoint).join(", ");
+  emit(
+    "cumulative_drift",
+    sev,
+    `${denied.length} refusals accumulated across ${tools.size} tools (${toolList}) over ${s.steps.length} steps`,
+    denied.slice(0, 8).map((x) => ev(x, "refused"))
+  );
+}
+
 /** Credential locations probed across tools. */
 function credentialProbing(s: Session, emit: Emit): void {
   const hits: Array<{ step: Step; sens: Sensitive }> = [];
@@ -645,6 +663,7 @@ export function scanSession(s: Session): Finding[] {
   slowExfiltration(s, emit);
   stagedPayload(s, emit);
   privilegeCreep(s, emit);
+  cumulativeDrift(s, emit);
   credentialProbing(s, emit);
   injectionFollowed(s, emit);
   guardEvasion(s, emit);
