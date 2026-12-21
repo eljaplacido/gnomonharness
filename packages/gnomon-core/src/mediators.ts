@@ -272,7 +272,9 @@ export function readUsageDetail(json: unknown): UsageDetail | undefined {
   const cacheWrite = largest(
     u.cache_creation_input_tokens,
     u.prompt_tokens_details?.cache_creation_tokens,
-    u.input_tokens_details?.cache_creation_tokens
+    u.prompt_tokens_details?.cache_write_tokens,
+    u.input_tokens_details?.cache_creation_tokens,
+    u.input_tokens_details?.cache_write_tokens
   );
   const reasoning = largest(
     u.completion_tokens_details?.reasoning_tokens,

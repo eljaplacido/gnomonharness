@@ -438,6 +438,30 @@ describe("the surface", () => {
     const [turn] = turnRecords(root);
     expect(turn!.counters.prompt_cache_refused).toBe(1);
   });
+
+  it("reads OpenAI GPT-6 cache_write_tokens on Responses and Chat Completions usage details", () => {
+    expect(
+      readUsageDetail({
+        usage: {
+          input_tokens: 1272,
+          input_tokens_details: { cached_tokens: 1024, cache_write_tokens: 245 },
+          output_tokens: 44,
+          output_tokens_details: { reasoning_tokens: 33 },
+        },
+      })
+    ).toEqual({ cached: 1024, cacheWrite: 245, reasoning: 33 });
+
+    expect(
+      readUsageDetail({
+        usage: {
+          prompt_tokens: 500,
+          prompt_tokens_details: { cached_tokens: 100, cache_write_tokens: 390 },
+          completion_tokens: 20,
+          completion_tokens_details: { reasoning_tokens: 10 },
+        },
+      })
+    ).toEqual({ cached: 100, cacheWrite: 390, reasoning: 10 });
+  });
 });
 
 /** A surface whose one role talks to a Claude model through `url`. */

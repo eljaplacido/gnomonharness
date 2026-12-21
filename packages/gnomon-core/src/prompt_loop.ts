@@ -19,6 +19,7 @@ import { resolve, dirname, join, basename, sep, relative } from "node:path";
 import { existsSync, readFileSync, writeFileSync, readdirSync, mkdirSync, realpathSync, renameSync } from "node:fs";
 import { readRegular } from "./root_fs.js";
 import { createHash } from "node:crypto";
+import { buildResponsesPayload, isResponsesUrl, parseResponsesObject, readResponsesStream } from "./openai_responses.js";
 import { gnomonDataDir } from "./credentials.js";
 import { sayOnce, noticeKey, isAttention } from "./startup_notes.js";
 import { plain as stripAnsi } from "./width.js";
@@ -774,7 +775,9 @@ export interface ChatMessage {
    * endpoint named by `origin`, and only where replay is on.
    */
   thinking_blocks?: unknown[];
-  /** `url|model` of the endpoint that produced `reasoning_details` / `content_parts` / `thinking_blocks` */
+  /** OpenAI `/v1/responses` reasoning items (`encrypted_content`), verbatim for origin-scoped replay */
+  responses_reasoning?: unknown[];
+  /** `url|model` of the endpoint that produced `reasoning_details` / `content_parts` / `thinking_blocks` / `responses_reasoning` */
   origin?: string;
   /** Set on a tool result; both spellings, since backends differ */
   tool_call_id?: string;
@@ -1072,7 +1075,9 @@ interface InferenceResult {
   rawContent?: unknown[];
   /** LiteLLM `thinking_blocks`, verbatim (see ChatMessage.thinking_blocks) */
   thinkingBlocks?: unknown[];
-  /** `url|model` of the endpoint that produced `reasoningDetails` / `rawContent` / `thinkingBlocks` */
+  /** OpenAI `/v1/responses` reasoning items (including `encrypted_content`) */
+  responsesReasoning?: unknown[];
+  /** `url|model` of the endpoint that produced `reasoningDetails` / `rawContent` / `thinkingBlocks` / `responsesReasoning` */
   origin?: string;
   /** The backend refused the request because this model cannot use tools */
   toolsUnsupported?: boolean;
@@ -1385,17 +1390,20 @@ export function replayFields(r: {
   reasoningDetails?: unknown[];
   rawContent?: unknown[];
   thinkingBlocks?: unknown[];
+  responsesReasoning?: unknown[];
   origin?: string;
 }): Partial<ChatMessage> {
   const details = r.origin && r.reasoningDetails?.length ? r.reasoningDetails : undefined;
   const parts = r.origin && r.rawContent?.length ? r.rawContent : undefined;
   const blocks = r.origin && r.thinkingBlocks?.length ? r.thinkingBlocks : undefined;
+  const respReasoning = r.origin && r.responsesReasoning?.length ? r.responsesReasoning : undefined;
   return {
     ...(r.reasoning ? { reasoning_content: r.reasoning } : {}),
     ...(details ? { reasoning_details: details } : {}),
     ...(parts ? { content_parts: parts } : {}),
     ...(blocks ? { thinking_blocks: blocks } : {}),
-    ...(details || parts || blocks ? { origin: r.origin } : {}),
+    ...(respReasoning ? { responses_reasoning: respReasoning } : {}),
+    ...(details || parts || blocks || respReasoning ? { origin: r.origin } : {}),
   };
 }
 
@@ -2383,57 +2391,62 @@ async function callEndpointOnce(
   // is asked for, so it is asked for: the token counts are what the benchmarks
   // read, and a streamed call must report exactly what an unstreamed one did.
   const streamed = target.stream === true;
+  const useResponses = !isOllama && isResponsesUrl(target.url);
   // Anthropic prompt-cache breakpoints, for an Anthropic-family target only
   // (prompt_cache.ts): the system prompt, the last tool and a rolling one on
   // the last message, at most four in all. Any other endpoint is sent the
   // bytes it was always sent.
-  const cacheMarked = promptCacheOn(target) ? withCacheBreakpoints(wireMessages, tools) : undefined;
+  const cacheMarked = !useResponses && promptCacheOn(target) ? withCacheBreakpoints(wireMessages, tools) : undefined;
   const sentMessages = cacheMarked ? cacheMarked.messages : wireMessages;
   const sentTools = cacheMarked ? cacheMarked.tools : tools;
-  const payload: Record<string, unknown> = {
-    model: target.model,
-    messages: sentMessages,
-    stream: streamed,
-  };
-  if (streamed) payload.stream_options = { include_usage: true };
-  // The output limit, in the field this endpoint takes: Ollama's num_predict
-  // inside `options`, else max_tokens -- or max_completion_tokens, for an
-  // endpoint that refused max_tokens by name (see the 400 branch below).
+  const payload: Record<string, unknown> = useResponses
+    ? buildResponsesPayload(target, outgoing, tools, streamed, self)
+    : {
+        model: target.model,
+        messages: sentMessages,
+        stream: streamed,
+      };
   const maxTokens = Math.max(0, Math.floor(target.maxTokens ?? 0));
   const maxTokensField = target.maxTokensField ?? "max_tokens";
-  if ((target.kind ?? "ollama") === "ollama") {
-    payload.options = {
-      temperature: target.temperature,
-      top_p: target.top_p,
-      ...(maxTokens > 0 ? { num_predict: maxTokens } : {}),
-      // B2: Ollama's native route takes the context it runs the model with here,
-      // and truncates silently from the front when it is smaller than the prompt.
-      // Only ever set on an Ollama target; see RouteTarget.ollamaCtx.
-      ...(ollamaNumCtxOf(target) ? { num_ctx: ollamaNumCtxOf(target) } : {}),
-    };
-  } else {
-    payload.temperature = target.temperature;
-    payload.top_p = target.top_p;
-    if (maxTokens > 0) payload[maxTokensField] = maxTokens;
+  if (!useResponses) {
+    if (streamed) payload.stream_options = { include_usage: true };
+    // The output limit, in the field this endpoint takes: Ollama's num_predict
+    // inside `options`, else max_tokens -- or max_completion_tokens, for an
+    // endpoint that refused max_tokens by name (see the 400 branch below).
+    if ((target.kind ?? "ollama") === "ollama") {
+      payload.options = {
+        temperature: target.temperature,
+        top_p: target.top_p,
+        ...(maxTokens > 0 ? { num_predict: maxTokens } : {}),
+        // B2: Ollama's native route takes the context it runs the model with here,
+        // and truncates silently from the front when it is smaller than the prompt.
+        // Only ever set on an Ollama target; see RouteTarget.ollamaCtx.
+        ...(ollamaNumCtxOf(target) ? { num_ctx: ollamaNumCtxOf(target) } : {}),
+      };
+    } else {
+      payload.temperature = target.temperature;
+      payload.top_p = target.top_p;
+      if (maxTokens > 0) payload[maxTokensField] = maxTokens;
+    }
+    // A coordinator's seed for this attempt (gnomon task --attempts), sent where
+    // the endpoint takes one. Unset everywhere else: the bytes are unchanged.
+    const attemptSeedValue = attemptSeed();
+    if (attemptSeedValue !== undefined) {
+      if (payload.options) (payload.options as Record<string, unknown>).seed = attemptSeedValue;
+      else payload.seed = attemptSeedValue;
+    }
+    // The sweep knobs (sweep_knobs.ts, docs/CONTRACTS.md §32), each only when
+    // declared. Sampling left to the provider is taken out of the object built
+    // above, so every other key keeps its place and an undeclared surface sends
+    // the bytes it always sent.
+    if (target.samplingOmitted && target.samplingOmitted.length > 0) {
+      const holder = (payload.options ?? payload) as Record<string, unknown>;
+      for (const p of target.samplingOmitted) delete holder[p];
+      if (payload.options && Object.keys(payload.options as object).length === 0) delete payload.options;
+    }
+    if (target.reasoningEffort) payload[REASONING_EFFORT_FIELD] = target.reasoningEffort;
+    if (sentTools.length > 0) payload.tools = sentTools;
   }
-  // A coordinator's seed for this attempt (gnomon task --attempts), sent where
-  // the endpoint takes one. Unset everywhere else: the bytes are unchanged.
-  const attemptSeedValue = attemptSeed();
-  if (attemptSeedValue !== undefined) {
-    if (payload.options) (payload.options as Record<string, unknown>).seed = attemptSeedValue;
-    else payload.seed = attemptSeedValue;
-  }
-  // The sweep knobs (sweep_knobs.ts, docs/CONTRACTS.md §32), each only when
-  // declared. Sampling left to the provider is taken out of the object built
-  // above, so every other key keeps its place and an undeclared surface sends
-  // the bytes it always sent.
-  if (target.samplingOmitted && target.samplingOmitted.length > 0) {
-    const holder = (payload.options ?? payload) as Record<string, unknown>;
-    for (const p of target.samplingOmitted) delete holder[p];
-    if (payload.options && Object.keys(payload.options as object).length === 0) delete payload.options;
-  }
-  if (target.reasoningEffort) payload[REASONING_EFFORT_FIELD] = target.reasoningEffort;
-  if (sentTools.length > 0) payload.tools = sentTools;
 
   // One controller for every way a call ends early: the deadline, a streamed
   // reply going silent or running past its cap, and Esc. Aborting it closes
@@ -2640,6 +2653,92 @@ async function callEndpointOnce(
     // read as one. Only a body that says it is an event stream is parsed as
     // one, so a server that cannot stream needs no declaration to keep working.
     const contentType = res.headers?.get?.("content-type") ?? "";
+    if (useResponses) {
+      if (streamed && res.body && /text\/event-stream/i.test(contentType)) {
+        const rs = await readResponsesStream(
+          res.body,
+          () => {
+            trace.firstByteAt ??= Date.now();
+            rearm();
+          },
+          tokenClock ? firstToken : undefined
+        );
+        drained = rs.complete;
+        if (rs.error) {
+          const read = classifyFailure({ status: rs.error.status, message: rs.error.message });
+          const code =
+            rs.error.status === undefined && read === 10 && !/invalid_request/i.test(rs.error.type ?? "")
+              ? 12
+              : read;
+          return {
+            content: `Model API error (in the stream): ${rs.error.message.slice(0, 500)}`,
+            code,
+            toolCalls: [],
+          };
+        }
+        if (!rs.complete || !rs.response) {
+          return {
+            content:
+              `The stream from ${target.url} ended before the reply was complete ` +
+              `(no response.completed event).`,
+            code: 12,
+            streamBroken: true,
+            toolCalls: [],
+          };
+        }
+        const parsed = parseResponsesObject(rs.response, target, normaliseToolCalls);
+        trace.detail = parsed.usageDetail;
+        trace.reasoningChars = parsed.reasoning?.length ?? 0;
+        const streamDecodeMs =
+          trace.firstByteAt !== undefined ? Math.max(0, Date.now() - trace.firstByteAt) : 0;
+        const streamTokens = parsed.usage?.output ?? Math.max(1, Math.ceil((parsed.content.length + (parsed.reasoning?.length ?? 0)) / 4));
+        const streamTps =
+          streamDecodeMs >= 1000 && streamTokens >= 4
+            ? +(streamTokens / (streamDecodeMs / 1000)).toFixed(2)
+            : undefined;
+        return {
+          content: parsed.content,
+          ...(rs.unparsed > 0 ? { droppedChunks: rs.unparsed } : {}),
+          ...(streamDecodeMs >= 1000 && streamTps !== undefined ? { streamDecodeMs, streamTps } : {}),
+          code: 0,
+          toolCalls: parsed.toolCalls,
+          rawToolCalls: parsed.rawToolCalls,
+          usage: parsed.usage,
+          finishReason: parsed.finishReason,
+          ...(parsed.reasoning ? { reasoning: parsed.reasoning } : {}),
+          ...(parsed.responsesReasoning ? { responsesReasoning: parsed.responsesReasoning, origin: parsed.origin } : {}),
+        };
+      }
+      let json: any;
+      try {
+        json = await res.json();
+      } catch (err) {
+        if (!(err instanceof SyntaxError || (err as { name?: unknown })?.name === "SyntaxError")) throw err;
+        drained = true;
+        return {
+          content:
+            `The endpoint at ${target.url} answered ${res.status} with a body that is not JSON ` +
+            `(${String((err as Error).message).slice(0, 160)}) — a proxy or gateway page, or a reply cut off in transit.`,
+          code: 12,
+          unreadable: true,
+          toolCalls: [],
+        };
+      }
+      drained = true;
+      const parsed = parseResponsesObject(json, target, normaliseToolCalls);
+      trace.detail = parsed.usageDetail;
+      trace.reasoningChars = parsed.reasoning?.length ?? 0;
+      return {
+        content: parsed.content,
+        code: 0,
+        toolCalls: parsed.toolCalls,
+        rawToolCalls: parsed.rawToolCalls,
+        usage: parsed.usage,
+        finishReason: parsed.finishReason,
+        ...(parsed.reasoning ? { reasoning: parsed.reasoning } : {}),
+        ...(parsed.responsesReasoning ? { responsesReasoning: parsed.responsesReasoning, origin: parsed.origin } : {}),
+      };
+    }
     if (streamed && res.body && /text\/event-stream/i.test(contentType)) {
       const s = await readChatStream(
         res.body,
