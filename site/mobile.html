@@ -15,9 +15,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Gnomon">
-  <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" href="/icon-mobile.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" sizes="180x180" href="/icon-mobile-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-mobile.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-mobile-180.png">
   <style>
     :root {
       --bg: #0E0D0B;
@@ -423,6 +423,59 @@
 
     .qr-box { position: relative; border-radius: 13px; overflow: hidden; background: #000; border: 1px solid var(--border-strong); }
     .qr-box video { display: block; width: 100%; max-height: 240px; object-fit: cover; }
+
+    /* Mobile Mesh Nodes & Registry */
+    .mesh-list { display: flex; flex-direction: column; gap: 8px; }
+    .mesh-item {
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .mesh-item.active { border-color: var(--accent); background: linear-gradient(180deg, rgba(226, 115, 63, 0.08), var(--well)); }
+    .mesh-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .mesh-name { font-weight: 650; font-size: 13.6px; display: flex; align-items: center; gap: 7px; }
+    .mesh-sub { font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+    .mini-danger { color: var(--bad); border-color: rgba(232, 119, 108, 0.3); }
+    .target-select {
+      width: 100%;
+      max-width: 240px;
+      padding: 5px 8px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--well);
+      color: var(--ink);
+      font: 550 12px/1.2 var(--sans);
+      outline: none;
+    }
+    .approval-card {
+      background: rgba(240, 180, 90, 0.08);
+      border: 1px solid rgba(240, 180, 90, 0.35);
+      border-radius: 11px;
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12.2px;
+    }
+    .term-box {
+      background: #0D0C0A;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.4;
+      color: #DDD6C8;
+      max-height: 160px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .btn.bad-btn { border-color: rgba(232, 119, 108, 0.4); background: rgba(232, 119, 108, 0.14); color: var(--bad); }
     .qr-reticle { position: absolute; inset: 20% 24%; border: 2px solid var(--accent-hi); border-radius: 14px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35); pointer-events: none; }
 
     .gauge-wrap { display: flex; align-items: center; gap: 14px; background: var(--well); border: 1px solid var(--border); border-radius: 14px; padding: 12px; }
@@ -438,7 +491,7 @@
     .seal.ok { border-color: rgba(114, 200, 122, 0.4); background: var(--ok-soft); color: var(--ok); }
     .seal.bad { border-color: rgba(235, 110, 110, 0.45); background: var(--bad-soft); color: var(--bad); }
 
-    /* Clean 3-Tab Bottom Bar (only shown AFTER setup!) */
+    /* Clean 4-Tab Bottom Bar (only shown AFTER setup!) */
     .tabbar {
       position: fixed;
       left: 0;
@@ -447,7 +500,7 @@
       height: calc(var(--tab-h) + env(safe-area-inset-bottom, 0px));
       z-index: 40;
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
       background: rgba(14, 13, 11, 0.94);
       backdrop-filter: blur(20px);
@@ -494,8 +547,8 @@
 <body>
 
   <header class="topbar">
-    <a href="/" class="brand">
-      <img src="/icon-mobile.svg" class="brand-icon" alt="Gnomon">
+    <a href="index.html" class="brand">
+      <img src="icon-mobile.svg" class="brand-icon" alt="Gnomon">
       <span class="brand-name">Gnomon Mobile</span>
     </a>
     <button type="button" id="install-pill" class="pill-btn">Install App</button>
@@ -506,7 +559,7 @@
        ═══════════════════════════════════════════════════════════════════════════ -->
   <section id="stage-onboard" class="onboard-wrap" aria-label="Set up Gnomon on your phone">
     <div class="onboard-head">
-      <img src="/icon-mobile.svg" class="hero-emblem" alt="">
+      <img src="icon-mobile.svg" class="hero-emblem" alt="">
       <h1>Run Gnomon on your phone.</h1>
       <p>1-click scan detects your phone and loads a real local model right in your browser — no Ollama, no server, works offline.</p>
     </div>
@@ -545,36 +598,39 @@
   </section>
 
   <!-- ═══════════════════════════════════════════════════════════════════════════
-       STAGE 2: CLEAN WORKSPACE (CHAT · CONNECT · MORE) — SHOWN AFTER SETUP
+       STAGE 2: 4-TAB MOBILE MESH (CHAT · NODES · USE CASES · MORE)
        ═══════════════════════════════════════════════════════════════════════════ -->
   <main id="stage-app" class="app-wrap" hidden>
 
-    <!-- TAB 1: LIVE CHAT (ON-DEVICE LOCAL LLM OR REMOTE/CLOUD ENDPOINT) -->
+    <!-- TAB 1: UNIFIED CHAT (ON-PHONE, PAIRED NODE, OR CLOUD/LOCAL ENDPOINT) -->
     <section id="panel-chat" class="panel active" role="tabpanel" aria-label="Chat">
       <div class="chat-shell">
         <div class="chat-bar">
-          <div class="chat-target">
+          <div class="chat-target" style="flex:1;min-width:0;">
             <span class="dot" id="chat-dot"></span>
-            <span id="chat-target-label">On-Device Local Model</span>
+            <select id="chat-target-select" class="target-select" aria-label="Active chat target"></select>
+            <span id="chat-target-label" hidden>On-Device Local Model</span>
           </div>
           <div style="display:flex;gap:6px;">
-            <button type="button" id="chat-switch-btn" class="mini-btn">Model</button>
+            <button type="button" id="chat-switch-btn" class="mini-btn">Scan</button>
             <button type="button" id="chat-clear-btn" class="mini-btn">New</button>
           </div>
         </div>
+        <div id="chat-uc-banner" class="hw-pill" hidden style="font-size:11.5px;padding:7px 11px;"></div>
         <div id="chat-feed" class="chat-feed" aria-live="polite"></div>
       </div>
     </section>
 
-    <!-- TAB 2: CONNECT TO DESKTOP / GPU / CLOUD / MULTI-AGENT TEAM -->
-    <section id="panel-connect" class="panel" role="tabpanel" aria-label="Connect">
+    <!-- TAB 2: NODES & ENDPOINTS MESH REGISTRY -->
+    <section id="panel-nodes" class="panel" role="tabpanel" aria-label="Nodes">
       <div class="card">
-        <h2>Connect to Your Computer (<code>gnomon remote</code>)</h2>
-        <p>Run <code>gnomon remote --via tailscale</code> (or <code>/remote-control</code> inside <code>gnomon launch</code>) on your RTX 5090, GX10, or laptop, then scan its QR to track live terminal turns, durable 24h jobs, and the <strong>Agent Network</strong> view.</p>
+        <h2>Pair a Gnomon Node (<code>/remote-control</code>)</h2>
+        <p>Run <code>gnomon remote --via tailscale --allow-mobile-origin https://gnomonharness.com</code> on your RTX 5090, GX10, or laptop, then paste or scan its one-use <code>#k=</code> link to add it persistently right inside this app.</p>
         <input id="remote-url" type="url" placeholder="https://your-box.ts.net/#k=..." autocomplete="off" spellcheck="false">
         <div class="row">
-          <button type="button" id="open-remote-btn" class="btn primary sm grow">Open Live Terminal</button>
-          <button type="button" id="toggle-qr-btn" class="btn sm">Scan QR</button>
+          <button type="button" id="pair-node-btn" class="btn primary sm grow" style="white-space:nowrap;">Pair In-App</button>
+          <button type="button" id="open-remote-btn" class="btn sm" style="white-space:nowrap;">Open Tab</button>
+          <button type="button" id="toggle-qr-btn" class="btn sm" style="white-space:nowrap;">Scan QR</button>
         </div>
         <div id="qr-container" class="qr-box" hidden>
           <video id="qr-video" playsinline muted></video>
@@ -584,25 +640,85 @@
       </div>
 
       <div class="card">
-        <h2>Or Chat via Remote GPU / Cloud Endpoint</h2>
-        <p>Optional: point the Chat tab at an HTTPS OpenAI-compatible server (your Tailscale Augur box or OpenRouter) instead of the on-phone model.</p>
-        <div class="chip-row" id="remote-presets">
-          <button type="button" class="chip" data-ep="https://openrouter.ai/api/v1/chat/completions" data-model="anthropic/claude-sonnet-4">OpenRouter Cloud</button>
-          <button type="button" class="chip" data-ep="https://rtx5090.ts.net/v1/chat/completions" data-model="Qwen3.6-35B-A3B">RTX 5090 Tailscale</button>
+        <div class="mesh-head">
+          <h2 style="margin:0;">Paired Gnomon Nodes</h2>
+          <button type="button" id="btn-refresh-nodes" class="mini-btn">Refresh All</button>
         </div>
-        <input id="remote-ep-url" type="url" placeholder="https://…/v1/chat/completions" autocomplete="off" spellcheck="false">
+        <div id="paired-nodes-list" class="mesh-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>Live Remote Terminal &amp; Approvals</h2>
+        <p id="live-node-sub">Select a paired node above to stream its active session, approve pending diffs/calls, or steer it from your phone.</p>
+        <div id="live-approvals-box" class="mesh-list" hidden></div>
+        <div id="live-terminal-box" class="term-box" hidden></div>
+        <div id="live-steer-row" class="row" hidden>
+          <input id="live-steer-input" type="text" class="grow" placeholder="Steer active terminal turn…">
+          <button type="button" id="btn-live-steer" class="btn primary sm">Send</button>
+          <button type="button" id="btn-live-abort" class="btn bad-btn sm">Abort</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Cloud &amp; Local Endpoints</h2>
+        <p>Save multiple HTTPS OpenAI-compatible endpoints (<code>/v1/responses</code> or <code>/v1/chat/completions</code>). Keys stay strictly on-device.</p>
+        <div class="chip-row" id="remote-presets">
+          <button type="button" class="chip" data-name="OpenCode Go (Responses)" data-ep="https://opencode.ai/zen/go/v1/responses" data-model="gpt-6-luna">OpenCode Go (/v1/responses)</button>
+          <button type="button" class="chip" data-name="OpenRouter Cloud" data-ep="https://openrouter.ai/api/v1/chat/completions" data-model="anthropic/claude-sonnet-4">OpenRouter Cloud</button>
+          <button type="button" class="chip" data-name="RTX 5090 Tailscale" data-ep="https://rtx5090.ts.net/v1/chat/completions" data-model="Qwen3.6-35B-A3B">RTX 5090 Tailscale</button>
+        </div>
+        <input id="remote-ep-name" type="text" placeholder="Display name (e.g. RTX 5090 Home)">
+        <input id="remote-ep-url" type="url" placeholder="https://…/v1/responses or /v1/chat/completions" autocomplete="off" spellcheck="false">
         <div class="row">
           <input id="remote-ep-model" type="text" class="grow" placeholder="Model ID">
           <input id="remote-ep-key" type="password" class="grow" placeholder="Optional API key (device-only)">
         </div>
         <div class="row">
-          <button type="button" id="btn-use-remote-chat" class="btn primary sm grow">Use in Chat →</button>
-          <button type="button" id="btn-back-ondevice" class="btn ok-btn sm">Switch to On-Phone Model</button>
+          <button type="button" id="btn-use-remote-chat" class="btn primary sm grow">Save &amp; Use in Chat →</button>
+          <button type="button" id="btn-back-ondevice" class="btn ok-btn sm">Use On-Phone</button>
+        </div>
+        <div id="endpoints-list" class="mesh-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: USE CASES & ON-PHONE SPEED CHECK -->
+    <section id="panel-usecases" class="panel" role="tabpanel" aria-label="Use Cases">
+      <div class="card">
+        <h2>On-Phone Speed Check</h2>
+        <p id="speed-status">Measure real tokens/sec and first-token latency on your loaded on-device model (matches <code>gnomon setup</code>).</p>
+        <div class="row">
+          <button type="button" id="btn-run-speedcheck" class="btn primary sm grow">Run ~10s Speed Check</button>
+          <button type="button" id="btn-uc-reopen-scan" class="btn sm">Switch Model</button>
+        </div>
+        <div id="speed-result" class="codebox" hidden></div>
+      </div>
+
+      <div class="card">
+        <h2>3-Tap Use-Case Setup</h2>
+        <p>Configure a simple workflow immediately for your active Chat target (On-Phone or Cloud), or generate a governed <code>.gnomon/recipes/*.toml</code> for any paired node.</p>
+        <div class="chip-row" id="uc-chips">
+          <button type="button" class="chip active" data-uc="quick-qa">Quick Code Q&amp;A</button>
+          <button type="button" class="chip" data-uc="diff-explainer">Diff / Log Explainer</button>
+          <button type="button" class="chip" data-uc="security-patrol">Security Patrol</button>
+          <button type="button" class="chip" data-uc="overnight-watchdog">24h Watchdog</button>
+          <button type="button" class="chip" data-uc="team-triage-node">Team Node</button>
+        </div>
+        <div class="chip-row" id="cad-chips">
+          <button type="button" class="chip active" data-cad="interactive">Interactive</button>
+          <button type="button" class="chip" data-cad="*/30 * * * *">Every 30m</button>
+          <button type="button" class="chip" data-cad="0 2 * * *">Nightly</button>
+          <button type="button" class="chip" data-cad="24h-worktree">24h Job</button>
+        </div>
+        <div id="recipe-out" class="codebox"></div>
+        <div class="row">
+          <button type="button" id="btn-activate-uc" class="btn primary sm grow" style="white-space:nowrap;">Activate →</button>
+          <button type="button" id="btn-share-recipe" class="btn sm" style="white-space:nowrap;">Share</button>
+          <button type="button" id="btn-copy-recipe" class="btn sm" style="white-space:nowrap;">Copy TOML</button>
         </div>
       </div>
     </section>
 
-    <!-- TAB 3: MORE (CLEAN COLLAPSIBLE WORKFLOWS, CONFORMAL ROUTER, AUDIT, RE-SCAN) -->
+    <!-- TAB 4: AUDIT & MORE -->
     <section id="panel-more" class="panel" role="tabpanel" aria-label="More">
       <div class="card">
         <h2>Phone Model &amp; Hardware</h2>
@@ -610,42 +726,8 @@
         <button type="button" id="btn-reopen-onboard" class="btn sm">Re-Scan Phone / Switch Local Model</button>
       </div>
 
-      <details class="acc">
-        <summary><span>Agent Network &amp; Fleet Monitor</span><span class="badge fit">network</span></summary>
-        <div class="acc-body">
-          <p style="margin:0;color:var(--muted);font-size:13px;">Track every agent, subagent, durable 4–24h job, multi-agent team worker, and external harness across all machines. Opening a <code>gnomon remote</code> link includes the live <strong>Network</strong> tab automatically.</p>
-          <div class="codebox">gnomon network --watch --nodes https://rtx5090.ts.net</div>
-          <div class="row">
-            <button type="button" id="btn-copy-net-cmd" class="btn primary sm grow">Copy Watch Command</button>
-            <button type="button" id="btn-copy-slash-rc" class="btn sm">Copy /remote-control</button>
-          </div>
-        </div>
-      </details>
-
-      <details class="acc">
-        <summary><span>Scheduled Use Case &amp; Multi-Agent Sync</span><span class="badge opt">.gnomon/</span></summary>
-        <div class="acc-body">
-          <p style="margin:0;color:var(--muted);font-size:13px;">Turn your phone node into a scheduled security patrol, 24h job watchdog, or multi-agent team worker (<code>gnomon team</code> + <code>mcp serve</code>), and share the synced <code>.toml</code> anywhere.</p>
-          <div class="chip-row" id="uc-chips">
-            <button type="button" class="chip active" data-uc="security-patrol">Security Patrol</button>
-            <button type="button" class="chip" data-uc="overnight-watchdog">24h Watchdog</button>
-            <button type="button" class="chip" data-uc="team-triage-node">Team Node</button>
-          </div>
-          <div class="chip-row" id="cad-chips">
-            <button type="button" class="chip active" data-cad="*/30 * * * *">Every 30m</button>
-            <button type="button" class="chip" data-cad="0 2 * * *">Nightly</button>
-            <button type="button" class="chip" data-cad="24h-worktree">24h Job</button>
-          </div>
-          <div id="recipe-out" class="codebox"></div>
-          <div class="row">
-            <button type="button" id="btn-share-recipe" class="btn primary sm grow">Share / Sync</button>
-            <button type="button" id="btn-copy-recipe" class="btn sm">Copy TOML</button>
-          </div>
-        </div>
-      </details>
-
-      <details class="acc">
-        <summary><span>Conformal Escalation Router</span><span class="badge fit">α = 0.05</span></summary>
+      <details class="acc" open>
+        <summary><span>Conformal Escalation Router</span><span class="badge fit" id="conformal-mode-badge">α = 0.05</span></summary>
         <div class="acc-body">
           <div class="gauge-wrap">
             <svg class="gauge-svg" viewBox="0 0 100 100" aria-hidden="true">
@@ -666,6 +748,17 @@
       </details>
 
       <details class="acc">
+        <summary><span>Agent Network CLI Shortcuts</span><span class="badge fit">network</span></summary>
+        <div class="acc-body">
+          <div class="codebox">gnomon remote --via tailscale --allow-mobile-origin https://gnomonharness.com</div>
+          <div class="row">
+            <button type="button" id="btn-copy-net-cmd" class="btn primary sm grow">Copy Watch Command</button>
+            <button type="button" id="btn-copy-slash-rc" class="btn sm">Copy /remote-control</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="acc">
         <summary><span>Offline SHA-256 Audit Verifier</span><span class="badge opt">Offline</span></summary>
         <div class="acc-body">
           <textarea id="audit-input" class="field" rows="3" placeholder="Paste audit JSONL line, approval receipt, or org policy bundle…"></textarea>
@@ -677,7 +770,7 @@
       </details>
 
       <p style="text-align:center;font-family:var(--mono);font-size:11px;color:var(--dim);margin:4px 0;">
-        <a href="/" style="color:var(--muted);text-decoration:none;">← gnomonharness.com</a> · <a href="/whitepaper/gnomon-whitepaper-v0.6.14.pdf" style="color:var(--muted);text-decoration:none;">Whitepaper</a>
+        <a href="index.html" style="color:var(--muted);text-decoration:none;">← gnomonharness.com</a> · <a href="whitepaper/gnomon-whitepaper-v0.6.14.pdf" style="color:var(--muted);text-decoration:none;">Whitepaper</a> · <a href="whitepaper/gnomon-cross-disciplinary-science.pdf" style="color:var(--muted);text-decoration:none;">Monograph</a>
       </p>
     </section>
 
@@ -700,15 +793,19 @@
     </div>
   </div>
 
-  <!-- Minimal 3-Tab Bottom Bar (only visible AFTER Stage 1 setup!) -->
+  <!-- 4-Tab Bottom Bar (Chat · Nodes · Use Cases · More) -->
   <nav id="tabbar" class="tabbar" role="tablist" aria-label="Workspace" hidden>
     <button type="button" class="tab active" data-tab="chat" role="tab" aria-selected="true">
       <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
       Chat
     </button>
-    <button type="button" class="tab" data-tab="connect" role="tab" aria-selected="false">
+    <button type="button" class="tab" data-tab="nodes" role="tab" aria-selected="false">
       <svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
-      Connect
+      Nodes
+    </button>
+    <button type="button" class="tab" data-tab="usecases" role="tab" aria-selected="false">
+      <svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      Use Cases
     </button>
     <button type="button" class="tab" data-tab="more" role="tab" aria-selected="false">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -1062,14 +1159,36 @@
   btnDeploy.addEventListener("click", () => loadOnDeviceModel(selectedModel));
 
   document.getElementById("btn-skip-connect").addEventListener("click", () => {
-    enterApp("connect");
+    enterApp("nodes");
   });
+
+  // ── Persistent Mobile Mesh Registries (Nodes + Endpoints) ────────────────
+  function loadJsonStore(key, fallback) {
+    try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; }
+  }
+  let pairedNodes = loadJsonStore("gnomon.mobile.nodes.v1", []);
+  let savedEndpoints = loadJsonStore("gnomon.mobile.endpoints.v1", []);
+  if (!savedEndpoints.length && remoteUrl) {
+    savedEndpoints.push({ id: "ep_migrated", name: remoteModel || "Saved Endpoint", url: remoteUrl, model: remoteModel, key: remoteKey });
+  }
+  let activeNodeId = localStorage.getItem("gnomon.mobile.activeNodeId") || (pairedNodes[0]?.id || "");
+  let activeEndpointId = localStorage.getItem("gnomon.mobile.activeEndpointId") || (savedEndpoints[0]?.id || "");
+  let activeUseCasePrompt = "You are a concise, helpful AI coding assistant.";
+  let activeUseCaseLabel = "";
+  const nodeStatusCache = new Map();
+
+  function saveNodes() { localStorage.setItem("gnomon.mobile.nodes.v1", JSON.stringify(pairedNodes)); }
+  function saveEndpoints() { localStorage.setItem("gnomon.mobile.endpoints.v1", JSON.stringify(savedEndpoints)); }
+  function getActiveNode() { return pairedNodes.find((n) => n.id === activeNodeId) || null; }
+  function getActiveEndpoint() { return savedEndpoints.find((e) => e.id === activeEndpointId) || null; }
+  function isResponsesUrl(u) { return /\/responses(?:\?|$)/i.test(u || ""); }
 
   // ── Stage 2: Workspace & Tabs ─────────────────────────────────────────────
   const tabs = document.querySelectorAll("#tabbar .tab[data-tab]");
   const panels = {
     chat: document.getElementById("panel-chat"),
-    connect: document.getElementById("panel-connect"),
+    nodes: document.getElementById("panel-nodes"),
+    usecases: document.getElementById("panel-usecases"),
     more: document.getElementById("panel-more")
   };
 
@@ -1078,9 +1197,12 @@
     stageApp.hidden = false;
     tabbar.hidden = false;
     document.body.classList.add("in-app");
+    syncTargetSelect();
     updateChatHeader();
     renderChat();
     renderRecipe();
+    renderNodesList();
+    renderEndpointsList();
     switchTab(initialTab);
   }
 
@@ -1107,28 +1229,91 @@
     });
     Object.keys(panels).forEach((k) => panels[k].classList.toggle("active", k === id));
     composerDock.hidden = id !== "chat";
-    if (id !== "connect") stopQrCamera();
+    if (id !== "nodes") stopQrCamera();
+    if (id === "nodes") { renderNodesList(); renderEndpointsList(); if (getActiveNode()) refreshNode(getActiveNode()); }
   }
   tabs.forEach((t) => t.addEventListener("click", () => switchTab(t.getAttribute("data-tab"))));
+
+  const targetSelect = document.getElementById("chat-target-select");
+  function syncTargetSelect() {
+    targetSelect.innerHTML = "";
+    const optPhone = document.createElement("option");
+    optPhone.value = "ondevice";
+    optPhone.textContent = loadedModelId
+      ? "Phone · " + (ONDEVICE_MODELS.find((x) => x.id === loadedModelId)?.name || "Local")
+      : "Phone · Load On-Device Model";
+    targetSelect.appendChild(optPhone);
+
+    pairedNodes.forEach((n) => {
+      const o = document.createElement("option");
+      o.value = "node:" + n.id;
+      o.textContent = "Node · " + n.name;
+      targetSelect.appendChild(o);
+    });
+
+    savedEndpoints.forEach((e) => {
+      const o = document.createElement("option");
+      o.value = "ep:" + e.id;
+      o.textContent = (isResponsesUrl(e.url) ? "Responses · " : "Cloud · ") + (e.name || e.model || "Endpoint");
+      targetSelect.appendChild(o);
+    });
+
+    if (activeBackend === "ondevice") targetSelect.value = "ondevice";
+    else if (activeBackend === "node" && activeNodeId) targetSelect.value = "node:" + activeNodeId;
+    else if (activeBackend === "remote" && activeEndpointId) targetSelect.value = "ep:" + activeEndpointId;
+  }
+
+  targetSelect.addEventListener("change", () => {
+    const v = targetSelect.value;
+    if (v === "ondevice") {
+      if (!loadedModelId) { reopenOnboard(); return; }
+      activeBackend = "ondevice";
+    } else if (v.startsWith("node:")) {
+      activeNodeId = v.slice(5);
+      localStorage.setItem("gnomon.mobile.activeNodeId", activeNodeId);
+      activeBackend = "node";
+    } else if (v.startsWith("ep:")) {
+      activeEndpointId = v.slice(3);
+      localStorage.setItem("gnomon.mobile.activeEndpointId", activeEndpointId);
+      const ep = getActiveEndpoint();
+      if (ep) { remoteUrl = ep.url; remoteModel = ep.model; remoteKey = ep.key || ""; }
+      activeBackend = "remote";
+    }
+    updateChatHeader();
+    resetChatGreeting();
+  });
 
   function updateChatHeader() {
     const dot = document.getElementById("chat-dot");
     const lbl = document.getElementById("chat-target-label");
     const moreSum = document.getElementById("more-model-summary");
+    const banner = document.getElementById("chat-uc-banner");
+    syncTargetSelect();
+    if (activeUseCaseLabel) {
+      banner.hidden = false;
+      banner.textContent = "Active preset: " + activeUseCaseLabel;
+    } else {
+      banner.hidden = true;
+    }
     if (activeBackend === "ondevice" && loadedModelId) {
       const m = ONDEVICE_MODELS.find((x) => x.id === loadedModelId) || selectedModel;
       dot.className = "dot";
       lbl.textContent = m.name + " · On-Phone (" + (loadedDevice || "local").toUpperCase() + ")";
       moreSum.textContent = m.name + " running directly on your phone (" + (loadedDevice || "local").toUpperCase() + ", $0, offline-capable).";
+    } else if (activeBackend === "node" && getActiveNode()) {
+      const n = getActiveNode();
+      dot.className = "dot";
+      lbl.textContent = "Node: " + n.name;
+      moreSum.textContent = "Connected to paired Gnomon node " + n.origin + ".";
     } else if (activeBackend === "remote" && remoteUrl) {
       let host = remoteUrl;
       try { host = new URL(remoteUrl).host; } catch {}
       dot.className = "dot blue";
       lbl.textContent = (remoteModel || "Remote") + " @ " + host;
-      moreSum.textContent = "Connected to remote endpoint " + host + ".";
+      moreSum.textContent = "Connected to " + (isResponsesUrl(remoteUrl) ? "OpenAI /v1/responses" : "/v1/chat/completions") + " endpoint " + host + ".";
     } else {
       dot.className = "dot warn";
-      lbl.textContent = "No model loaded — tap Model to set up";
+      lbl.textContent = "No model loaded — tap Scan to set up";
       moreSum.textContent = "Tap below to scan your phone and load a local on-device model.";
     }
   }
@@ -1212,9 +1397,31 @@
     setBusy(true);
 
     const wireMsgs = [
-      { role: "system", content: "You are a concise, helpful AI coding assistant." },
+      { role: "system", content: activeUseCasePrompt },
       ...chatHistory.slice(0, -1).filter((m) => !m.greeting).slice(-6).map((m) => ({ role: m.role, content: m.text }))
     ];
+
+    if (activeBackend === "node" && getActiveNode()) {
+      const node = getActiveNode();
+      try {
+        const res = await fetch(node.origin + "/api/live/prompt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + node.token },
+          body: JSON.stringify({ prompt: text })
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error || ("HTTP " + res.status));
+        entry.text = "Sent to " + node.name + " live terminal ✓\nOpen the Nodes tab to follow streaming output and approvals.";
+        entry.meta = "Node · " + node.name;
+      } catch (err) {
+        entry.text = "Node error: " + (err && err.message ? err.message : String(err)) + "\nEnsure the node runs with --allow-mobile-origin " + location.origin;
+        entry.meta = "Unreachable";
+      }
+      if (activeBub) activeBub.textContent = entry.text;
+      if (activeMeta) activeMeta.textContent = entry.meta;
+      setBusy(false);
+      return;
+    }
 
     if (activeBackend === "ondevice") {
       const w = getWorker();
@@ -1246,16 +1453,25 @@
       return;
     }
 
-    // Remote HTTPS OpenAI-compatible SSE streaming
+    // Remote HTTPS OpenAI-compatible SSE streaming (both /v1/responses and /v1/chat/completions)
     remoteAbort = new AbortController();
+    const useResponses = isResponsesUrl(remoteUrl);
     try {
       const headers = { "Content-Type": "application/json" };
       if (remoteKey) headers["Authorization"] = "Bearer " + remoteKey;
+      const reqBody = useResponses
+        ? {
+            model: remoteModel || "gpt-6-luna",
+            stream: true,
+            instructions: wireMsgs[0]?.content || "",
+            input: wireMsgs.slice(1).map((m) => ({ role: m.role, content: m.content }))
+          }
+        : { model: remoteModel || "auto", stream: true, messages: wireMsgs };
       const res = await fetch(remoteUrl, {
         method: "POST",
         headers,
         signal: remoteAbort.signal,
-        body: JSON.stringify({ model: remoteModel || "auto", stream: true, messages: wireMsgs })
+        body: JSON.stringify(reqBody)
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
       let full = "";
@@ -1277,7 +1493,9 @@
             if (!p || p === "[DONE]") continue;
             try {
               const j = JSON.parse(p);
-              const c = j.choices?.[0]?.delta?.content;
+              const c = useResponses
+                ? (j.type === "response.output_text.delta" ? j.delta : null)
+                : j.choices?.[0]?.delta?.content;
               if (typeof c === "string") {
                 full += c;
                 entry.text = full;
@@ -1288,12 +1506,14 @@
         }
       } else {
         const j = await res.json();
-        full = j.choices?.[0]?.message?.content || JSON.stringify(j);
+        full = useResponses
+          ? (j.output_text || j.output?.flatMap((o) => o.content || []).map((c) => c.text || "").join("") || JSON.stringify(j))
+          : (j.choices?.[0]?.message?.content || JSON.stringify(j));
         entry.text = full;
         if (activeBub) activeBub.textContent = full;
       }
       const sec = Math.max(0.05, (performance.now() - t0) / 1000);
-      entry.meta = (remoteModel || "Remote") + " · " + sec.toFixed(1) + "s";
+      entry.meta = (remoteModel || "Remote") + (useResponses ? " (/v1/responses)" : "") + " · " + sec.toFixed(1) + "s";
       if (activeMeta) activeMeta.textContent = entry.meta;
     } catch (err) {
       entry.text = "Remote endpoint error: " + (err && err.message ? err.message : String(err));
@@ -1321,7 +1541,7 @@
   document.getElementById("chat-switch-btn").addEventListener("click", reopenOnboard);
   document.getElementById("btn-reopen-onboard").addEventListener("click", reopenOnboard);
 
-  // ── Connect Tab (QR + Remote Endpoint) ────────────────────────────────────
+  // ── Nodes Tab: Multi-Node Pairing, Live Terminal/Approvals & Endpoints ───
   const remoteInput = document.getElementById("remote-url");
   const remoteStatus = document.getElementById("remote-status");
   const qrBox = document.getElementById("qr-container");
@@ -1336,15 +1556,216 @@
     document.getElementById("toggle-qr-btn").textContent = "Scan QR";
   }
 
+  async function nodeApi(node, path, method = "GET", body = undefined) {
+    const res = await fetch(node.origin + path, {
+      method,
+      headers: {
+        Authorization: "Bearer " + node.token,
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {})
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || ("HTTP " + res.status));
+    return j;
+  }
+
+  document.getElementById("pair-node-btn").addEventListener("click", async () => {
+    const raw = (remoteInput.value || "").trim();
+    remoteStatus.hidden = false;
+    try {
+      const u = new URL(raw);
+      const isHttps = u.protocol === "https:";
+      const isLocalHttp = u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
+      if (!isHttps && !isLocalHttp) throw new Error("Remote links must use https://");
+      if (!u.hash.startsWith("#k=")) throw new Error("Missing one-use #k= bootstrap token in link");
+      const bootstrap = u.hash.slice(3);
+      remoteStatus.textContent = "Pairing with " + u.origin + "…";
+      const res = await fetch(u.origin + "/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bootstrap })
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || !j.token) {
+        throw new Error((j.error || ("HTTP " + res.status)) + " — tip: start the node with --allow-mobile-origin " + location.origin);
+      }
+      const node = {
+        id: "node_" + Date.now().toString(36),
+        name: u.hostname,
+        origin: u.origin,
+        token: j.token,
+        pairedAt: new Date().toISOString()
+      };
+      pairedNodes = pairedNodes.filter((n) => n.origin !== node.origin);
+      pairedNodes.unshift(node);
+      activeNodeId = node.id;
+      localStorage.setItem("gnomon.mobile.activeNodeId", activeNodeId);
+      saveNodes();
+      remoteInput.value = "";
+      remoteStatus.textContent = "Paired " + node.origin + " ✓";
+      renderNodesList();
+      syncTargetSelect();
+      await refreshNode(node);
+      showToast("Node paired ✓");
+    } catch (err) {
+      remoteStatus.textContent = "Pairing failed: " + (err && err.message ? err.message : String(err));
+    }
+  });
+
+  function renderNodesList() {
+    const box = document.getElementById("paired-nodes-list");
+    box.innerHTML = "";
+    if (!pairedNodes.length) {
+      box.innerHTML = '<div class="mesh-sub">No paired nodes yet. Paste or scan a <code>gnomon remote</code> link above.</div>';
+      return;
+    }
+    pairedNodes.forEach((n) => {
+      const st = nodeStatusCache.get(n.id);
+      const item = document.createElement("div");
+      item.className = "mesh-item" + (n.id === activeNodeId ? " active" : "");
+      const head = document.createElement("div");
+      head.className = "mesh-head";
+      const nm = document.createElement("div");
+      nm.className = "mesh-name";
+      const dotEl = document.createElement("span");
+      dotEl.className = "dot" + (st?.ok ? "" : (st ? " warn" : " blue"));
+      nm.append(dotEl, document.createTextNode(n.name));
+      const badge = document.createElement("span");
+      badge.className = "badge " + (st?.ok ? "opt" : (st ? "tight" : "fit"));
+      badge.textContent = st?.ok ? "online" : (st ? "offline" : "paired");
+      head.append(nm, badge);
+
+      const sub = document.createElement("div");
+      sub.className = "mesh-sub";
+      sub.textContent = n.origin + (st?.summary ? " · " + st.summary : "");
+
+      const row = document.createElement("div");
+      row.className = "row";
+      const btnLive = document.createElement("button");
+      btnLive.type = "button";
+      btnLive.className = "mini-btn";
+      btnLive.textContent = "Inspect Live";
+      btnLive.addEventListener("click", () => { activeNodeId = n.id; localStorage.setItem("gnomon.mobile.activeNodeId", n.id); renderNodesList(); refreshNode(n); });
+      const btnChat = document.createElement("button");
+      btnChat.type = "button";
+      btnChat.className = "mini-btn";
+      btnChat.textContent = "Use in Chat";
+      btnChat.addEventListener("click", () => { activeNodeId = n.id; activeBackend = "node"; localStorage.setItem("gnomon.mobile.activeNodeId", n.id); updateChatHeader(); resetChatGreeting(); switchTab("chat"); });
+      const btnRm = document.createElement("button");
+      btnRm.type = "button";
+      btnRm.className = "mini-btn mini-danger";
+      btnRm.textContent = "Remove";
+      btnRm.addEventListener("click", () => {
+        pairedNodes = pairedNodes.filter((x) => x.id !== n.id);
+        if (activeNodeId === n.id) activeNodeId = pairedNodes[0]?.id || "";
+        saveNodes();
+        renderNodesList();
+        syncTargetSelect();
+      });
+      row.append(btnLive, btnChat, btnRm);
+      item.append(head, sub, row);
+      box.appendChild(item);
+    });
+  }
+
+  async function refreshNode(node) {
+    const sub = document.getElementById("live-node-sub");
+    const appBox = document.getElementById("live-approvals-box");
+    const termBox = document.getElementById("live-terminal-box");
+    const steerRow = document.getElementById("live-steer-row");
+    try {
+      const [meta, net, pending, live] = await Promise.allSettled([
+        nodeApi(node, "/api/meta"),
+        nodeApi(node, "/api/network"),
+        nodeApi(node, "/api/broker/pending"),
+        nodeApi(node, "/api/live")
+      ]);
+      const ok = meta.status === "fulfilled";
+      const netAgents = net.status === "fulfilled" ? (net.value.agents?.length ?? net.value.nodes?.length ?? 0) : 0;
+      const hash = ok && meta.value.harness ? meta.value.harness : "gnomon";
+      nodeStatusCache.set(node.id, { ok, summary: hash + (netAgents ? " · " + netAgents + " agents" : "") });
+      renderNodesList();
+
+      if (node.id !== activeNodeId) return;
+      sub.textContent = node.name + " · " + (ok ? "Connected (" + hash + ")" : "Unreachable");
+
+      // Pending Approvals
+      const items = pending.status === "fulfilled" ? (pending.value.pending || []) : [];
+      appBox.innerHTML = "";
+      appBox.hidden = items.length === 0;
+      items.forEach((p) => {
+        const card = document.createElement("div");
+        card.className = "approval-card";
+        card.textContent = (p.tool || "Tool") + ": " + (p.summary || p.command || p.path || p.id);
+        const row = document.createElement("div");
+        row.className = "row";
+        const yes = document.createElement("button");
+        yes.type = "button"; yes.className = "btn ok-btn sm grow"; yes.textContent = "Approve";
+        yes.addEventListener("click", async () => {
+          try { await nodeApi(node, "/api/broker/" + encodeURIComponent(p.id) + "/decide", "POST", { allow: true }); showToast("Approved ✓"); refreshNode(node); }
+          catch (e) { showToast("Error: " + e.message); }
+        });
+        const no = document.createElement("button");
+        no.type = "button"; no.className = "btn bad-btn sm grow"; no.textContent = "Deny";
+        no.addEventListener("click", async () => {
+          try { await nodeApi(node, "/api/broker/" + encodeURIComponent(p.id) + "/decide", "POST", { allow: false }); showToast("Denied"); refreshNode(node); }
+          catch (e) { showToast("Error: " + e.message); }
+        });
+        row.append(yes, no);
+        card.appendChild(row);
+        appBox.appendChild(card);
+      });
+
+      // Live Terminal snapshot
+      if (live.status === "fulfilled") {
+        termBox.hidden = false;
+        steerRow.hidden = false;
+        const lines = (live.value.events || live.value.lines || []).slice(-16).map((ev) => typeof ev === "string" ? ev : JSON.stringify(ev));
+        termBox.textContent = lines.length ? lines.join("\n") : (live.value.status ? "Live session: " + live.value.status : "Live terminal attached (idle).");
+      } else {
+        termBox.hidden = true;
+        steerRow.hidden = true;
+      }
+
+      // Bind live KV/queue telemetry to Conformal Router when present
+      if (net.status === "fulfilled" && typeof net.value.kv_used_pct === "number") {
+        document.getElementById("m-kv").value = String(Math.round(net.value.kv_used_pct));
+        document.getElementById("conformal-mode-badge").textContent = "LIVE " + node.name;
+        evalDec();
+      }
+    } catch (err) {
+      nodeStatusCache.set(node.id, { ok: false, summary: err.message });
+      renderNodesList();
+    }
+  }
+
+  document.getElementById("btn-refresh-nodes").addEventListener("click", async () => {
+    for (const n of pairedNodes) await refreshNode(n);
+    showToast("Nodes refreshed");
+  });
+  document.getElementById("btn-live-steer").addEventListener("click", async () => {
+    const n = getActiveNode();
+    const inp = document.getElementById("live-steer-input");
+    const txt = (inp.value || "").trim();
+    if (!n || !txt) return;
+    try { await nodeApi(n, "/api/live/prompt", "POST", { prompt: txt }); inp.value = ""; showToast("Prompt sent to " + n.name + " ✓"); refreshNode(n); }
+    catch (e) { showToast("Error: " + e.message); }
+  });
+  document.getElementById("btn-live-abort").addEventListener("click", async () => {
+    const n = getActiveNode();
+    if (!n) return;
+    try { await nodeApi(n, "/api/live/abort", "POST", {}); showToast("Abort sent"); refreshNode(n); }
+    catch (e) { showToast("Error: " + e.message); }
+  });
+
   document.getElementById("open-remote-btn").addEventListener("click", () => {
     const raw = (remoteInput.value || "").trim();
     try {
       const u = new URL(raw);
       const isHttps = u.protocol === "https:";
       const isLocalHttp = u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
-      if (!isHttps && !isLocalHttp) {
-        throw new Error("Remote control links must use https://");
-      }
+      if (!isHttps && !isLocalHttp) throw new Error("Remote control links must use https://");
       window.location.href = u.href;
     } catch (err) {
       remoteStatus.hidden = false;
@@ -1386,6 +1807,7 @@
     }
   });
 
+  const epNameEl = document.getElementById("remote-ep-name");
   const epUrlEl = document.getElementById("remote-ep-url");
   const epModelEl = document.getElementById("remote-ep-model");
   const epKeyEl = document.getElementById("remote-ep-key");
@@ -1393,8 +1815,49 @@
   epModelEl.value = remoteModel;
   epKeyEl.value = remoteKey;
 
+  function renderEndpointsList() {
+    const box = document.getElementById("endpoints-list");
+    box.innerHTML = "";
+    savedEndpoints.forEach((ep) => {
+      const item = document.createElement("div");
+      item.className = "mesh-item" + (ep.id === activeEndpointId && activeBackend === "remote" ? " active" : "");
+      const head = document.createElement("div");
+      head.className = "mesh-head";
+      const nm = document.createElement("div");
+      nm.className = "mesh-name";
+      nm.textContent = ep.name || ep.model || "Endpoint";
+      const b = document.createElement("span");
+      b.className = "badge fit";
+      b.textContent = isResponsesUrl(ep.url) ? "/v1/responses" : "chat";
+      head.append(nm, b);
+      const sub = document.createElement("div");
+      sub.className = "mesh-sub";
+      sub.textContent = (ep.model || "auto") + " · " + ep.url;
+      const row = document.createElement("div");
+      row.className = "row";
+      const useBtn = document.createElement("button");
+      useBtn.type = "button"; useBtn.className = "mini-btn"; useBtn.textContent = "Use in Chat";
+      useBtn.addEventListener("click", () => {
+        activeEndpointId = ep.id; remoteUrl = ep.url; remoteModel = ep.model; remoteKey = ep.key || "";
+        localStorage.setItem("gnomon.mobile.activeEndpointId", ep.id);
+        activeBackend = "remote"; updateChatHeader(); resetChatGreeting(); switchTab("chat");
+      });
+      const rmBtn = document.createElement("button");
+      rmBtn.type = "button"; rmBtn.className = "mini-btn mini-danger"; rmBtn.textContent = "Remove";
+      rmBtn.addEventListener("click", () => {
+        savedEndpoints = savedEndpoints.filter((x) => x.id !== ep.id);
+        if (activeEndpointId === ep.id) activeEndpointId = savedEndpoints[0]?.id || "";
+        saveEndpoints(); renderEndpointsList(); syncTargetSelect();
+      });
+      row.append(useBtn, rmBtn);
+      item.append(head, sub, row);
+      box.appendChild(item);
+    });
+  }
+
   document.querySelectorAll("#remote-presets .chip").forEach((c) => {
     c.addEventListener("click", () => {
+      epNameEl.value = c.getAttribute("data-name") || "";
       epUrlEl.value = c.getAttribute("data-ep") || "";
       epModelEl.value = c.getAttribute("data-model") || "";
       showToast("Preset filled");
@@ -1404,17 +1867,28 @@
   document.getElementById("btn-use-remote-chat").addEventListener("click", () => {
     const u = (epUrlEl.value || "").trim();
     if (!u) return showToast("Enter an https:// endpoint URL first");
-    remoteUrl = u;
-    remoteModel = (epModelEl.value || "").trim();
-    remoteKey = (epKeyEl.value || "").trim();
+    const ep = {
+      id: "ep_" + Date.now().toString(36),
+      name: (epNameEl.value || "").trim() || (epModelEl.value || "").trim() || "Custom Endpoint",
+      url: u,
+      model: (epModelEl.value || "").trim(),
+      key: (epKeyEl.value || "").trim()
+    };
+    savedEndpoints = savedEndpoints.filter((x) => !(x.url === ep.url && x.model === ep.model));
+    savedEndpoints.unshift(ep);
+    activeEndpointId = ep.id;
+    remoteUrl = ep.url; remoteModel = ep.model; remoteKey = ep.key;
+    saveEndpoints();
+    localStorage.setItem("gnomon.mobile.activeEndpointId", ep.id);
     localStorage.setItem("gnomon.mobile.chatUrl", remoteUrl);
     localStorage.setItem("gnomon.mobile.chatModel", remoteModel);
     localStorage.setItem("gnomon.mobile.chatKey", remoteKey);
     activeBackend = "remote";
+    renderEndpointsList();
     updateChatHeader();
     resetChatGreeting();
     switchTab("chat");
-    showToast("Chat connected to remote endpoint ✓");
+    showToast("Endpoint saved & active ✓");
   });
 
   document.getElementById("btn-back-ondevice").addEventListener("click", () => {
@@ -1428,13 +1902,55 @@
     }
   });
 
-  // ── More Tab: Recipes, Conformal Router, Audit Verifier ───────────────────
-  let uc = "security-patrol";
-  let cad = "*/30 * * * *";
+  // ── Use Cases Tab: On-Phone Speed Check + 3-Tap Configurator ──────────────
+  document.getElementById("btn-uc-reopen-scan").addEventListener("click", reopenOnboard);
+  document.getElementById("btn-run-speedcheck").addEventListener("click", () => {
+    const out = document.getElementById("speed-result");
+    const btn = document.getElementById("btn-run-speedcheck");
+    if (!loadedModelId) { reopenOnboard(); return; }
+    out.hidden = false;
+    out.textContent = "Running probe on " + loadedModelId + "…";
+    btn.disabled = true;
+    const t0 = performance.now();
+    let ttft = null;
+    const w = getWorker();
+    const onProbe = (ev) => {
+      const d = ev.data;
+      if (d.type === "token" && ttft === null) ttft = performance.now() - t0;
+      if (d.type === "done") {
+        w.removeEventListener("message", onProbe);
+        const sec = Math.max(0.05, (performance.now() - t0) / 1000);
+        const tok = Math.max(1, Math.round((d.text || "").length / 4));
+        const tps = tok / sec;
+        const rec = tps >= 12 ? "Great for interactive Q&A & diff reviews" : (tps >= 5 ? "Good for short Q&A & checklists" : "Best for offline checks; pair a node for coding");
+        out.textContent = "Model:   " + loadedModelId + " (" + (loadedDevice || "local").toUpperCase() + ")\nSpeed:   " + tps.toFixed(1) + " tok/s\nTTFT:    " + (ttft !== null ? Math.round(ttft) + " ms" : "n/a") + "\nElapsed: " + sec.toFixed(1) + "s\nFit:     " + rec;
+        btn.disabled = false;
+        showToast("Speed check complete: " + tps.toFixed(1) + " tok/s");
+      } else if (d.type === "gen_error") {
+        w.removeEventListener("message", onProbe);
+        out.textContent = "Probe failed: " + d.message;
+        btn.disabled = false;
+      }
+    };
+    w.addEventListener("message", onProbe);
+    w.postMessage({ type: "generate", messages: [{ role: "user", content: "List 3 benefits of reproducible builds in one concise line each." }], maxTokens: 64 });
+  });
+
+  const USE_CASE_PROMPTS = {
+    "quick-qa": "You are a crisp coding assistant. Answer concisely with exact commands or code.",
+    "diff-explainer": "Explain pasted diffs, stack traces, or logs: root cause first, then minimal safe fix.",
+    "security-patrol": "Review pasted code or config for secrets, injection, privilege escalation, and policy drift.",
+    "overnight-watchdog": "Summarize long-running job logs into: status, blockers, exit codes, and next action.",
+    "team-triage-node": "Triage incoming issues into priority, likely owner/file, and reproducible verification command."
+  };
+  let uc = "quick-qa";
+  let cad = "interactive";
   function renderRecipe() {
     const cmds = {
+      "quick-qa": "gnomon check",
+      "diff-explainer": "gnomon check --json",
       "security-patrol": "gnomon security test --json && gnomon check",
-      "overnight-watchdog": "gnomon jobs start --max-hours 12 && gnomon remote --via tailscale",
+      "overnight-watchdog": "gnomon jobs start --max-hours 12 && gnomon remote --via tailscale --allow-mobile-origin https://gnomonharness.com",
       "team-triage-node": "gnomon team status && gnomon mcp serve"
     };
     const toml = [
@@ -1444,15 +1960,19 @@
       'schedule = "' + cad + '"',
       'mobile_model = "' + (loadedModelId || selectedModel.id) + '"',
       "",
-      "[team]",
-      'board = ".gnomon-team/board.jsonl"',
-      'sync_mcp = "gnomon mcp serve"',
-      "",
       "[verify]",
-      'command = "' + cmds[uc] + '"'
+      'command = "' + (cmds[uc] || "gnomon check") + '"'
     ].join("\n");
     document.getElementById("recipe-out").textContent = toml;
   }
+  document.getElementById("btn-activate-uc").addEventListener("click", () => {
+    activeUseCasePrompt = USE_CASE_PROMPTS[uc] || USE_CASE_PROMPTS["quick-qa"];
+    activeUseCaseLabel = uc + (cad !== "interactive" ? " (" + cad + ")" : "");
+    updateChatHeader();
+    resetChatGreeting();
+    switchTab("chat");
+    showToast("Use case active in Chat ✓");
+  });
   document.querySelectorAll("#uc-chips .chip").forEach((c) => {
     c.addEventListener("click", () => {
       uc = c.getAttribute("data-uc");

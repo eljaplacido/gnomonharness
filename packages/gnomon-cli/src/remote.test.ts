@@ -42,6 +42,81 @@ describe("gnomon remote — one-link remote control", () => {
     expect("error" in bad).toBe(true);
     const badHttps = parseRemoteArgs(["--https-port", "99999"]);
     expect("error" in badHttps).toBe(true);
+    const withMobile = parseRemoteArgs(["--allow-mobile-origin", "https://gnomonharness.com", "--allow-mobile-origin", "https://gnomonharness.com/"]);
+    expect("error" in withMobile).toBe(false);
+    if (!("error" in withMobile)) expect(withMobile.allowMobileOrigins).toEqual(["https://gnomonharness.com"]);
+    expect("error" in parseRemoteArgs(["--allow-mobile-origin", "*"])).toBe(true);
+    expect("error" in parseRemoteArgs(["--allow-mobile-origin", "https://evil.example/path"])).toBe(true);
+    expect("error" in parseRemoteArgs(["--allow-mobile-origin", "http://evil.example"])).toBe(true);
+  });
+
+  it("permits cross-origin Mobile PWA requests ONLY for explicitly allowed origins", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gnomon-remote-mobile-"));
+    const srv = await startDashboard({
+      projects: knownProjects({ cwd: dir, dir }),
+      port: 0,
+      brokerAdvertFile: null,
+      allowMobileOrigins: ["https://gnomonharness.com"],
+    });
+    const reqFull = (path: string, headers: Record<string, string>, method = "GET", body?: string): Promise<{ status: number; headers: Record<string, unknown>; body: string }> =>
+      new Promise((ok, bad) => {
+        const r = httpRequest({ hostname: "127.0.0.1", port: srv.port, path, method, headers }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c: Buffer) => chunks.push(c));
+          res.on("end", () => ok({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf-8") }));
+        });
+        r.on("error", bad);
+        if (body) r.write(body);
+        r.end();
+      });
+    try {
+      const boot = new URL(srv.remoteSignInUrl("https://node-a.ts.net")).hash.slice(3);
+      // Preflight from allowed mobile origin succeeds with exact ACAO + Vary
+      const pre = await reqFull("/api/meta", {
+        Host: "node-a.ts.net",
+        Origin: "https://gnomonharness.com",
+        "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "Authorization",
+      }, "OPTIONS");
+      expect(pre.status).toBe(204);
+      expect(pre.headers["access-control-allow-origin"]).toBe("https://gnomonharness.com");
+      expect(pre.headers["vary"]).toBe("Origin");
+
+      // Unlisted origin preflight is still rejected
+      const badPre = await reqFull("/api/meta", { Host: "node-a.ts.net", Origin: "https://evil.example" }, "OPTIONS");
+      expect(badPre.status).toBe(403);
+
+      // Cross-site /auth exchange + Bearer /api/meta + /api/network succeed from allowed mobile origin
+      const auth = await reqFull("/auth", {
+        Host: "node-a.ts.net",
+        Origin: "https://gnomonharness.com",
+        "Sec-Fetch-Site": "cross-site",
+        "Content-Type": "application/json",
+      }, "POST", JSON.stringify({ bootstrap: boot }));
+      expect(auth.status).toBe(200);
+      expect(auth.headers["access-control-allow-origin"]).toBe("https://gnomonharness.com");
+      const { token } = JSON.parse(auth.body) as { token: string };
+
+      const meta = await reqFull("/api/meta", {
+        Host: "node-a.ts.net",
+        Origin: "https://gnomonharness.com",
+        "Sec-Fetch-Site": "cross-site",
+        Authorization: `Bearer ${token}`,
+      });
+      expect(meta.status).toBe(200);
+      expect(meta.headers["access-control-allow-origin"]).toBe("https://gnomonharness.com");
+
+      // Missing bearer token is still rejected
+      const unauth = await reqFull("/api/meta", {
+        Host: "node-a.ts.net",
+        Origin: "https://gnomonharness.com",
+        "Sec-Fetch-Site": "cross-site",
+      });
+      expect(unauth.status).toBe(401);
+    } finally {
+      await srv.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("auto-skips busy Tailscale HTTPS ports (e.g. :443, :8443) without clobbering existing services", () => {

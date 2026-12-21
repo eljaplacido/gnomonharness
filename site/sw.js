@@ -1,7 +1,7 @@
 // Gnomon Mobile PWA Service Worker — zero dependencies, offline-first cache
 // for the mobile shell so policy checks, conformal routing, and audit hash
 // verification work even in Airplane Mode.
-const CACHE = "gnomon-mobile-v7";
+const CACHE = "gnomon-mobile-v8";
 const ASSETS = ["/mobile.html", "/manifest.webmanifest", "/icon-mobile.svg", "/icon-mobile-180.png", "/icon-mobile-512.png"];
 const ASSET_SET = new Set(ASSETS);
 
