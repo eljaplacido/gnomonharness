@@ -27,7 +27,7 @@ gnomon dashboard   # optional: the same steps and the project's records, in a br
 gnomon launch      # start working
 ```
 
-The installer installs v0.6.18, the latest release. v0.6.18 is also published
+The installer installs v0.6.19, the latest release. v0.6.19 is also published
 to npm as `gnomon-harness` (`npm i -g gnomon-harness`). The installer also
 brings the native binaries; see [Install](#install). Update with `gnomon update`;
 `gnomon uninstall` prints how to remove it.
