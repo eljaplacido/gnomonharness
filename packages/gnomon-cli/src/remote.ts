@@ -17,7 +17,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import { hostname, userInfo } from "node:os";
 import { knownProjects } from "./dashboard_data.js";
-import { startDashboard } from "./dashboard_server.js";
+import { normalizeAllowedMobileOrigin, startDashboard } from "./dashboard_server.js";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,6 +29,7 @@ export interface RemoteArgs {
   httpsPort?: number;
   dir: string;
   host?: string;
+  allowMobileOrigins: string[];
   json: boolean;
   dryRun: boolean;
   noQr: boolean;
@@ -42,6 +43,7 @@ export function parseRemoteArgs(argv: string[], cwd = process.cwd()): RemoteArgs
     via: "auto",
     port: 0,
     dir: cwd,
+    allowMobileOrigins: [],
     json: false,
     dryRun: false,
     noQr: false,
@@ -93,6 +95,12 @@ export function parseRemoteArgs(argv: string[], cwd = process.cwd()): RemoteArgs
       out.host = raw;
       continue;
     }
+    if (a === "--allow-mobile-origin" && argv[i + 1]) {
+      const norm = normalizeAllowedMobileOrigin(argv[++i]!);
+      if (!norm) return { error: `bad --allow-mobile-origin "${argv[i]}" (expected exact https://<host>[:port] origin, no wildcards/paths)` };
+      if (!out.allowMobileOrigins.includes(norm)) out.allowMobileOrigins.push(norm);
+      continue;
+    }
     return { error: `unknown argument: ${a}` };
   }
   return out;
@@ -118,6 +126,7 @@ export function remoteHelp(): string {
     "  Options:",
     "    --https-port <n>  Tailscale HTTPS listener port (auto-skips busy ports like :443)",
     "    --host <h>   Whitelist an external HTTPS reverse-proxy hostname",
+    "    --allow-mobile-origin <origin>  Opt-in exact HTTPS origin for cross-origin Mobile PWA access (repeatable)",
     "    --dry-run    Inspect detected provider & command without starting",
     "    --no-qr      Skip printing the terminal QR code",
     "    --json       Emit machine-readable status JSON",
@@ -581,6 +590,7 @@ export async function cmdRemote(argv: string[], cwd = process.cwd()): Promise<nu
       requested_via: parsed.via,
       provider: parsed.host ? "custom-host" : detected.provider,
       host: parsed.host ?? detected.tailscaleDns ?? null,
+      allow_mobile_origins: parsed.allowMobileOrigins,
       available: detected.available,
       dir: parsed.dir,
       ssh_hint: buildSshTunnelHint(parsed.port || 4173),
@@ -600,6 +610,7 @@ export async function cmdRemote(argv: string[], cwd = process.cwd()): Promise<nu
     port: parsed.port,
     cliEntry: defaultCliEntry(),
     extraHosts: parsed.host ? [parsed.host] : undefined,
+    allowMobileOrigins: parsed.allowMobileOrigins.length > 0 ? parsed.allowMobileOrigins : undefined,
   });
 
   let tunnelChild: ChildProcess | null = null;

@@ -27,7 +27,7 @@ gnomon dashboard   # optional: the same steps and the project's records, in a br
 gnomon launch      # start working
 ```
 
-The installer installs v0.6.14, the latest release. v0.6.14 is also published
+The installer installs v0.6.18, the latest release. v0.6.18 is also published
 to npm as `gnomon-harness` (`npm i -g gnomon-harness`). The installer also
 brings the native binaries; see [Install](#install). Update with `gnomon update`;
 `gnomon uninstall` prints how to remove it.
@@ -96,8 +96,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5533 TypeScript tests (4520 core, 987 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5656 total**, verified against the
+> **Status: working, pre-1.0.** 5534 TypeScript tests (4520 core, 988 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5657 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still

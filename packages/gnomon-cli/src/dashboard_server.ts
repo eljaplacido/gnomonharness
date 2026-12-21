@@ -209,8 +209,37 @@ export interface DashboardOptions {
   brokerAdvertFile?: string | null;
   /** Optional additional HTTPS hostnames explicitly allowed by `gnomon remote`. Never widens default loopback mode. */
   extraHosts?: string[];
+  /**
+   * Optional exact browser origins (e.g. `https://gnomonharness.com`) allowed to
+   * call `/auth` and Bearer-authenticated `/api/*` cross-origin from an installed
+   * Mobile PWA. Empty by default: no CORS headers, no preflight, strict same-origin.
+   */
+  allowMobileOrigins?: string[];
   /** Optional loopback live terminal bridge (defaults to GNOMON_LIVE_SESSION_URL + GNOMON_LIVE_SESSION_TOKEN when set). */
   liveBridge?: { url: string; token: string } | null;
+}
+
+/**
+ * Validate one explicitly configured Mobile PWA origin. Accepts exact
+ * `https://<host>[:port]` or loopback `http://127.0.0.1[:port]` /
+ * `http://localhost[:port]`. Rejects wildcards, paths, queries, fragments, and
+ * embedded credentials.
+ */
+export function normalizeAllowedMobileOrigin(raw: string): string | null {
+  const s = raw.trim();
+  if (!s || s === "*" || s.includes("*")) return null;
+  let u: URL;
+  try {
+    u = new URL(s);
+  } catch {
+    return null;
+  }
+  if (u.username || u.password) return null;
+  if (u.pathname !== "/" || u.search || u.hash) return null;
+  const isHttps = u.protocol === "https:";
+  const isLoopbackHttp = u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost");
+  if (!isHttps && !isLoopbackHttp) return null;
+  return u.origin;
 }
 
 export interface DashboardServer {
@@ -269,6 +298,11 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
   const remoteHosts = new Set<string>(
     (opts.extraHosts ?? []).map((h) => h.trim().toLowerCase()).filter(Boolean)
   );
+  const mobileOrigins = new Set<string>(
+    (opts.allowMobileOrigins ?? [])
+      .map((o) => normalizeAllowedMobileOrigin(o))
+      .filter((o): o is string => o !== null)
+  );
   const resolvedLiveBridge: { url: string; token: string } | null = (() => {
     if (opts.liveBridge === null) return null;
     if (opts.liveBridge) return opts.liveBridge;
@@ -310,6 +344,25 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
     `http://[::1]:${port}`,
     ...[...remoteHosts].map((h) => `https://${h}`),
   ];
+
+  const isMobileOrigin = (origin: string | undefined): origin is string =>
+    origin !== undefined && mobileOrigins.has(origin);
+
+  const corsHeadersFor = (origin: string | undefined): Record<string, string> =>
+    isMobileOrigin(origin)
+      ? {
+          "Access-Control-Allow-Origin": origin,
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Authorization, Content-Type",
+          "Access-Control-Max-Age": "600",
+          Vary: "Origin",
+        }
+      : {};
+
+  const applyCors = (req: IncomingMessage, res: ServerResponse): void => {
+    const extra = corsHeadersFor(req.headers.origin);
+    for (const [k, v] of Object.entries(extra)) res.setHeader(k, v);
+  };
 
   const send = (res: ServerResponse, status: number, body: Buffer | string, type: string): void => {
     res.writeHead(status, { ...SECURITY_HEADERS, "Content-Type": type, "Content-Length": Buffer.byteLength(body) });
@@ -953,7 +1006,9 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
       const host = req.headers.host ?? "";
       if (!allowedHosts().includes(host)) return fail(res, 403, "Host is not this dashboard");
       const origin = req.headers.origin;
-      if (origin !== undefined && !allowedOrigins().includes(origin)) return fail(res, 403, "cross-origin");
+      const mobileOk = isMobileOrigin(origin);
+      if (origin !== undefined && !allowedOrigins().includes(origin) && !mobileOk) return fail(res, 403, "cross-origin");
+      if (mobileOk) applyCors(req, res);
       let url: URL;
       try {
         url = new URL(req.url ?? "/", `http://${host}`);
@@ -963,11 +1018,17 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
       const isApi = url.pathname.startsWith("/api/") || url.pathname === "/auth";
       if (isApi) {
         const site = req.headers["sec-fetch-site"];
-        if (site !== undefined && site !== "same-origin" && site !== "none") return fail(res, 403, "cross-site");
+        if (site !== undefined && site !== "same-origin" && site !== "none" && !mobileOk) return fail(res, 403, "cross-site");
       }
-      // No preflight is ever answered, so no cross-origin request can carry
-      // the Authorization header.
-      if (req.method === "OPTIONS") return fail(res, 405, "no preflight");
+      // Preflight is answered ONLY for explicitly allowed Mobile PWA origins.
+      if (req.method === "OPTIONS") {
+        if (mobileOk && isApi) {
+          res.writeHead(204, { ...SECURITY_HEADERS, ...corsHeadersFor(origin) });
+          res.end();
+          return;
+        }
+        return fail(res, 405, "no preflight");
+      }
 
       if (url.pathname === "/auth") {
         if (req.method !== "POST") return fail(res, 405, "POST");
