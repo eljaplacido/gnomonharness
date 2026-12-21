@@ -2587,7 +2587,7 @@ export function kindFromUrl(url: string): EndpointKind | undefined {
   }
   path = path.replace(/\/+$/, "").toLowerCase();
   if (/\/api\/chat$/.test(path)) return "ollama";
-  if (/\/chat\/completions$/.test(path) || /\/v\d+$/.test(path)) return "openai";
+  if (/\/chat\/completions$/.test(path) || /\/responses$/.test(path) || /\/v\d+$/.test(path)) return "openai";
   return undefined;
 }
 
