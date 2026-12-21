@@ -6201,7 +6201,10 @@ Report `gnomon.graph/1` (`report.json`, and `--json`): per node `status` (`done`
 **Role keys.** Under `[roles.<name>]` (or a merged `.gnomon/profiles/<name>.toml`):
 - `adapter` — LoRA adapter ID served by an OpenAI-compatible multi-LoRA backend (e.g., SGLang
   `--enable-lora --lora-paths` or vLLM `--enable-lora --lora-modules`). Sent as the wire `model`
-  field on non-Ollama endpoints while `model` stays recorded as `base_model`. On `kind = "ollama"`
+  field on non-Ollama endpoints while `model` stays recorded as `base_model`. Note on backend
+  routing format: **vLLM** accepts a bare `"<adapter>"`, whereas **SGLang 1.0+** requires
+  colon-separated `adapter = "<base_model>:<adapter_name>"` (passing a bare adapter name silently
+  falls back to the base model). On `kind = "ollama"`
   endpoints, `auditSurface` emits a non-fatal warning and keeps `model` unchanged (Ollama serves
   adapters via static `Modelfile` model tags).
 - `adapter_path` — optional local weight file or directory (resolved relative to the repository

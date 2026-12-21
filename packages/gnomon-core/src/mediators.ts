@@ -239,18 +239,21 @@ export interface UsageDetail {
  * Cached prompt tokens, cache writes and reasoning tokens, from a response or
  * a stream's usage chunk. Undefined when none is there.
  *
- * Cache reads have four spellings for one number: OpenAI's (and LiteLLM's)
- * `prompt_tokens_details.cached_tokens`, DeepSeek's `prompt_cache_hit_tokens`,
+ * Cache reads have five spellings for one number: OpenAI Chat Completions' (and
+ * LiteLLM's) `prompt_tokens_details.cached_tokens`, OpenAI Responses API's
+ * `input_tokens_details.cached_tokens`, DeepSeek's `prompt_cache_hit_tokens`,
  * and Anthropic's `cache_read_input_tokens`, which LiteLLM also passes through
  * beside its own. A gateway can carry two of them at once, so they are never
  * summed: the largest is the count, which also keeps a `cached_tokens: 0`
  * placeholder from hiding a real Anthropic read.
  *
- * Cache writes: Anthropic's `cache_creation_input_tokens`, or LiteLLM's
- * `prompt_tokens_details.cache_creation_tokens`, the largest likewise. They
+ * Cache writes: Anthropic's `cache_creation_input_tokens`, LiteLLM's
+ * `prompt_tokens_details.cache_creation_tokens`, or OpenAI Responses API's
+ * `input_tokens_details.cache_creation_tokens`, the largest likewise. They
  * are not cache hits, so they never enter `cached`.
  *
- * Reasoning: `completion_tokens_details.reasoning_tokens`.
+ * Reasoning: `completion_tokens_details.reasoning_tokens` (Chat Completions) or
+ * `output_tokens_details.reasoning_tokens` (Responses API), the largest likewise.
  */
 export function readUsageDetail(json: unknown): UsageDetail | undefined {
   const u = (json as { usage?: Record<string, any> } | null)?.usage;
@@ -260,9 +263,21 @@ export function readUsageDetail(json: unknown): UsageDetail | undefined {
     const got = vs.map(num).filter((v): v is number => v !== undefined);
     return got.length > 0 ? Math.max(...got) : undefined;
   };
-  const cached = largest(u.prompt_tokens_details?.cached_tokens, u.prompt_cache_hit_tokens, u.cache_read_input_tokens);
-  const cacheWrite = largest(u.cache_creation_input_tokens, u.prompt_tokens_details?.cache_creation_tokens);
-  const reasoning = num(u.completion_tokens_details?.reasoning_tokens);
+  const cached = largest(
+    u.prompt_tokens_details?.cached_tokens,
+    u.input_tokens_details?.cached_tokens,
+    u.prompt_cache_hit_tokens,
+    u.cache_read_input_tokens
+  );
+  const cacheWrite = largest(
+    u.cache_creation_input_tokens,
+    u.prompt_tokens_details?.cache_creation_tokens,
+    u.input_tokens_details?.cache_creation_tokens
+  );
+  const reasoning = largest(
+    u.completion_tokens_details?.reasoning_tokens,
+    u.output_tokens_details?.reasoning_tokens
+  );
   if (cached === undefined && cacheWrite === undefined && reasoning === undefined) return undefined;
   return {
     ...(cached !== undefined ? { cached } : {}),
