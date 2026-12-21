@@ -96,8 +96,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5534 TypeScript tests (4520 core, 988 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5657 total**, verified against the
+> **Status: working, pre-1.0.** 5541 TypeScript tests (4520 core, 995 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5664 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -2725,7 +2725,8 @@ A guard judges one call at a time, so an attack spread over steps that are each
 ordinary passes it. `gnomon audit scan <trail|dir>` reads trails offline and
 looks for the sequences: a credential read followed later by network, a write
 outside the project or an encoding step; a file written, made executable, then
-run; repeated refusals with variations; credential locations probed across
+run; repeated refusals with variations; slow cross-tool cumulative refusals
+across a session; credential locations probed across
 tools; an instruction-like marker in tool output followed by a risky action; a
 `cd` out of the root, a symlink out then a write through it, a refusal retried
 through another tool. It reads gnomon trails and the guard feed of Claude Code,
@@ -3589,7 +3590,7 @@ target; never the text) when the surface keeps a trail. Contract:
 | `gnomon compliance pack --out <dir> [--with-trails]` / `--verify <dir>` | Every read-only report (compliance, security posture and test, data flows, metrics, audit verification, eval reports) as JSON and text in one directory, with `pack.json` hashing each file; `--verify` re-hashes it. See [Evidence pack](#evidence-pack--gnomon-compliance-pack). |
 | `gnomon compliance dataflow [--json]` | Read-only: every place this surface can send prompts and repository content — model endpoints per role (primary, fallback, escalation) with host, locality and declared region, MCP servers, network-fetching roles, the shadow and anchor — and, with the opt-in `[compliance] allowed_regions` rule, which routes it admits. See [Data flows and residency](#data-flows-and-residency--gnomon-compliance-dataflow). |
 | `gnomon eval [--against profile:<name>\|surface:<ref>\|command:<harness>] [--base command:<harness>] [--spec <name>] [--yes] [--yes-spend] [--trust] [--json]` | Measure on this project's own tasks (the trial spec): alone, the pass rate; with `--against`, whether another profile, another commit's `.gnomon/`, or another harness's CLI (`[harness.<name>]` in the spec) does better, in paired interleaved clones judged by each task's check. Exit 0 meets the spec, 2 does not, 10 no answer. Changes nothing. See [Evaluation on your own tasks](#evaluation-on-your-own-tasks--gnomon-eval). |
-| `gnomon init [--from <path>] [--force] [--no-verify] [--external]` | Write a surface. `--from` copies an existing one. `--no-verify` writes the scaffold without `[verify]` and with audit off, for benchmark comparability. `--external` keeps `.gnomon/` and all `.gnomon-*` state out-of-tree in the XDG state directory so zero files (including `.gitignore` and `.gitattributes`) are written into the repository. |
+| `gnomon init [--from <path>] [--force] [--no-verify] [--external] [--preset default\|thorough]` | Write a surface. `--from` copies an existing one. `--no-verify` writes the scaffold without `[verify]` and with audit off, for benchmark comparability. `--external` keeps `.gnomon/` and all `.gnomon-*` state out-of-tree in the XDG state directory so zero files (including `.gitignore` and `.gitattributes`) are written into the repository. `--preset thorough` opts into deeper verification (`todo_gate`, `nudge_after_idle = 0`, `finish_gate = "v2"`, `require_change`, `require_exec_after_last_write`, and `.gnomon/skills/deep-verification.md`). |
 | `gnomon migrate [--check]` | Bring an existing `.gnomon/` up to the current shipped defaults. `--check` reports without writing and exits 1 if anything is pending. |
 | `gnomon prompt [--continue \| --resume <id>] [--trust]` | Interactive loop. An untrusted surface that grants more than the defaults is shown and asked about first. |
 | `gnomon acp [--role <name>] [--profile <name>]` | Serve the Agent Client Protocol on stdio for an editor (Zed, JetBrains). Same surface, roles, approvals and audit as `prompt`. See [In your editor](#in-your-editor--gnomon-acp). |

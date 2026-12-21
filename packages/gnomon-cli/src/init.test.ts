@@ -567,3 +567,57 @@ describe("initSurface — --external keeps zero footprint inside a writable repo
     }
   });
 });
+
+describe("initSurface — --preset thorough (opt-in deep engineering preset)", () => {
+  it("writes thorough [turn], [verify], and deep-verification skill with zero surface audit errors", async () => {
+    const { auditSurface, resolveVerifyRequireChange, resolveVerifyRequireExecAfterWrite, resolveFinishGate } = await import("gnomon-core");
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { test: "vitest run" } }));
+    const res = await initSurface({ dir: root, preset: "thorough" });
+    expect(res.preset).toBe("thorough");
+    expect(res.written).toContain(join("skills", "deep-verification.md"));
+
+    const loaded = loadConfig(root);
+    const audit = auditSurface(loaded);
+    expect(audit.filter((f) => f.severity === "error")).toEqual([]);
+    expect((loaded.config.turn as Record<string, unknown>)?.nudge_after_idle).toBe(0);
+    expect((loaded.config.turn as Record<string, unknown>)?.todo_gate).toBe(true);
+    expect(resolveVerify(loaded)).toMatchObject({ command: "npm test", max_rounds: 2, test_must_fail_first: true });
+    expect(resolveVerifyRequireChange(loaded)).toBe(true);
+    expect(resolveVerifyRequireExecAfterWrite(loaded)).toBe(true);
+    expect(resolveFinishGate(loaded)).toBe("v2");
+  });
+
+  it("works with --external and when no project test command is detected, leaving default init unchanged", async () => {
+    const { auditSurface, resolveVerifyRequireChange, resolveVerifyRequireExecAfterWrite, resolveFinishGate } = await import("gnomon-core");
+    const extRoot = join(root, "ext");
+    const defRoot = join(root, "def");
+    mkdirSync(extRoot, { recursive: true });
+    mkdirSync(defRoot, { recursive: true });
+    const stateDir = workdirStateDir(extRoot);
+    try {
+      const res = await initSurface({ dir: extRoot, external: true, preset: "thorough" });
+      expect(res.external).toEqual({ root: extRoot, stateDir });
+      expect(res.preset).toBe("thorough");
+      expect(readdirSync(extRoot)).toEqual([]);
+      const loaded = loadConfig(extRoot);
+      expect(auditSurface(loaded).filter((f) => f.severity === "error")).toEqual([]);
+      expect(resolveVerify(loaded)).toBeNull();
+      expect(resolveVerifyRequireChange(loaded)).toBe(true);
+      expect(resolveVerifyRequireExecAfterWrite(loaded)).toBe(true);
+      expect(resolveFinishGate(loaded)).toBe("v2");
+
+      // Default scaffold stays untouched: no thorough skill, no finish_gate.
+      const defRes = await initSurface({ dir: defRoot });
+      expect(defRes.preset).toBeUndefined();
+      expect(defRes.written).not.toContain(join("skills", "deep-verification.md"));
+      expect(resolveFinishGate(loadConfig(defRoot))).toBe("off");
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects unknown presets and incompatible flag combinations", async () => {
+    await expect(initSurface({ dir: root, preset: "bogus" as never })).rejects.toThrow(/Unknown --preset/);
+    await expect(initSurface({ dir: root, preset: "thorough", noVerify: true })).rejects.toThrow(/cannot be combined/);
+  });
+});
