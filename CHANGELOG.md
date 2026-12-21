@@ -26,6 +26,17 @@
 
 ## [Unreleased]
 
+## [0.6.17] — 2026-12-21
+
+Narrowed endpoints skill trigger, OpenAI Responses API usage-detail parsing, and SGLang 1.0+ LoRA routing documentation — the three zero-regression changes retained after a 60-cell Terminal-Bench 2.1 `core10` acid test.
+
+- **Narrowed `SKILL_ENDPOINTS` match trigger (`init.ts`, `init.test.ts`):** Tightens the `match` regex so ordinary software-engineering words (`local`, `model`, `endpoint`, `route`, `cloud`) stop false-firing on normal coding tasks while continuing to match real harness/LLM configuration prompts (`opencode`, `openrouter`, `ollama`, `api_key`, `roles.toml`, `base_url`, `gnomon endpoint/model/key/setup`, etc.).
+- **OpenAI Responses API usage-detail parsing (`mediators.ts`, `prompt_cache.test.ts`):** Extends `readUsageDetail()` to parse `usage.input_tokens_details.{cached_tokens, cache_creation_tokens}` and `usage.output_tokens_details.reasoning_tokens` (picking the largest reading across spellings).
+- **SGLang 1.0+ LoRA adapter routing docs & fixture (`docs/CONTRACTS.md` §65, `conformance/lora_adapter.json`):** Documents SGLang 1.0+ `<base_model>:<adapter>` routing syntax versus vLLM bare `<adapter>` (`backend_adapter_formats`).
+- **Default `SYSTEM_MD` unchanged:** A 60-cell Cloud TB 2.1 `core10` acid test of rewriting the default `SYSTEM_MD` regressed solve rate (`84.7%` vs `90.0%`, `+38.2%` tokens, HLB `87.8` vs `94.4`), so the default prompt stays intact. For long or rubric-driven frontier runs (such as GPT-6 Luna High), use the existing opt-in `[turn] prompt_profile = "unattended"` or `"peer"` (`conformance/long_task_profile.json`).
+
+`.gnomon/ci.sh` gates verified on the release commit (**5,650 tests**: 5,527 TypeScript + 123 Rust; 5/5 property suites).
+
 ## [0.6.16] — 2026-12-20
 
 365° multi-harness benchmark (**1,332 total cells** across 6–8 harnesses on Cloud `deepseek-v4.1-flash` + `glm-5.3-flash`, Local RTX 5090 SGLang NVFP4, Local GB10 Ollama, and structural/T3 Code ACP probes), token/prompt fast-wins, and Slice 1 of governed LoRA adapters.
@@ -6460,7 +6471,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.16...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.17...HEAD
+[0.6.17]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.16...v0.6.17
 [0.6.16]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.15...v0.6.16
 [0.6.15]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.14...v0.6.15
 [0.6.14]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.13...v0.6.14

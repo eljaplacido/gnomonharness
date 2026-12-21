@@ -337,6 +337,30 @@ describe("cached tokens in the usage report", () => {
     expect(readUsageDetail({ usage: { prompt_tokens: 100 } })).toBeUndefined();
   });
 
+  it("reads OpenAI Responses API input_tokens_details and output_tokens_details", () => {
+    expect(
+      readUsageDetail({
+        usage: {
+          input_tokens: 1200,
+          output_tokens: 300,
+          input_tokens_details: { cached_tokens: 900, cache_creation_tokens: 150 },
+          output_tokens_details: { reasoning_tokens: 120 },
+        },
+      })
+    ).toEqual({ cached: 900, cacheWrite: 150, reasoning: 120 });
+    // Still picks largest when mixed with Chat Completions spellings
+    expect(
+      readUsageDetail({
+        usage: {
+          prompt_tokens_details: { cached_tokens: 0 },
+          input_tokens_details: { cached_tokens: 400 },
+          completion_tokens_details: { reasoning_tokens: 10 },
+          output_tokens_details: { reasoning_tokens: 55 },
+        },
+      })
+    ).toEqual({ cached: 400, reasoning: 55 });
+  });
+
   it("reads Anthropic's own input_tokens as the whole prompt, cache included, only without prompt_tokens", () => {
     expect(
       readUsage({ usage: { input_tokens: 10, cache_read_input_tokens: 80, cache_creation_input_tokens: 5, output_tokens: 7 } })

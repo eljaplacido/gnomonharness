@@ -958,7 +958,7 @@ function modelNote(choice: ModelChoice): string {
 const SKILL_ENDPOINTS = `+++
 name = "endpoints and model ids"
 description = "How to point a role at a local or cloud endpoint, and how to get the model id right instead of guessing it"
-match = '\\b(endpoint|endpoints|model|models|opencode|openrouter|ollama|cloud|local|api[_-]?key|glm|gpt|claude|kimi|qwen|deepseek|route|routing)\\b'
+match = '\\b(opencode|openrouter|ollama|api[_-]?key|roles\\.toml|base[_-]?url|glm|gpt|claude|kimi|qwen|deepseek)\\b|gnomon\\s+(endpoint|model|key|setup)|\\b(llm|model|cloud|local)\\s+(endpoint|endpoints|id|ids|route|routing|provider|server)\\b'
 +++
 
 **Never guess a model id, and never hand-edit one into roles.toml first.**

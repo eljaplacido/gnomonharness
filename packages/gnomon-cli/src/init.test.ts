@@ -408,6 +408,33 @@ describe("initSurface", () => {
     expect(schemaChars + sys.length).toBeLessThanOrEqual(5600);
   });
 
+  it("skills/endpoints-and-models.md matches harness endpoint prompts without false-firing on ordinary apps", async () => {
+    await initSurface({ dir: root });
+    const raw = readFileSync(join(root, ".gnomon", "skills", "endpoints-and-models.md"), "utf-8");
+    const m = raw.match(/^match\s*=\s*'([^']+)'/m);
+    expect(m).not.toBeNull();
+    const re = new RegExp(m![1], "i");
+    for (const hit of [
+      "set up opencode go",
+      "point implement at a local server",
+      "gnomon endpoint add",
+      "edit roles.toml",
+      "configure ollama",
+      "set api_key",
+    ]) {
+      expect(re.test(hit), `expected match: ${hit}`).toBe(true);
+    }
+    for (const miss of [
+      "test the local app in Chromium",
+      "add a REST API endpoint",
+      "update the booking data model",
+      "fix React routing",
+      "sync files to cloud storage",
+    ]) {
+      expect(re.test(miss), `expected no match: ${miss}`).toBe(false);
+    }
+  });
+
   it("the scaffolded surface declares context and ui policy", async () => {
     await initSurface({ dir: root });
     const config = readFileSync(join(root, ".gnomon", "config.toml"), "utf-8");
