@@ -44,7 +44,7 @@ import type { GnomonConfig } from "./config.js";
 import { COMPLETION_GATE_DEFAULTS } from "./completion_gate.js";
 import { resolveTodoGate } from "./sweep_knobs.js";
 
-export const FINISH_GATE_MODES = ["off", "v2"] as const;
+export const FINISH_GATE_MODES = ["off", "v2", "adaptive"] as const;
 export type FinishGateMode = (typeof FINISH_GATE_MODES)[number];
 
 /**
@@ -77,15 +77,21 @@ export type FinishGateOutcome = (typeof FINISH_GATE_OUTCOMES)[number];
 export const FINISH_GATE_ROUNDS = 2;
 /** Never fire with less than this fraction of the steps or the deadline left. */
 export const FINISH_GATE_MIN_REMAINING = 0.15;
+/** Adaptive mode complexity thresholds for clean answers with no explicit signals. */
+export const FINISH_GATE_ADAPTIVE_WRITES = 4;
+export const FINISH_GATE_ADAPTIVE_FILES = 3;
+export const FINISH_GATE_ADAPTIVE_STEPS = 12;
+/** Adaptive mode keeps a higher budget floor for complexity-only hand-backs. */
+export const FINISH_GATE_ADAPTIVE_COMPLEX_MIN_REMAINING = 0.25;
 /** The task is quoted verbatim up to this many characters. */
 export const FINISH_GATE_TASK_CHARS = 16_000;
 
 export const FINISH_GATE_DEFAULTS = { finish_gate: "off" as FinishGateMode };
 
-/** Read `[verify] finish_gate`. Anything but "v2" is "off". */
+/** Read `[verify] finish_gate`. Recognizes "v2" and "adaptive"; anything else is "off". */
 export function resolveFinishGate(config: GnomonConfig): FinishGateMode {
   const v = (config.policy as { verify?: Record<string, unknown> } | undefined)?.verify;
-  return v?.finish_gate === "v2" ? "v2" : "off";
+  return v?.finish_gate === "v2" ? "v2" : v?.finish_gate === "adaptive" ? "adaptive" : "off";
 }
 
 /**
@@ -99,13 +105,15 @@ export function auditFinishGate(
   config: GnomonConfig
 ): Array<{ where: string; problem: string; fix: string; fatal: boolean }> {
   const v = (config.policy as { verify?: Record<string, unknown> } | undefined)?.verify;
-  if (!v || resolveFinishGate(config) !== "v2") return [];
+  const mode = resolveFinishGate(config);
+  if (!v || mode === "off") return [];
+  const label = JSON.stringify(mode);
   const out: Array<{ where: string; problem: string; fix: string; fatal: boolean }> = [];
   if (resolveTodoGate(config)) {
     out.push({
       where: ".gnomon/config.toml [turn] todo_gate",
       problem:
-        `finish_gate = "v2" and todo_gate = true are both declared; the finish gate lists the ` +
+        `finish_gate = ${label} and todo_gate = true are both declared; the finish gate lists the ` +
         `turn's open todos in its own hand-back and supersedes the todo gate, so todo_gate does not run.`,
       fix: `Remove todo_gate, or set finish_gate = "off".`,
       fatal: false,
@@ -118,7 +126,7 @@ export function auditFinishGate(
     {
       where: ".gnomon/policy.toml [verify] completion_gate",
       problem:
-        `finish_gate = "v2" and completion_gate = ${JSON.stringify(cg)} are both declared; ` +
+        `finish_gate = ${label} and completion_gate = ${JSON.stringify(cg)} are both declared; ` +
         `the finish gate replaces the completion gate, so completion_gate does not run.`,
       fix: `Remove completion_gate (or set it to "off"), or set finish_gate = "off".`,
       fatal: false,
@@ -497,10 +505,48 @@ export function nextFinishStep(s: FinishGateState, budgetLeft: number): FinishGa
   return { act: s.rounds === 0 ? "fire" : "no_tool" };
 }
 
+export interface AdaptiveFinishSignals {
+  caveats: number;
+  evidenceGaps: number;
+  openTodos: number;
+  writes: number;
+  changedFiles: number;
+  steps: number;
+}
+
+/**
+ * Adaptive decision (`finish_gate = "adaptive"`): accept clean, focused,
+ * verified turns immediately on round 0; fire the full hand-back when any
+ * explicit signal (caveat, evidence gap, open todo) is present, or when the
+ * turn was substantial (writes, changed files, or steps) and enough budget
+ * remains.
+ */
+export function nextAdaptiveFinishStep(
+  s: FinishGateState,
+  budgetLeft: number,
+  signals: AdaptiveFinishSignals
+): FinishGateStep {
+  if (s.rounds > 0 && s.toolsSince > 0) return { act: "accept", outcome: "passed" };
+  if (s.rounds >= FINISH_GATE_ROUNDS) return { act: "accept", outcome: "exhausted" };
+  if (budgetLeft < FINISH_GATE_MIN_REMAINING) return { act: "accept", outcome: "skipped_budget" };
+  if (s.rounds > 0) return { act: "no_tool" };
+  if (signals.caveats > 0 || signals.evidenceGaps > 0 || signals.openTodos > 0) return { act: "fire" };
+  const substantial =
+    signals.writes >= FINISH_GATE_ADAPTIVE_WRITES ||
+    signals.changedFiles >= FINISH_GATE_ADAPTIVE_FILES ||
+    signals.steps >= FINISH_GATE_ADAPTIVE_STEPS;
+  if (substantial) {
+    return budgetLeft < FINISH_GATE_ADAPTIVE_COMPLEX_MIN_REMAINING
+      ? { act: "accept", outcome: "skipped_budget" }
+      : { act: "fire" };
+  }
+  return { act: "accept", outcome: "passed" };
+}
+
 /** `counters.finish_gate`: present only when the gate is declared. */
 export interface FinishGateCounters {
   v: 1;
-  mode: "v2";
+  mode: "v2" | "adaptive";
   max_rounds: number;
   min_remaining: number;
   /** Hand-backs. */

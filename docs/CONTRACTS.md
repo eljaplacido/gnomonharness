@@ -3299,16 +3299,18 @@ time-capped runs it hurt because it is blind to the deadline (H4-lite).
 
 | key | default | meaning |
 |---|---|---|
-| `finish_gate` | `off` | `off` or `v2`. Anything else is reported by the surface audit and runs as `off` |
+| `finish_gate` | `off` | `off`, `v2` or `adaptive`. Anything else is reported by the surface audit and runs as `off` |
 
-One key on purpose: the rounds (2) and the budget floor (0.15) are fixed, so a
-benchmark arm is one line.
+One key on purpose: the rounds (2) and the budget floor (0.15; 0.25 for
+complexity-only triggers in `adaptive`) are fixed, so a benchmark arm is one
+line.
 
-**Supersedes.** With `finish_gate = "v2"`, the completion gate (§30, any mode)
-and the todo gate (§32) do not run, and their counters are absent: v2's
-hand-back carries the task (the checklist's source), the targeted checks and
-the open todos. The surface audit names each superseded key (not fatal). The
-old knobs keep their behaviour when v2 is off.
+**Supersedes.** With `finish_gate = "v2"` or `finish_gate = "adaptive"`, the
+completion gate (§30, any mode) and the todo gate (§32) do not run, and their
+counters are absent: the finish gate's hand-back carries the task (the
+checklist's source), the targeted checks and the open todos. The surface audit
+names each superseded key (not fatal). The old knobs keep their behaviour when
+the finish gate is off.
 
 **The end-of-turn pipeline.** Every check that can refuse an answer is a stage
 of one ordered pipeline in the loop: the declared `[verify]` check (with
@@ -3354,6 +3356,17 @@ turn has answered.
   The next answer is accepted once at least one tool call has run since the
   hand-back. An answer with none is handed back again (`no_tool`), at most 2
   rounds a turn.
+- `adaptive`: keeps clean, focused turns fast while triggering the exact same
+  hand-back as `v2` when risk or complexity calls for it. On round 0, it runs
+  the caveat audit, evidence-gap check and open-todo check, and fires if any
+  of them is non-empty (respecting the `0.15` budget floor). If there are no
+  explicit signals, it fires only when the turn was substantial — at least `4`
+  write/edit calls, `3` changed files, or `12` steps — and at least `0.25` of
+  the budget remains (otherwise it accepts with `skipped_budget`). A clean,
+  focused turn with no caveats, evidence gaps or open todos is accepted on
+  round 0 with `rounds: 0` and `outcome: "passed"`. After round 1 fires, the
+  follow-up rule is identical to `v2` (at least one tool call since the
+  hand-back, at most 2 rounds, `0.15` floor).
 
 **Delivery.** Each hand-back is a **user-role** message after the rejected
 answer, starting with the `[gnomon] ` marker, whatever the endpoint's

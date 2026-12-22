@@ -158,6 +158,7 @@ import {
 import {
   resolveFinishGate,
   nextFinishStep,
+  nextAdaptiveFinishStep,
   scanCaveats,
   caveatIds,
   auditFinish,
@@ -167,6 +168,8 @@ import {
   FINISH_GATE_MIN_REMAINING,
   type FinishGateCounters,
   type FinishGateState,
+  type FinishGateStep,
+  type FinishAudit,
   type EvidenceCall,
 } from "./finish_gate.js";
 import {
@@ -7378,7 +7381,8 @@ async function agenticTurn(
   const completion = resolveCompletionGate(config);
   // The finish gate (finish_gate.ts) replaces the completion gate when both
   // are declared (the surface audit says so): one end-of-turn gate per arm.
-  const finishOn = depth === 0 && resolveFinishGate(config) === "v2";
+  const finishMode = resolveFinishGate(config);
+  const finishOn = depth === 0 && finishMode !== "off";
   const gateOn = completion.mode !== "off" && depth === 0 && !finishOn;
   const finishState: FinishGateState = { rounds: 0, toolsSince: 0 };
   // The calls this turn made that ran, for the finish gate's claim/evidence
@@ -7387,7 +7391,7 @@ async function agenticTurn(
   if (finishOn) {
     counters.finish_gate = {
       v: 1,
-      mode: "v2",
+      mode: finishMode as "v2" | "adaptive",
       max_rounds: FINISH_GATE_ROUNDS,
       min_remaining: FINISH_GATE_MIN_REMAINING,
       rounds: 0,
@@ -10019,8 +10023,30 @@ async function agenticTurn(
             if (finishState.rounds === 0) fg.outcome = "not_applicable";
           } else {
             const left = budgetLeft({ steps, maxTotal, deadline: deps.deadline, now: Date.now() });
-            const hits = scanCaveats(result.content);
-            const step = nextFinishStep(finishState, left.fraction);
+            let found: FinishAudit | undefined;
+            let changed: string[] | null | undefined;
+            let hits;
+            let step: FinishGateStep;
+            if (finishMode === "adaptive") {
+              found = auditFinish({
+                answer: result.content,
+                calls: finishCalls,
+                todos: todoWrittenThisTurn ? openTodos(state.todos ?? []) : [],
+              });
+              changed = changedPaths(treeBaseline, treeSnapshot(resolve(state.config.gnomonDir, "..")));
+              hits = found.caveats;
+              step = nextAdaptiveFinishStep(finishState, left.fraction, {
+                caveats: found.caveats.length,
+                evidenceGaps: found.gaps.length,
+                openTodos: found.todos.length,
+                writes: counters.writes,
+                changedFiles: changed ? changed.length : 0,
+                steps,
+              });
+            } else {
+              hits = scanCaveats(result.content);
+              step = nextFinishStep(finishState, left.fraction);
+            }
             const judged = {
               role,
               round: finishState.rounds,
@@ -10036,20 +10062,25 @@ async function agenticTurn(
               let openN: number | undefined;
               let gaps: string[] | undefined;
               if (step.act === "fire") {
-                const found = auditFinish({
-                  answer: result.content,
-                  calls: finishCalls,
-                  todos: todoWrittenThisTurn ? openTodos(state.todos ?? []) : [],
-                });
-                openN = found.todos.length;
-                gaps = found.gaps;
-                fg.caveats = found.caveats.length;
+                const auditRes =
+                  found ??
+                  auditFinish({
+                    answer: result.content,
+                    calls: finishCalls,
+                    todos: todoWrittenThisTurn ? openTodos(state.todos ?? []) : [],
+                  });
+                openN = auditRes.todos.length;
+                gaps = auditRes.gaps;
+                fg.caveats = auditRes.caveats.length;
                 if (gaps.length > 0) fg.evidence_gaps = gaps.length;
                 if (openN > 0) fg.open_todos = openN;
                 handBack = renderFinishGate({
-                  ...found,
+                  ...auditRes,
                   task: taskTextOf(messages),
-                  changed: changedPaths(treeBaseline, treeSnapshot(resolve(state.config.gnomonDir, ".."))),
+                  changed:
+                    changed !== undefined
+                      ? changed
+                      : changedPaths(treeBaseline, treeSnapshot(resolve(state.config.gnomonDir, ".."))),
                   round,
                 });
               } else {
@@ -13096,7 +13127,7 @@ export const COMMANDS: CommandSpec[] = [
   { name: "/roles", help: "List roles and models (marks the current one)" },
   { name: "/role", arg: "<name>", help: "Switch role for the rest of the session" },
   { name: "/mode", arg: "[manual|suggest|auto]", help: "Who picks the role: you, the rules with your confirmation, or the rules" },
-  { name: "/handoff", arg: "<thorough|default|endpoint[:model]>", help: "Mid-session mode/model handoff (logged to audit trail; endpoints must be pinned)" },
+  { name: "/handoff", arg: "<adaptive|thorough|default|endpoint[:model]>", help: "Mid-session mode/model handoff (logged to audit trail; endpoints must be pinned)" },
   { name: "/allow", arg: "[strict|custom|all]", help: "May the agent edit .gnomon/ this session: strict (no) | custom (each approved) | all (standing consent)" },
   { name: "/network", arg: "[on|off]", help: "May tools reach the network this session (webfetch, and what bash can dial)" },
   { name: "/sandbox", arg: "[off|confined|strict]", help: "How far outside this project tools may reach this session" },
@@ -14550,10 +14581,28 @@ export function processCommand(cmd: string, state: PromptState): boolean {
     case "/handoff": {
       const target = (parts[1] ?? "").trim();
       if (!target) {
-        console.log("\nUsage: /handoff <thorough|default|endpoint[:model]>");
+        console.log("\nUsage: /handoff <adaptive|thorough|default|endpoint[:model]>");
+        console.log("  adaptive           — enable adaptive verification (fast on clean edits, thorough on caveats/multi-file work)");
         console.log("  thorough           — enable thorough verification gates for this session");
         console.log("  default            — restore the surface's original verification/routing defaults");
         console.log("  <endpoint[:model]> — route the active role to an already-pinned endpoint (and optional model)");
+        return true;
+      }
+      if (target === "adaptive") {
+        const pol = (state.config.policy ?? {}) as Record<string, unknown>;
+        const verify = { ...((pol.verify as Record<string, unknown>) ?? {}) };
+        delete verify.require_change;
+        verify.require_exec_after_last_write = true;
+        verify.finish_gate = "adaptive";
+        pol.verify = verify;
+        state.config = { ...state.config, policy: pol as GnomonConfig["policy"] };
+        state.notes = pushNote(
+          state.notes ?? [],
+          state.exchanges.length + 1,
+          "[handoff] mode -> adaptive (require_exec_after_last_write, finish_gate=adaptive)",
+          64
+        );
+        console.log("\nHandoff applied: adaptive verification gates active for this session.");
         return true;
       }
       if (target === "thorough") {

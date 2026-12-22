@@ -628,7 +628,7 @@ export interface Policy {
     completion_rounds?: number;
     completion_min_remaining?: number;
     completion_reviewer?: string;
-    /** The finish gate (finish_gate.ts): "off" or "v2". Replaces the completion gate. */
+    /** The finish gate (finish_gate.ts): "off", "v2" or "adaptive". Replaces the completion gate. */
     finish_gate?: string;
   };
   exit_codes?: Record<string, string>;
@@ -3205,7 +3205,7 @@ const ENUM_KEYS: EnumSpec[] = [
   // resolveCompletionGate (completion_gate.ts): anything else is "off", so a
   // misspelt "reveiw" would silently turn the gate off.
   { block: "verify", key: "completion_gate", values: COMPLETION_GATE_MODES, falls_back_to: "off" },
-  // resolveFinishGate (finish_gate.ts): anything but "v2" is "off".
+  // resolveFinishGate (finish_gate.ts): "v2" or "adaptive"; anything else is "off".
   { block: "verify", key: "finish_gate", values: FINISH_GATE_MODES, falls_back_to: "off" },
   // [context] token_estimate: a misspelt "calibrated" would run as "chars4".
   { block: "context", key: "token_estimate", values: TOKEN_ESTIMATES, falls_back_to: "chars4" },

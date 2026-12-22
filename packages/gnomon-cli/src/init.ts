@@ -1207,14 +1207,14 @@ roles = ["implement", "implementor", "coordinator", "plan", "critique"]
 
 **Surface ambiguity forks instead of silently guessing.**
 
-- When a requirement admits more than one reasonable interpretation, implement the most cohesive default consistent with existing conventions AND state the interpretation you chose (plus the alternative) clearly in one brief section of your final report.
+- When a requirement admits more than one reasonable interpretation, implement the most cohesive default consistent with existing conventions AND note the chosen default (plus any alternative) clearly in one brief bullet of your final report.
 `;
 
 // ---------------------------------------------------------------------------
 // Scaffolding
 // ---------------------------------------------------------------------------
 
-export const INIT_PRESETS = ["default", "thorough", "cloud-safe"] as const;
+export const INIT_PRESETS = ["default", "adaptive", "thorough", "cloud-safe"] as const;
 export type InitPreset = (typeof INIT_PRESETS)[number];
 
 export interface InitOptions {
@@ -1249,11 +1249,16 @@ export interface InitOptions {
    */
   external?: boolean;
   /**
-   * Optional scaffold preset (`"default"` or `"thorough"`). `"thorough"` opts
-   * into deeper verification and multi-file discipline (`todo_gate`,
-   * `nudge_after_idle = 0`, `require_change`, `require_exec_after_last_write`,
-   * `finish_gate = "v2"`, and `.gnomon/skills/deep-verification.md`) without
-   * changing the default scaffold.
+   * Optional scaffold preset (`"default"`, `"adaptive"`, `"thorough"`, or
+   * `"cloud-safe"`). `"adaptive"` keeps clean, focused turns fast while firing
+   * deep verification on caveats, evidence gaps, open todos, or multi-file
+   * work (`nudge_after_idle = 0`, `require_exec_after_last_write`,
+   * `finish_gate = "adaptive"`, `show_changed_lines`, and
+   * `.gnomon/skills/deep-verification.md`) and can be combined with
+   * `--no-verify`. `"thorough"` opts into full unconditional verification
+   * (`todo_gate`, `nudge_after_idle = 0`, `require_change`,
+   * `require_exec_after_last_write`, `finish_gate = "v2"`, and
+   * `.gnomon/skills/deep-verification.md`).
    */
   preset?: InitPreset;
 }
@@ -1381,6 +1386,18 @@ export function enableAuditBlock(config: string): string {
 const THOROUGH_IDLE =
   "nudge_after_idle = 12        # calls without changing a file before the model is nudged to decide (0 = never)\n";
 
+export function applyAdaptiveTurnBlock(config: string): string {
+  const idx = config.indexOf(THOROUGH_IDLE);
+  if (idx < 0) {
+    throw new Error("init: the config.toml template's [turn] block changed shape; update applyAdaptiveTurnBlock");
+  }
+  return (
+    config.slice(0, idx) +
+    "nudge_after_idle = 0         # --preset adaptive: do not nudge early on deep multi-file work\n" +
+    config.slice(idx + THOROUGH_IDLE.length)
+  );
+}
+
 /**
  * Rewrite the scaffolded [turn] block for `--preset thorough`: disable early
  * idle convergence nudges and require an explicit todo checklist before
@@ -1410,7 +1427,10 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
   if (!(INIT_PRESETS as readonly string[]).includes(preset)) {
     throw new Error(`Unknown --preset "${preset}". Expected one of: ${INIT_PRESETS.join(", ")}.`);
   }
-  if (preset !== "default" && (options.from || options.noVerify)) {
+  if (preset !== "default" && options.from) {
+    throw new Error(`--preset ${preset} cannot be combined with --from or --no-verify.`);
+  }
+  if (preset !== "default" && preset !== "adaptive" && options.noVerify) {
     throw new Error(`--preset ${preset} cannot be combined with --from or --no-verify.`);
   }
   const root = resolve(options.dir ?? process.cwd());
@@ -1457,10 +1477,12 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
   // (package.json script, Cargo.toml, ...); see detectVerifyCommand.
   const verifyCommand = options.from || options.noVerify ? null : detectVerifyCommand(root);
   if (verifyCommand) {
-    const thoroughVerify =
+    const presetVerify =
       preset === "thorough"
         ? `max_rounds = 2\nrequire_change = true\nrequire_exec_after_last_write = true\nfinish_gate = "v2"\n`
-        : `max_rounds = 1\n`;
+        : preset === "adaptive"
+          ? `max_rounds = 1\nrequire_exec_after_last_write = true\nfinish_gate = "adaptive"\n`
+          : `max_rounds = 1\n`;
     templates = templates.map((t) =>
       t.path === "policy.toml"
         ? {
@@ -1470,7 +1492,7 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
               `\n# Detected at 'gnomon init' from this project's own files.\n` +
               `[verify]\ncommand = ${JSON.stringify(verifyCommand)}\n` +
               `after = "change"         # any turn that changed a file, by write/edit or the shell\n` +
-              thoroughVerify +
+              presetVerify +
               // A check that passes is only evidence if the tests it runs pin
               // something. On by default with the check it guards: a new test
               // that passes against the code as it was is handed back. It
@@ -1495,12 +1517,26 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
           }
         : t
     );
+  } else if (preset === "adaptive") {
+    templates = templates.map((t) =>
+      t.path === "policy.toml"
+        ? {
+            ...t,
+            content:
+              t.content +
+              `\n# Added by 'gnomon init --preset adaptive' (no project test command declared).\n` +
+              `[verify]\n` +
+              `require_exec_after_last_write = true\n` +
+              `finish_gate = "adaptive"\n`,
+          }
+        : t
+    );
   }
 
-  if (preset === "thorough") {
+  if (preset === "thorough" || preset === "adaptive") {
     templates = templates.map((t) =>
       t.path === "config.toml"
-        ? { ...t, content: applyThoroughTurnBlock(t.content) }
+        ? { ...t, content: preset === "adaptive" ? applyAdaptiveTurnBlock(t.content) : applyThoroughTurnBlock(t.content) }
         : t.path === "tools.toml"
           ? {
               ...t,

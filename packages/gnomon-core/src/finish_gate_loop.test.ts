@@ -316,6 +316,115 @@ describe("finish gate: supersedes the todo gate", () => {
   });
 });
 
+describe("finish gate: adaptive", () => {
+  const adaptive = { finish_gate: "adaptive" };
+  const fixture = JSON.parse(readFileSync(join("..", "..", "conformance", "finish_gate.json"), "utf8"));
+
+  it("accepts a clean focused verified turn on round 0 with zero hand-backs", async () => {
+    const { bodies, result, gate } = await turn(BASELINE_SCRIPT, { verify: adaptive });
+    expect(bodies).toHaveLength(3);
+    expect(handBacks(bodies)).toHaveLength(0);
+    expect(result.counters.finish_gate).toMatchObject({ mode: "adaptive", rounds: 0, tool_calls: 0, outcome: "passed" });
+    expect(gate).toHaveLength(1);
+    expect(gate[0]).toMatchObject({ action: "accept", outcome: "passed", round: 0 });
+  });
+
+  it("fires on a caveat even in a tiny turn, then accepts after a tool call", async () => {
+    const { bodies, result, gate } = await turn(
+      [[wr("/app/out.txt")], "Done. One judgement call worth flagging: I kept the extra row.", [sh("python3 check.py")], "fixed"],
+      { verify: adaptive }
+    );
+    expect(bodies).toHaveLength(4);
+    expect(handBacks(bodies)).toHaveLength(1);
+    expect(result.counters.finish_gate).toMatchObject({ mode: "adaptive", rounds: 1, tool_calls: 1, caveats: 1, outcome: "passed" });
+    expect(gate.map((g) => g.action)).toEqual(["fire", "accept"]);
+  });
+
+  it("fires on an evidence gap or open todo even in a tiny turn", async () => {
+    const gapRun = await turn([[wr("/app/out.txt")], "I wrote /app/out.txt.", [sh("cat /app/out.txt")], "verified"], {
+      verify: adaptive,
+    });
+    expect(gapRun.result.counters.finish_gate).toMatchObject({
+      mode: "adaptive",
+      rounds: 1,
+      evidence_gaps: 1,
+      outcome: "passed",
+    });
+
+    const todoRun = await turn(
+      [[{ name: "todo", arguments: {} }], [wr("/app/out.txt")], "done", [sh("cat /app/out.txt")], "done"],
+      { verify: adaptive, todos: [{ content: "edge case", status: "pending" }] }
+    );
+    expect(todoRun.result.counters.finish_gate).toMatchObject({
+      mode: "adaptive",
+      rounds: 1,
+      open_todos: 1,
+      outcome: "passed",
+    });
+  });
+
+  it("fires on a substantial clean turn (>= 4 writes) when budget >= 0.25", async () => {
+    const { result, gate } = await turn(
+      [[wr("/app/a.txt")], [wr("/app/b.txt")], [wr("/app/c.txt")], [wr("/app/d.txt")], "done", [sh("cat /app/a.txt")], "done"],
+      { verify: adaptive, maxTotal: 20 }
+    );
+    expect(result.counters.finish_gate).toMatchObject({ mode: "adaptive", rounds: 1, tool_calls: 1, outcome: "passed" });
+    expect(gate.map((g) => g.action)).toEqual(["fire", "accept"]);
+  });
+
+  it("skips a substantial clean turn at 20% budget left, but still fires on an explicit caveat at 20% left", async () => {
+    // 4 writes = 4 steps; maxTotal = 5 => 1/5 = 0.20 left (0.15 <= 0.20 < 0.25).
+    const cleanRun = await turn(
+      [[wr("/app/a.txt")], [wr("/app/b.txt")], [wr("/app/c.txt")], [wr("/app/d.txt")], "done"],
+      { verify: adaptive, maxTotal: 5 }
+    );
+    expect(cleanRun.result.counters.finish_gate).toMatchObject({
+      mode: "adaptive",
+      rounds: 0,
+      outcome: "skipped_budget",
+    });
+
+    // 1 write + 3 reads = 4 steps; maxTotal = 5 => 0.20 left (>= 0.15), explicit caveat fires.
+    const caveatRun = await turn(
+      [
+        [wr("/app/a.txt")],
+        [{ name: "read", arguments: { path: "/app/a.txt" } }],
+        [{ name: "read", arguments: { path: "/app/a.txt" } }],
+        [{ name: "read", arguments: { path: "/app/a.txt" } }],
+        "It is partial.",
+        [sh("cat /app/a.txt")],
+        "complete",
+      ],
+      { verify: adaptive, maxTotal: 5 }
+    );
+    expect(caveatRun.result.counters.finish_gate).toMatchObject({
+      mode: "adaptive",
+      rounds: 1,
+      caveats: 1,
+      outcome: "passed",
+    });
+  });
+
+  it("emits conformance-valid counters and audit records", async () => {
+    const { result, gate } = await turn([[wr("/app/out.txt")], "I wrote /app/out.txt.", [sh("cat /app/out.txt")], "ok"], {
+      verify: adaptive,
+    });
+    const c = result.counters.finish_gate as unknown as Record<string, unknown>;
+    for (const k of fixture.counters.required) expect(Object.keys(c)).toContain(k);
+    for (const k of Object.keys(c)) expect([...fixture.counters.required, ...fixture.counters.optional]).toContain(k);
+    expect(fixture.modes).toContain(c.mode);
+    expect(fixture.outcomes).toContain(c.outcome);
+    for (const r of gate) {
+      const { kind, ...rec } = r;
+      expect(kind).toBe(fixture.audit.kind);
+      for (const k of fixture.audit.required) expect(Object.keys(rec)).toContain(k);
+      for (const k of Object.keys(rec)) expect([...fixture.audit.required, ...fixture.audit.optional]).toContain(k);
+      expect(fixture.actions).toContain(rec.action);
+      expect(fixture.budget_by).toContain(rec.budget_by);
+    }
+  });
+});
+
 describe("finish gate: records match conformance/finish_gate.json", () => {
   const fixture = JSON.parse(readFileSync(join("..", "..", "conformance", "finish_gate.json"), "utf8"));
   it("every counters key and every audit key is declared, and every required one is present", async () => {
