@@ -1405,7 +1405,7 @@ function cloudPanel(d, nav) {
     f.preset === "custom" ? h("div", null,
       h("div", { class: "quick-chips", role: "group", "aria-label": "Quick OpenAI-compatible presets" },
         [
-          { label: "Augur local (:8000)", url: "http://127.0.0.1:8000/v1/chat/completions", key_env: "" },
+          { label: "Augur local (:30255)", url: "http://127.0.0.1:30255/v1/chat/completions", key_env: "" },
           { label: "llama.cpp (:8080)", url: "http://127.0.0.1:8080/v1/chat/completions", key_env: "" },
           { label: "vLLM / SGLang (:8000)", url: "http://127.0.0.1:8000/v1/chat/completions", key_env: "" },
           { label: "OpenCode Go", url: "https://opencode.ai/zen/v1/chat/completions", key_env: "OPENCODE_API_KEY" },
@@ -1903,7 +1903,7 @@ function noLocalRuntimeGuide(doc) {
         h("button", { type: "button", class: "btn primary", text: "Connect a Cloud Model →", onClick: useCloud })),
       h("div", { class: "guide-card" },
         h("strong", { text: "Option 3 · Already running Augur, llama.cpp, or vLLM?" }),
-        h("p", { class: "muted small", text: "Point Gnomon at any OpenAI-compatible local or LAN GPU server (e.g. RTX 5090 Augur on :8000)." }),
+        h("p", { class: "muted small", text: "Point Gnomon at any OpenAI-compatible local or LAN GPU server (e.g. RTX 5090 Augur on :30255)." }),
         h("button", { type: "button", class: "btn", text: "Connect Custom Local Server →", onClick: useCustomLocal }))));
 }
 function quickPanel(d) {

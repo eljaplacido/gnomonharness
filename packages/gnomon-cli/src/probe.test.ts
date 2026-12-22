@@ -400,6 +400,46 @@ describe("discoverRuntimes", () => {
     });
   });
 
+  it("checks Augur /ready when present: serving passes, loading/draining reports not ready", async () => {
+    const servingHost = fakeHost({
+      platform: "linux",
+      arch: "x64",
+      urls: {
+        "http://127.0.0.1:30255/v1/models": {
+          status: 200,
+          body: JSON.stringify({ object: "list", data: [{ id: "qwen4-35b-nvfp4-augur", owned_by: "FreeToken" }] }),
+        },
+        "http://127.0.0.1:30255/ready": {
+          status: 200,
+          body: JSON.stringify({ ready: true, state: "serving", model: "qwen4-35b-nvfp4-augur" }),
+        },
+      },
+    });
+    expect((await discoverRuntimes(servingHost)).find((r) => r.id === "augur")).toMatchObject({
+      id: "augur",
+      label: "Augur",
+      state: "serving",
+    });
+
+    const loadingHost = fakeHost({
+      platform: "linux",
+      arch: "x64",
+      urls: {
+        "http://127.0.0.1:30255/v1/models": {
+          status: 200,
+          body: JSON.stringify({ object: "list", data: [{ id: "qwen4-35b-nvfp4-augur", owned_by: "FreeToken" }] }),
+        },
+        "http://127.0.0.1:30255/ready": {
+          status: 503,
+          body: JSON.stringify({ ready: false, state: "loading" }),
+        },
+      },
+    });
+    const loadingRt = (await discoverRuntimes(loadingHost)).find((r) => r.id === "augur")!;
+    expect(loadingRt.state).toBe("no_listing");
+    expect(loadingRt.why).toContain("loading");
+  });
+
   it("an empty listing is a running server with no models, and a non-listing body is not a server", async () => {
     expect(parseListing('{"models":[]}')).toEqual({ models: [], ownedBy: undefined });
     expect(parseListing('{"object":"list","data":[]}')).toEqual({ models: [], ownedBy: undefined });

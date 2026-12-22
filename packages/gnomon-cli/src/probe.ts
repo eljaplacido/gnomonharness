@@ -469,6 +469,32 @@ export function parseListing(
 }
 
 /**
+ * Ask Augur's optional `GET /ready` probe (Augur PR #17) whether it is
+ * actually serving. Returns a state string like `"loading"` or `"draining"`
+ * only when `/ready` explicitly answers non-2xx with `{ ready: false, state }`;
+ * returns `undefined` on 2xx, 404 (older Augur), or connection/parse errors.
+ */
+async function probeAugurReady(
+  host: ProbeHost,
+  port: number,
+  timeoutMs: number
+): Promise<string | undefined> {
+  try {
+    const res = await host.get(`http://127.0.0.1:${port}/ready`, timeoutMs);
+    if ("error" in res || (res.status >= 200 && res.status < 300) || res.status === 404) {
+      return undefined;
+    }
+    const parsed = JSON.parse(res.body) as { ready?: unknown; state?: unknown };
+    if (parsed && parsed.ready === false && typeof parsed.state === "string" && parsed.state.trim()) {
+      return parsed.state.trim();
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+/**
  * Ask each runtime's usual port on 127.0.0.1 for its model listing, all at
  * once. A listing is a GET that loads nothing: no model is woken, no token is
  * generated.
@@ -488,6 +514,12 @@ export async function discoverRuntimes(host: ProbeHost, timeoutMs = LISTING_TIME
         if (res.error === "ECONNREFUSED") return { ...base, state: "absent", why: "nothing listens" };
         if (res.error === "timeout") return { ...base, state: "no_listing", why: `no answer within ${timeoutMs / 1000} s` };
         return { ...base, state: "no_listing", why: res.error };
+      }
+      if (rt.id === "augur") {
+        const notReadyState = await probeAugurReady(host, rt.port, timeoutMs);
+        if (notReadyState) {
+          return { ...base, state: "no_listing", why: `Augur is ${notReadyState} (not ready)` };
+        }
       }
       if (res.status < 200 || res.status >= 300) {
         return { ...base, state: "no_listing", why: `answered ${res.status}` };
