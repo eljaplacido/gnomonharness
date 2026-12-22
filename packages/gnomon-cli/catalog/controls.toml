@@ -8,10 +8,12 @@
 # use case. The mapping is dated; review it with someone qualified before you
 # rely on it. It is not legal advice.
 #
-# Reviewed 2026-11-18: every article, clause, control and criterion id and
-# title was checked against the published text of its framework. That checks
-# the citations, not the mapping: whether a piece of evidence supports a
-# control, and whether a control applies, is still a qualified reviewer's call.
+# Reviewed 2026-12-22: every article, clause, control and criterion id and
+# title was checked against the published text of its framework (including
+# expanded EU AI Act Art. 9, 11, 17, 19, 26(1)/(2)/(5), 53, and 73 coverage).
+# That checks the citations, not the mapping: whether a piece of evidence
+# supports a control, and whether a control applies, is still a qualified
+# reviewer's call.
 #
 # Each [[controls]] entry:
 #   framework  a key of [frameworks]
@@ -24,7 +26,7 @@
 #   harness    [[facts]] ids: properties of gnomon itself, with where they are shown
 #   note       what a reader should know
 
-as_of = "2026-11-18"
+as_of = "2026-12-22"
 stale_after_days = 180
 disclaimer = "A mapping of gnomon evidence to framework controls, not an assessment and not legal advice. Applicability and compliance are the organisation's to determine."
 
@@ -199,6 +201,24 @@ ref = "README.md#long-turns"
 
 [[controls]]
 framework = "eu-ai-act"
+id = "art9"
+title = "Art. 9 — Risk management system"
+scope = "shared"
+project = ["commands_contained", "hooks_intact", "verify_declared"]
+harness = ["guard_suite", "attack_corpus"]
+note = "Continuous risk identification, evaluation and mitigation; gnomon supplies technical containment, security-test and verification evidence, while the organisation maintains the documented risk register."
+
+[[controls]]
+framework = "eu-ai-act"
+id = "art11"
+title = "Art. 11 & Annex IV — Technical documentation"
+scope = "shared"
+project = ["trust_settled"]
+harness = ["surface_hash", "contracts_published", "benchmarks_published"]
+note = "gnomon compliance pack exports a SHA-256-indexed bundle of surface, security, dataflow and audit evidence; system-level Annex IV documentation remains the provider's responsibility."
+
+[[controls]]
+framework = "eu-ai-act"
 id = "art12"
 title = "Art. 12 — Record-keeping: automatic recording of events over the system's lifetime"
 scope = "gnomon"
@@ -231,6 +251,33 @@ harness = ["fault_disclosure", "silent_success", "zero_deps"]
 
 [[controls]]
 framework = "eu-ai-act"
+id = "art17"
+title = "Art. 17 — Quality management system"
+scope = "shared"
+project = ["verify_declared", "must_fail_first", "trust_settled"]
+harness = ["surface_hash", "contracts_published"]
+note = "Versioned, content-hashed .gnomon/ configuration and pre-merge checks contribute operational QMS evidence; documented procedures and governance remain the organisation's."
+
+[[controls]]
+framework = "eu-ai-act"
+id = "art19"
+title = "Art. 19 — Automatically generated logs (provider)"
+scope = "shared"
+project = ["audit_on", "audit_intact", "audit_anchored"]
+harness = ["record_tamper"]
+note = "Provider-side counterpart to Art. 26(6) deployer log retention; gnomon keeps trails until deleted and flags unauthorised edits, while retention duration is set by the organisation."
+
+[[controls]]
+framework = "eu-ai-act"
+id = "art26-1-2-5"
+title = "Art. 26(1), (2), (5) — Deployer use per instructions, human oversight and monitoring"
+scope = "shared"
+project = ["approval_gate", "audit_on", "hooks_intact"]
+harness = ["check_foreign", "fault_disclosure"]
+note = "Deployers operate the system per instructions, assign competent oversight and monitor for risks; gnomon supplies runtime gates, audit trails and fault disclosure."
+
+[[controls]]
+framework = "eu-ai-act"
 id = "art26-6"
 title = "Art. 26(6) — Deployers keep the automatically generated logs, for at least six months"
 scope = "shared"
@@ -254,6 +301,24 @@ scope = "organisation"
 project = []
 harness = []
 note = "Whether and how generated code is labelled is the organisation's decision."
+
+[[controls]]
+framework = "eu-ai-act"
+id = "art53"
+title = "Art. 53 — Obligations for providers of general-purpose AI models"
+scope = "organisation"
+project = []
+harness = []
+note = "Applies to the upstream GPAI model provider (model documentation, copyright policy, training-data summary); a harness does not substitute for the model provider's Art. 53 documentation."
+
+[[controls]]
+framework = "eu-ai-act"
+id = "art73"
+title = "Art. 73 — Reporting of serious incidents"
+scope = "shared"
+project = ["audit_on", "audit_intact", "audit_anchored"]
+harness = ["record_tamper", "fault_disclosure"]
+note = "Hash-chained audit trails and tamper/fault alerts support incident reconstruction; submitting regulatory notifications within statutory deadlines is the organisation's process."
 
 # ── GDPR ─────────────────────────────────────────────────────────────────────
 
