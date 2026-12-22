@@ -1445,7 +1445,17 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
 
   if (preset === "thorough") {
     templates = templates.map((t) =>
-      t.path === "config.toml" ? { ...t, content: applyThoroughTurnBlock(t.content) } : t
+      t.path === "config.toml"
+        ? { ...t, content: applyThoroughTurnBlock(t.content) }
+        : t.path === "tools.toml"
+          ? {
+              ...t,
+              content: t.content.replace(
+                'name = "edit"\ndescription = "Replace exact unique text in a file."\nenabled = true',
+                'name = "edit"\ndescription = "Replace exact unique text in a file."\nenabled = true\nshow_changed_lines = true'
+              ),
+            }
+          : t
     );
     templates = [
       ...templates,
