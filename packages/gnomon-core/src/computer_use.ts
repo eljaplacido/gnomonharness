@@ -31,6 +31,8 @@ export interface ComputerUseCall {
   key?: string;
   deltaY?: number;
   targetApp?: string;
+  /** SHA-256 hex digest of the screen observation this action was planned against. */
+  expectedObservationHash?: string;
 }
 
 export interface ComputerUsePolicy {
@@ -40,6 +42,10 @@ export interface ComputerUsePolicy {
   allowApps?: string[];
   denyApps?: string[];
   maxActionsPerTurn?: number;
+  /** When true, mutating actions must supply expectedObservationHash matching the latest observation. */
+  requireObservationBinding?: boolean;
+  /** Latest captured observation SHA-256 digest to compare expectedObservationHash against. */
+  currentObservationHash?: string;
 }
 
 export interface ComputerUseVerdict {
@@ -67,12 +73,17 @@ const SECRET_INPUT_RE = /\b(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A
 
 const READ_ONLY_ACTIONS = new Set<ComputerUseAction>(["screenshot", "wait"]);
 
+/** Deterministic lowercase SHA-256 hex digest for a screen/state observation. */
+export function computeObservationHash(observation: string | Uint8Array): string {
+  return createHash("sha256").update(observation).digest("hex");
+}
+
 function digestCall(call: ComputerUseCall, surfaceHash: string, decision: string, rule: string): string {
   // Never hash raw typed text in plaintext without length-only redaction when denied as secret
   const safeText = call.text ? `len:${call.text.length}` : "";
-  return createHash("sha256")
-    .update(JSON.stringify([COMPUTER_USE_SCHEMA, surfaceHash, call.action, call.x ?? null, call.y ?? null, call.targetApp ?? "", safeText, decision, rule]))
-    .digest("hex");
+  const tuple = [COMPUTER_USE_SCHEMA, surfaceHash, call.action, call.x ?? null, call.y ?? null, call.targetApp ?? "", safeText, decision, rule];
+  if (call.expectedObservationHash !== undefined) tuple.push(call.expectedObservationHash);
+  return createHash("sha256").update(JSON.stringify(tuple)).digest("hex");
 }
 
 export function evaluateComputerUseCall(
@@ -134,6 +145,28 @@ export function evaluateComputerUseCall(
   // Refuse typing raw API keys / credentials into UI fields
   if (call.action === "type" && call.text && SECRET_INPUT_RE.test(call.text)) {
     return verdict("deny", "computer_use:secret_input", "refused typing a secret/API token into a GUI window");
+  }
+
+  // NOCA-style observation-bound actions: refuse mutating UI actions when screen state is missing or stale.
+  if (!READ_ONLY_ACTIONS.has(call.action)) {
+    if (policy.requireObservationBinding && !call.expectedObservationHash) {
+      return verdict(
+        "deny",
+        "computer_use:observation_missing",
+        "mutating computer-use action requires expectedObservationHash binding to the latest observed screen state"
+      );
+    }
+    if (
+      call.expectedObservationHash &&
+      policy.currentObservationHash &&
+      call.expectedObservationHash !== policy.currentObservationHash
+    ) {
+      return verdict(
+        "deny",
+        "computer_use:observation_stale",
+        "screen observation changed since action was planned; re-observe before acting"
+      );
+    }
   }
 
   const mode = policy.approval ?? "always";

@@ -24,6 +24,19 @@ export const JOB_CHECKPOINT_SCHEMA = "gnomon.checkpoint/1";
 
 export type JobStatus = "running" | "paused" | "completed" | "failed" | "stopped";
 
+export type PendingActionState = "in_flight" | "uncertain" | "reconciled";
+
+export interface PendingAction {
+  id: string;
+  tool: string;
+  target?: string;
+  summary: string;
+  mutating: boolean;
+  startedAt: string;
+  state: PendingActionState;
+  reconciliationNote?: string;
+}
+
 export interface JobCheckpoint {
   schema: typeof JOB_CHECKPOINT_SCHEMA;
   id: string;
@@ -44,6 +57,8 @@ export interface JobCheckpoint {
   lastVerifyOutput?: string;
   changedFiles: string[];
   milestones: string[];
+  /** In-flight or uncertain actions tracked for reconcile-before-replay on resume. */
+  pendingActions?: PendingAction[];
   createdAt: string;
   updatedAt: string;
 }
@@ -95,11 +110,53 @@ export function isProcessAlive(pid?: number): boolean {
   }
 }
 
+/** Record an action as `in_flight` before executing it (pure). */
+export function recordInFlightAction(
+  cp: JobCheckpoint,
+  action: Omit<PendingAction, "state" | "startedAt"> & { startedAt?: string }
+): JobCheckpoint {
+  const entry: PendingAction = {
+    ...action,
+    startedAt: action.startedAt ?? new Date().toISOString(),
+    state: "in_flight",
+  };
+  return { ...cp, pendingActions: [...(cp.pendingActions ?? []), entry] };
+}
+
+/** Remove an action after it definitively completed (pure). */
+export function completeInFlightAction(cp: JobCheckpoint, actionId: string): JobCheckpoint {
+  const remaining = (cp.pendingActions ?? []).filter((a) => a.id !== actionId);
+  return { ...cp, pendingActions: remaining };
+}
+
+/** Mark an interrupted action as reconciled after read-only inspection (pure). */
+export function markActionReconciled(cp: JobCheckpoint, actionId: string, note: string): JobCheckpoint {
+  const next = (cp.pendingActions ?? []).map((a) =>
+    a.id === actionId ? { ...a, state: "reconciled" as const, reconciliationNote: note } : a
+  );
+  return { ...cp, pendingActions: next };
+}
+
+/** Mutating actions whose effect is unknown after an interruption. */
+export function uncertainActions(cp: JobCheckpoint): PendingAction[] {
+  return (cp.pendingActions ?? []).filter(
+    (a) => a.mutating && (a.state === "uncertain" || a.state === "in_flight")
+  );
+}
+
 /** Reconcile a checkpoint's stored `running` status against live OS PID liveness. */
 export function reconcileJobCheckpoint(cp: JobCheckpoint): JobCheckpoint & { alive: boolean } {
   const alive = cp.status === "running" && isProcessAlive(cp.pid);
   if (cp.status === "running" && !alive) {
-    return { ...cp, status: "paused", alive: false };
+    const transitioned = cp.pendingActions?.map((a) =>
+      a.state === "in_flight" ? { ...a, state: "uncertain" as const } : a
+    );
+    return {
+      ...cp,
+      status: "paused",
+      ...(transitioned ? { pendingActions: transitioned } : {}),
+      alive: false,
+    };
   }
   return { ...cp, alive };
 }
@@ -126,6 +183,16 @@ export function formatResumePrompt(cp: JobCheckpoint, logTail = ""): string {
     `RESUMING DURABLE JOB ${cp.id} (attempt ${cp.attempt + 1}, previous step ${cp.step})`,
     `Original goal:\n${cp.goal}`,
   ];
+  const uncertain = uncertainActions(cp);
+  if (uncertain.length > 0) {
+    sections.push(
+      `UNCERTAIN INTERRUPTED ACTIONS — RECONCILE BEFORE REPLAY:\n` +
+        uncertain
+          .map((a) => `- [${a.id}] ${a.tool}${a.target ? ` ${a.target}` : ""} — ${a.summary}`)
+          .join("\n") +
+        `\nDo NOT blindly replay these mutating actions. First run read-only inspection (\`git status\`, \`git diff\`, file read/hash, or status query) to verify whether each action already took effect; only act on what remains unfinished.`
+    );
+  }
   if (cp.lastVerifyOutput && cp.lastVerifyOutput.trim()) {
     sections.push(`Latest failing [verify] output (fix this first):\n${cp.lastVerifyOutput.trim().slice(0, 2400)}`);
   }
