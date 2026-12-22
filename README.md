@@ -1,5 +1,14 @@
 # Gnomon Harness 
 
+<p>
+  <a href="https://gnomonharness.com"><b>Website (gnomonharness.com)</b></a> ·
+  <a href="https://gnomonharness.com/#overview-video"><b>Overview Video</b></a> ·
+  <a href="https://gnomonharness.com/whitepaper/gnomon-deterministic-ai-harness.pdf"><b>11-Slide Architecture Deck (PDF)</b></a> ·
+  <a href="docs/GUIDE.md"><b>Guide</b></a> ·
+  <a href="https://www.npmjs.com/package/gnomon-harness"><b>npm (<code>gnomon-harness</code>)</b></a> ·
+  <a href="https://github.com/eljaplacido/gnomonharness/releases"><b>Releases</b></a>
+</p>
+
 **A coding agent whose behaviour is fixed by files in your repository, not by
 your machine.**
 
