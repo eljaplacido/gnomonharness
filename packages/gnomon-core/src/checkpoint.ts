@@ -37,6 +37,7 @@ export interface JobCheckpoint {
   surfaceHash?: string;
   maxHours: number;
   maxUsd?: number;
+  issueUrl?: string;
   attempt: number;
   step: number;
   verifyStatus: "pending" | "passed" | "failed" | "skipped";

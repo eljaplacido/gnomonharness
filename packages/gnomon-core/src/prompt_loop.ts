@@ -13096,6 +13096,7 @@ export const COMMANDS: CommandSpec[] = [
   { name: "/roles", help: "List roles and models (marks the current one)" },
   { name: "/role", arg: "<name>", help: "Switch role for the rest of the session" },
   { name: "/mode", arg: "[manual|suggest|auto]", help: "Who picks the role: you, the rules with your confirmation, or the rules" },
+  { name: "/handoff", arg: "<thorough|default|endpoint[:model]>", help: "Mid-session mode/model handoff (logged to audit trail; endpoints must be pinned)" },
   { name: "/allow", arg: "[strict|custom|all]", help: "May the agent edit .gnomon/ this session: strict (no) | custom (each approved) | all (standing consent)" },
   { name: "/network", arg: "[on|off]", help: "May tools reach the network this session (webfetch, and what bash can dial)" },
   { name: "/sandbox", arg: "[off|confined|strict]", help: "How far outside this project tools may reach this session" },
@@ -14543,6 +14544,78 @@ export function processCommand(cmd: string, state: PromptState): boolean {
             `deliberately, and it loads from the next session.`
         );
       }
+      return true;
+    }
+
+    case "/handoff": {
+      const target = (parts[1] ?? "").trim();
+      if (!target) {
+        console.log("\nUsage: /handoff <thorough|default|endpoint[:model]>");
+        console.log("  thorough           — enable thorough verification gates for this session");
+        console.log("  default            — restore the surface's original verification/routing defaults");
+        console.log("  <endpoint[:model]> — route the active role to an already-pinned endpoint (and optional model)");
+        return true;
+      }
+      if (target === "thorough") {
+        const pol = (state.config.policy ?? {}) as Record<string, unknown>;
+        const verify = { ...((pol.verify as Record<string, unknown>) ?? {}) };
+        verify.require_change = true;
+        verify.require_exec_after_last_write = true;
+        verify.finish_gate = "v2";
+        pol.verify = verify;
+        state.config = { ...state.config, policy: pol as GnomonConfig["policy"] };
+        state.notes = pushNote(
+          state.notes ?? [],
+          state.exchanges.length + 1,
+          "[handoff] mode -> thorough (require_change, require_exec_after_last_write, finish_gate=v2)",
+          64
+        );
+        console.log("\nHandoff applied: thorough verification gates active for this session.");
+        return true;
+      }
+      if (target === "default") {
+        const fresh = loadConfig(resolve(state.config.gnomonDir, ".."));
+        const held = state.credentialPin ? holdCredentials(state.credentialPin, fresh).config : fresh;
+        state.config = held;
+        state.notes = pushNote(
+          state.notes ?? [],
+          state.exchanges.length + 1,
+          "[handoff] mode -> default surface",
+          64
+        );
+        console.log("\nHandoff applied: restored surface defaults for this session.");
+        return true;
+      }
+      const colon = target.indexOf(":");
+      const epName = colon >= 0 ? target.slice(0, colon) : target;
+      const modelOverride = colon >= 0 ? target.slice(colon + 1).trim() : "";
+      const pinnedEps = state.credentialPin?.endpoints;
+      if (pinnedEps && !pinnedEps.has(epName) && epName !== "local") {
+        console.log(`\nHandoff refused: endpoint "${epName}" was not pinned at session start. Restart gnomon to trust a new endpoint.`);
+        return true;
+      }
+      const activeRole = state.currentRole ?? "implement";
+      const curDef = state.config.roles?.[activeRole];
+      if (!curDef) {
+        console.log(`\nHandoff refused: unknown active role "${activeRole}".`);
+        return true;
+      }
+      const nextRole = {
+        ...curDef,
+        endpoint: epName,
+        ...(modelOverride ? { model: modelOverride } : {}),
+      };
+      state.config = {
+        ...state.config,
+        roles: { ...state.config.roles, [activeRole]: nextRole },
+      };
+      state.notes = pushNote(
+        state.notes ?? [],
+        state.exchanges.length + 1,
+        `[handoff] ${activeRole} -> ${epName}${modelOverride ? ":" + modelOverride : ""}`,
+        64
+      );
+      console.log(`\nHandoff applied: ${activeRole} now routes to ${epName}${modelOverride ? `:${modelOverride}` : ""}.`);
       return true;
     }
 

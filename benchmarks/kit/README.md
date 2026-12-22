@@ -18,6 +18,8 @@ Everything here is standard-library Python 3.9+ or dependency-free Node 20+.
 | [standards/](standards/) | The gnomon Bench Standards (GBS) v0.2 spec text: overhead, chaos, audit, governance, layer, hybrid, reporting |
 | [tests/](tests/) | `python3 -m unittest discover -s tests` and `node --test tests/relay-meter.test.mjs` |
 
+> **2026-12-22 GBS v0.2 Update:** `relay-meter.mjs` now meters OpenAI GPT-6 `/v1/responses` and Chat Completions `cache_write_tokens` into `input_cache_write` (exact parity with `gnomon-core`). Recommended suites for leaderboard comparability: **Terminal-Bench 2.1**, **DeepSWE v1.1** (long-horizon 120–150 turn repo tasks), **ambiguity-coding-bench**, and opt-in **Floci** local cloud-emulation tasks (`gnomon init --preset cloud-safe`). Compare both `gnomon init` (efficiency leader) and `gnomon init --preset thorough` (accuracy/`pass^3` leader) as separate arms.
+
 ## Try the analysis on the example
 
 ```bash
