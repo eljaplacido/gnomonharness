@@ -28,11 +28,11 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { ChildProcess } from "node:child_process";
-import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { harnessBuild, loadTrust, trustPath as defaultTrustPath, getItem as getInboxItem, INBOX_DIR, collectLocalNetworkSnapshot, fetchPeerNetworkSnapshots, mergeNetworkSnapshots, isAllowedPeerUrl } from "gnomon-core";
+import { harnessBuild, loadTrust, trustPath as defaultTrustPath, getItem as getInboxItem, listItems as listInboxItems, listJobCheckpoints, jobDir, INBOX_DIR, collectLocalNetworkSnapshot, fetchPeerNetworkSnapshots, mergeNetworkSnapshots, isAllowedPeerUrl } from "gnomon-core";
 import { touchesTrials, TRIAL_JUDGE_WARNING, acceptProposal, rejectProposal, readProposal, renderDiff, proposalPaths, sha256Hex, SkillRefusal } from "gnomon-core";
 import {
   contractsView,
@@ -936,6 +936,139 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
         return json(res, 200, mergeNetworkSnapshots(local, peers));
       }
       return json(res, 200, local);
+    }
+    if (req.method === "GET" && path === "/api/needs-you") {
+      projects.forEach(refresh);
+      const approvals = broker.pending().map((r) => ({
+        kind: "broker_approval" as const,
+        id: r.id,
+        tool: r.tool,
+        summary: `${r.target} (${r.reason})`,
+        host: r.host,
+        created: r.created,
+      }));
+      let liveApproval: unknown = null;
+      if (resolvedLiveBridge) {
+        try {
+          const r = await liveFetchJson("GET", "/state");
+          if (r.status === 200 && r.body.pending_approval) liveApproval = r.body.pending_approval;
+        } catch {
+          /* live bridge unreachable */
+        }
+      }
+      const inbox = projects.flatMap((p) => {
+        try {
+          return listInboxItems(p.root)
+            .items.filter((it) => it.status === "open")
+            .map((it) => ({
+              kind: "inbox" as const,
+              project: p.id,
+              id: it.id,
+              title: it.title,
+              detail: it.detail,
+              created: it.created,
+            }));
+        } catch {
+          return [];
+        }
+      });
+      return json(res, 200, {
+        schema: "gnomon.needs-you/1",
+        count: approvals.length + inbox.length + (liveApproval ? 1 : 0),
+        approvals,
+        live_approval: liveApproval,
+        inbox,
+      });
+    }
+    if (req.method === "GET" && path === "/api/worktrees") {
+      projects.forEach(refresh);
+      const worktrees = projects.flatMap((p) =>
+        listJobCheckpoints(p.root).map((cp) => {
+          let diffStat = "";
+          let diffPreview = "";
+          const wt = cp.worktreePath;
+          if (wt && existsSync(wt)) {
+            const base = resolve(jobDir(p.root, cp.id));
+            let safe = false;
+            try {
+              const realBase = realpathSync(base);
+              const realWt = realpathSync(wt);
+              safe = realWt === realBase || realWt.startsWith(realBase + sep);
+            } catch {
+              safe = false;
+            }
+            if (safe) {
+              try {
+                diffStat = execFileSync("git", ["diff", "--stat"], {
+                  cwd: wt,
+                  encoding: "utf8",
+                  timeout: 3000,
+                  stdio: ["ignore", "pipe", "ignore"],
+                }).trim();
+                diffPreview = execFileSync("git", ["diff", "--no-color"], {
+                  cwd: wt,
+                  encoding: "utf8",
+                  timeout: 3000,
+                  stdio: ["ignore", "pipe", "ignore"],
+                }).slice(0, 4000);
+              } catch {
+                /* ignore git errors */
+              }
+            }
+          }
+          return {
+            project: p.id,
+            id: cp.id,
+            goal: cp.goal,
+            status: cp.status,
+            alive: cp.alive,
+            branch: cp.branch ?? null,
+            issueUrl: cp.issueUrl ?? null,
+            changedFiles: cp.changedFiles,
+            diffStat,
+            diffPreview,
+            updatedAt: cp.updatedAt,
+          };
+        })
+      );
+      return json(res, 200, { schema: "gnomon.worktrees/1", worktrees });
+    }
+    if (req.method === "POST" && path === "/api/worktrees/pr") {
+      if (!/^application\/json\b/.test(req.headers["content-type"] ?? "")) return fail(res, 415, "send JSON");
+      if (req.headers.origin === undefined) return fail(res, 403, "PR creation must be asked from this page (no Origin)");
+      let body: { project?: unknown; id?: unknown; title?: unknown; body?: unknown };
+      try {
+        body = (await readBody(req, 16_384)) as typeof body;
+      } catch (err) {
+        return fail(res, 400, (err as Error).message);
+      }
+      const p = projectById(String(body.project ?? "")) ?? projects[0];
+      const jobId = String(body.id ?? "").trim();
+      if (!p || !/^[A-Za-z0-9-]+$/.test(jobId)) return fail(res, 400, "invalid project or job id");
+      const cp = listJobCheckpoints(p.root).find((c) => c.id === jobId);
+      if (!cp?.worktreePath || !existsSync(cp.worktreePath)) return fail(res, 404, "job worktree not found");
+      const base = resolve(jobDir(p.root, cp.id));
+      let realWt: string;
+      try {
+        const realBase = realpathSync(base);
+        realWt = realpathSync(cp.worktreePath);
+        if (realWt !== realBase && !realWt.startsWith(realBase + sep)) return fail(res, 403, "worktree escapes job dir");
+      } catch {
+        return fail(res, 403, "invalid worktree path");
+      }
+      const title = String(body.title ?? cp.goal).slice(0, 120).trim();
+      const prBody = String(body.body ?? `Automated PR from gnomon job ${cp.id}.`).slice(0, 4000);
+      try {
+        const prUrl = execFileSync("gh", ["pr", "create", "--title", title, "--body", prBody], {
+          cwd: realWt,
+          encoding: "utf8",
+          timeout: 30_000,
+          stdio: ["ignore", "pipe", "pipe"],
+        }).trim();
+        return json(res, 200, { id: cp.id, url: prUrl });
+      } catch (err) {
+        return fail(res, 502, `gh pr create failed: ${(err as Error).message.slice(0, 240)}`);
+      }
     }
     if (req.method === "GET" && path === "/api/setup") {
       const have = await cliCommands();

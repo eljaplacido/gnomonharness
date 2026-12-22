@@ -60,4 +60,38 @@ describe("gnomon jobs — durable 4-24h background runs", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("supports --issue to auto-enable worktree and store issueUrl in checkpoint", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gnomon-jobs-issue-"));
+    const logs: string[] = [];
+    const origLog = console.log;
+    console.log = (...a: unknown[]) => logs.push(a.map(String).join(" "));
+    try {
+      execFileSync("git", ["init", "-q"], { cwd: dir });
+      execFileSync("git", ["config", "user.email", "t@t"], { cwd: dir });
+      execFileSync("git", ["config", "user.name", "t"], { cwd: dir });
+      writeFileSync(join(dir, "README.md"), "# issue test\n");
+      execFileSync("git", ["add", "."], { cwd: dir });
+      execFileSync("git", ["commit", "-qm", "init"], { cwd: dir });
+
+      const spawner = {
+        spawnDetached: () => 999997,
+        fetchIssue: () => ({
+          title: "Fix retry backoff",
+          body: "Cap backoff at 30s.",
+          url: "https://github.com/example/repo/issues/42",
+        }),
+      };
+      const rc = await cmdJobs(["start", "--issue", "42", "--dir", dir, "--json"], dir, spawner);
+      expect(rc).toBe(0);
+      const started = JSON.parse(logs.pop()!);
+      expect(started.issueUrl).toBe("https://github.com/example/repo/issues/42");
+      expect(started.worktreePath).toBeTruthy();
+      expect(started.goal).toContain("Fix retry backoff");
+    } finally {
+      console.log = origLog;
+      try { execFileSync("git", ["worktree", "prune"], { cwd: dir }); } catch { /* ignore */ }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

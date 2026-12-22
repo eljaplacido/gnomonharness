@@ -279,3 +279,42 @@ test("relay: a long Anthropic stream, delivered in chunks, is metered with its i
     up.server.close();
   }
 });
+
+test("parseUsage: meters OpenAI GPT-6 /v1/responses and Chat Completions cache_write_tokens", () => {
+  const r = parseUsage(
+    JSON.stringify({
+      type: "response.completed",
+      response: {
+        model: "gpt-6-luna",
+        usage: {
+          input_tokens: 1000,
+          output_tokens: 120,
+          input_tokens_details: { cached_tokens: 600, cache_write_tokens: 250 },
+        },
+      },
+    })
+  );
+  assert.deepEqual(r.usage, {
+    input_uncached: 150,
+    input_cached: 600,
+    input_cache_write: 250,
+    output: 120,
+  });
+
+  const c = parseUsage(
+    JSON.stringify({
+      model: "gpt-6-luna",
+      usage: {
+        prompt_tokens: 500,
+        completion_tokens: 50,
+        prompt_tokens_details: { cached_tokens: 200, cache_write_tokens: 100 },
+      },
+    })
+  );
+  assert.deepEqual(c.usage, {
+    input_uncached: 200,
+    input_cached: 200,
+    input_cache_write: 100,
+    output: 50,
+  });
+});

@@ -99,7 +99,8 @@ function fold(st, o) {
   if (usage.prompt_tokens !== undefined || usage.completion_tokens !== undefined) {
     // Chat Completions: prompt_tokens INCLUDES cached tokens. Cumulative: the last one wins.
     const cached = usage.prompt_tokens_details?.cached_tokens ?? 0;
-    st.usage = { input_uncached: (usage.prompt_tokens ?? 0) - cached, input_cached: cached, input_cache_write: 0,
+    const cacheWrite = usage.prompt_tokens_details?.cache_write_tokens ?? 0;
+    st.usage = { input_uncached: (usage.prompt_tokens ?? 0) - cached - cacheWrite, input_cached: cached, input_cache_write: cacheWrite,
                  output: usage.completion_tokens ?? 0 };
   } else if (usage.cache_read_input_tokens !== undefined || usage.cache_creation_input_tokens !== undefined
              || o.type === "message_start" || o.type === "message_delta" || o.type === "message") {
@@ -111,9 +112,10 @@ function fold(st, o) {
     if (usage.cache_creation_input_tokens !== undefined) u.input_cache_write = usage.cache_creation_input_tokens;
     if (usage.output_tokens !== undefined) u.output = usage.output_tokens;
   } else if (usage.input_tokens !== undefined || usage.output_tokens !== undefined) {
-    // Responses: input_tokens INCLUDES cached tokens.
+    // Responses: input_tokens INCLUDES cached tokens (and cache_write_tokens on GPT-6+).
     const cached = usage.input_tokens_details?.cached_tokens ?? 0;
-    st.usage = { input_uncached: (usage.input_tokens ?? 0) - cached, input_cached: cached, input_cache_write: 0,
+    const cacheWrite = usage.input_tokens_details?.cache_write_tokens ?? 0;
+    st.usage = { input_uncached: (usage.input_tokens ?? 0) - cached - cacheWrite, input_cached: cached, input_cache_write: cacheWrite,
                  output: usage.output_tokens ?? 0 };
   }
 }

@@ -28,7 +28,7 @@ export function jobsHelp(): string {
     "  and atomic checkpoints under .gnomon-jobs/ (never perturbing .gnomon/ hash).",
     "",
     "  Subcommands:",
-    "    start \"<goal>\" [--role <r>] [--worktree] [--max-hours <h>] [--max-usd <n>] [--dir <path>] [--json]",
+    "    start \"<goal>\" [--role <r>] [--worktree] [--issue <url|num>] [--max-hours <h>] [--max-usd <n>] [--dir <path>] [--json]",
     "    list [--dir <path>] [--json]",
     "    status <id> [--dir <path>] [--json]",
     "    logs <id> [--tail <n>] [--dir <path>]",
@@ -100,8 +100,30 @@ function detectChangedFiles(workDir: string): string[] {
   }
 }
 
+export interface IssueMeta {
+  title: string;
+  body: string;
+  url: string;
+}
+
 export interface JobSpawner {
   spawnDetached(argv: string[], cwd: string, logPath: string): number;
+  fetchIssue?(issueRef: string, cwd: string): IssueMeta;
+}
+
+function defaultFetchIssue(issueRef: string, cwd: string): IssueMeta {
+  const raw = execFileSync("gh", ["issue", "view", issueRef, "--json", "title,body,url"], {
+    cwd,
+    encoding: "utf8",
+    timeout: 15_000,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const parsed = JSON.parse(raw) as { title?: unknown; body?: unknown; url?: unknown };
+  return {
+    title: String(parsed.title ?? "").trim(),
+    body: String(parsed.body ?? "").trim(),
+    url: String(parsed.url ?? issueRef).trim(),
+  };
 }
 
 const defaultSpawner: JobSpawner = {
@@ -133,7 +155,7 @@ export async function cmdJobs(
     return 0;
   }
   const rest = argv.slice(1);
-  const valueFlags = new Set(["--dir", "--role", "--max-hours", "--max-usd", "--tail"]);
+  const valueFlags = new Set(["--dir", "--role", "--max-hours", "--max-usd", "--tail", "--issue"]);
   const dir = resolve(cwd, readFlag(rest, "--dir") ?? ".");
   const asJson = hasFlag(rest, "--json");
   const pos = positionalArgs(rest, valueFlags);
@@ -208,8 +230,22 @@ export async function cmdJobs(
   }
 
   if (sub === "start") {
-    const goal = pos.join(" ").trim();
-    if (!goal) { console.error('gnomon jobs start: provide a goal string, e.g. gnomon jobs start "Fix all failing tests"'); return 1; }
+    const issueRef = readFlag(rest, "--issue")?.trim();
+    let issueUrl: string | undefined;
+    let goal = pos.join(" ").trim();
+    if (issueRef) {
+      let meta: IssueMeta;
+      try {
+        meta = (spawner.fetchIssue ?? defaultFetchIssue)(issueRef, dir);
+      } catch (err) {
+        console.error(`gnomon jobs start: failed to fetch issue "${issueRef}": ${(err as Error).message}`);
+        return 10;
+      }
+      issueUrl = meta.url;
+      const issueBlock = `Issue: ${meta.title} (${meta.url})\n\n${meta.body.slice(0, 4000)}`;
+      goal = goal ? `${goal}\n\n${issueBlock}` : `Resolve GitHub issue:\n${issueBlock}`;
+    }
+    if (!goal) { console.error('gnomon jobs start: provide a goal string or --issue <url|num>, e.g. gnomon jobs start "Fix all failing tests"'); return 1; }
     const role = readFlag(rest, "--role") ?? "implement";
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/.test(role)) {
       console.error(`gnomon jobs start: invalid --role "${role}"`);
@@ -218,7 +254,7 @@ export async function cmdJobs(
     const maxHours = Math.max(0.1, Math.min(48, Number(readFlag(rest, "--max-hours") ?? "8") || 8));
     const maxUsdRaw = readFlag(rest, "--max-usd");
     const maxUsd = maxUsdRaw ? Number(maxUsdRaw) : undefined;
-    const useWorktree = hasFlag(rest, "--worktree");
+    const useWorktree = hasFlag(rest, "--worktree") || Boolean(issueRef);
     const id = newJobId();
     const jdir = jobDir(dir, id);
     mkdirSync(jdir, { recursive: true });
@@ -265,6 +301,7 @@ export async function cmdJobs(
       logPath,
       maxHours,
       maxUsd,
+      ...(issueUrl ? { issueUrl } : {}),
       attempt: 1,
       step: 0,
       verifyStatus: "pending",

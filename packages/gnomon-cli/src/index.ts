@@ -3232,6 +3232,7 @@ export const CLI_COMMANDS: ReadonlyArray<{ name: string; aliases?: string[] }> =
   { name: "acp" },
   { name: "loop", aliases: ["loops"] },
   { name: "jobs" },
+  { name: "adapter" },
   { name: "tui" },
   { name: "migrate" },
   { name: "update", aliases: ["upgrade"] },
@@ -3586,7 +3587,8 @@ Commands:
     A deterministic shell guard runs first; only a tripped guard may reach a
     model. The crontab entry is machine-local and never enters the surface.
 
-  jobs [start "<goal>"|list|status <id>|logs <id>|stop <id>|resume <id>] [--worktree] [--max-hours <h>] [--dir <path>] [--json]
+  jobs [start "<goal>"|list|status <id>|logs <id>|stop <id>|resume <id>] [--worktree] [--issue <url|num>] [--max-hours <h>] [--dir <path>] [--json]
+  adapter [list|t3|orca] [--thorough] [--write] [--dir <path>] [--json]
     Durable 4-24h background runs with optional isolated git worktrees and
     atomic checkpoints under .gnomon-jobs/ (never perturbing .gnomon/ hash).
     Resume interrupted runs from their last checkpoint and worktree state.
@@ -4042,6 +4044,12 @@ async function main(): Promise<void> {
       const { cmdJobs } = await import("./jobs.js");
       const at = process.argv.indexOf("jobs", 2);
       process.exitCode = await cmdJobs(process.argv.slice(at + 1));
+      return;
+    }
+    case "adapter": {
+      const { cmdAdapter } = await import("./adapter.js");
+      const at = process.argv.indexOf("adapter", 2);
+      process.exitCode = await cmdAdapter(process.argv.slice(at + 1));
       return;
     }
     case "tui":

@@ -650,6 +650,7 @@
       <div class="card">
         <h2>Live Remote Terminal &amp; Approvals</h2>
         <p id="live-node-sub">Select a paired node above to stream its active session, approve pending diffs/calls, or steer it from your phone.</p>
+        <div id="node-fleet-panels" style="margin-top:0.75rem;font-size:0.82rem;color:var(--muted);"></div>
         <div id="live-approvals-box" class="mesh-list" hidden></div>
         <div id="live-terminal-box" class="term-box" hidden></div>
         <div id="live-steer-row" class="row" hidden>
@@ -929,6 +930,7 @@
     let currentId = null;
     let TextStreamerClass = null;
     let tf = null;
+    let activeStopping = null;
 
     async function ensureTf() {
       if (tf) return tf;
@@ -974,34 +976,85 @@
         } catch (err) {
           self.postMessage({ type: "error", message: String(err && err.message ? err.message : err) });
         }
+      } else if (msg.type === "abort") {
+        if (activeStopping && typeof activeStopping.interrupt === "function") {
+          activeStopping.interrupt();
+        }
       } else if (msg.type === "generate") {
         if (!pipe) {
           self.postMessage({ type: "gen_error", message: "Local model is not loaded yet." });
           return;
         }
         try {
+          const detectRepetitionLoop = (txt) => {
+            const words = String(txt || "").trim().split(/\s+/).filter(Boolean);
+            if (words.length < 12) return null;
+            for (let n = 3; n <= 10; n++) {
+              if (words.length < n * 3) continue;
+              const a = words.slice(-n).join(" ").toLowerCase();
+              const b = words.slice(-n * 2, -n).join(" ").toLowerCase();
+              const c = words.slice(-n * 3, -n * 2).join(" ").toLowerCase();
+              if (a === b && b === c) {
+                return words.slice(0, -n * 2).join(" ");
+              }
+            }
+            return null;
+          };
+          const StoppingCls = tf && tf.InterruptableStoppingCriteria;
+          activeStopping = StoppingCls ? new StoppingCls() : null;
           let emitted = "";
+          let loopTrimmed = null;
           const streamer = new TextStreamerClass(pipe.tokenizer, {
             skip_prompt: true,
             skip_special_tokens: true,
             callback_function: (tok) => {
+              if (loopTrimmed !== null) return;
               emitted += tok;
+              const trimmed = detectRepetitionLoop(emitted);
+              if (trimmed !== null) {
+                loopTrimmed = trimmed;
+                if (activeStopping && typeof activeStopping.interrupt === "function") activeStopping.interrupt();
+                self.postMessage({ type: "token", text: trimmed });
+                return;
+              }
               self.postMessage({ type: "token", text: emitted });
             }
           });
-          const out = await pipe(msg.messages, {
-            max_new_tokens: msg.maxTokens || 160,
-            do_sample: false,
-            repetition_penalty: 1.2,
+          const genOpts = {
+            max_new_tokens: msg.maxTokens || 180,
+            do_sample: true,
+            temperature: 0.6,
+            top_p: 0.9,
+            top_k: 40,
+            repetition_penalty: 1.15,
+            no_repeat_ngram_size: 4,
+            ...(activeStopping ? { stopping_criteria: [activeStopping] } : {}),
             streamer
-          });
-          let finalText = emitted;
+          };
+          let out;
+          try {
+            out = await pipe(msg.messages, genOpts);
+          } catch (optErr) {
+            // Fallback for runtimes/models that reject optional sampling keys
+            out = await pipe(msg.messages, {
+              max_new_tokens: msg.maxTokens || 180,
+              do_sample: true,
+              temperature: 0.7,
+              top_p: 0.9,
+              repetition_penalty: 1.15,
+              ...(activeStopping ? { stopping_criteria: [activeStopping] } : {}),
+              streamer
+            });
+          }
+          let finalText = loopTrimmed !== null ? loopTrimmed : emitted;
           if (!finalText && Array.isArray(out) && out[0] && out[0].generated_text) {
             const gen = out[0].generated_text;
             finalText = Array.isArray(gen) ? String(gen[gen.length - 1]?.content || "") : String(gen);
           }
-          self.postMessage({ type: "done", text: finalText.trim() });
+          activeStopping = null;
+          self.postMessage({ type: "done", text: finalText.trim(), loopStopped: loopTrimmed !== null });
         } catch (err) {
+          activeStopping = null;
           self.postMessage({ type: "gen_error", message: String(err && err.message ? err.message : err) });
         }
       }
@@ -1375,6 +1428,9 @@
     if (!text) return;
     if (generating) {
       if (remoteAbort) { remoteAbort.abort(); remoteAbort = null; }
+      if (activeBackend === "ondevice" && llmWorker) {
+        llmWorker.postMessage({ type: "abort" });
+      }
       return;
     }
     if (activeBackend === "none") {
@@ -1396,9 +1452,29 @@
     const t0 = performance.now();
     setBusy(true);
 
+    const isBadHistory = (m) => {
+      if (!m || m.greeting) return true;
+      const txt = String(m.text || "");
+      return (
+        txt === "Thinking…" ||
+        txt.startsWith("Local generation error:") ||
+        txt.startsWith("Node error:") ||
+        txt.startsWith("Sent to ")
+      );
+    };
+    const historyCap = activeBackend === "ondevice" ? 4 : 6;
     const wireMsgs = [
       { role: "system", content: activeUseCasePrompt },
-      ...chatHistory.slice(0, -1).filter((m) => !m.greeting).slice(-6).map((m) => ({ role: m.role, content: m.text }))
+      ...chatHistory
+        .slice(0, -1)
+        .filter((m) => !isBadHistory(m))
+        .slice(-historyCap)
+        .map((m) => ({
+          role: m.role,
+          content: m.role === "assistant" && activeBackend === "ondevice"
+            ? String(m.text || "").slice(0, 400)
+            : String(m.text || "")
+        }))
     ];
 
     if (activeBackend === "node" && getActiveNode()) {
