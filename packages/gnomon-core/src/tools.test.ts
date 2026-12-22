@@ -3764,3 +3764,130 @@ describe("selfKillNote — a shell its own pkill -f ended", () => {
     expect(out.content).toContain("pkill -f '[n]ever_reached_marker'");
   });
 });
+
+describe("HF leaderboard ergonomics: progress collapse, closest lines, compact edit preview, fallback git identity", () => {
+  it("collapses bare \\r overwrites and long progress-bar runs before truncation", () => {
+    const raw = [
+      "Building crates...",
+      "Downloading 10%\rDownloading 45%\rDownloading 100%",
+      "Running phase 2...",
+      "Progress: 10% [==]",
+      "Progress: 25% [====]",
+      "Progress: 50% [========]",
+      "Progress: 75% [============]",
+      "Progress: 100% [================]",
+      "error[E0308]: mismatched types",
+    ].join("\n");
+    const out = tools.collapseProgressOutput(raw);
+    expect(out).not.toContain("Downloading 10%");
+    expect(out).toContain("Downloading 100%");
+    expect(out).toContain("progress updates collapsed");
+    expect(out).toContain("Progress: 10% [==]");
+    expect(out).toContain("Progress: 100% [================]");
+    expect(out).toContain("error[E0308]: mismatched types");
+  });
+
+  it("finds closest matching lines on failed edit without noise for unrelated needles", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gnomon-closest-"));
+    try {
+      const target = join(dir, "app.ts");
+      writeFileSync(
+        target,
+        [
+          "export function computeTotal(items: number[]): number {",
+          "  let sum = 0;",
+          "  for (const item of items) {",
+          "    sum += item;",
+          "  }",
+          "  return sum;",
+          "}",
+        ].join("\n") + "\n"
+      );
+      const nearMiss = await executeTool(
+        "edit",
+        {
+          path: "app.ts",
+          old_text: "  for (const item of items) {\n    sum += item * 2;\n  }",
+          new_text: "  return items.reduce((a, b) => a + b, 0);",
+        },
+        ctx({ root: dir }),
+        offered
+      );
+      expect(nearMiss.code).toBe(TOOL_FAILED);
+      expect(nearMiss.content).toContain("old_text not found in app.ts.");
+      expect(nearMiss.content).toContain("Closest lines in app.ts:");
+      expect(nearMiss.content).toContain("for (const item of items)");
+
+      const unrelated = await executeTool(
+        "edit",
+        { path: "app.ts", old_text: "zzz_totally_absent_token_999", new_text: "x" },
+        ctx({ root: dir }),
+        offered
+      );
+      expect(unrelated.code).toBe(TOOL_FAILED);
+      expect(unrelated.content).toBe("old_text not found in app.ts. It must match exactly, including indentation.");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("returns compact 1-indexed changed-lines preview only when showChangedLines is enabled", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gnomon-preview-"));
+    try {
+      const target = join(dir, "calc.ts");
+      writeFileSync(target, "line1\nconst x = 1;\nline3\n");
+      const off = await executeTool(
+        "edit",
+        { path: "calc.ts", old_text: "const x = 1;", new_text: "const x = 2;" },
+        ctx({ root: dir }),
+        offered
+      );
+      expect(off.code).toBe(TOOL_OK);
+      expect(off.content).toBe("Edited calc.ts (+1 −1).");
+
+      const on = await executeTool(
+        "edit",
+        { path: "calc.ts", old_text: "const x = 2;", new_text: "const x = 3;" },
+        ctx({ root: dir, showChangedLines: true }),
+        offered
+      );
+      expect(on.code).toBe(TOOL_OK);
+      expect(on.content).toContain("Edited calc.ts (+1 −1).");
+      expect(on.content).toContain("2 | const x = 3;");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("adds non-overriding fallback git identity only when host has no configured user.name", () => {
+    const base = { PATH: "/usr/bin" };
+    const bare = tools.withFallbackGitIdentity(base, false);
+    expect(bare.GIT_AUTHOR_NAME).toBe("gnomon");
+    expect(bare.GIT_AUTHOR_EMAIL).toBe("gnomon@local");
+    expect(bare.GIT_COMMITTER_NAME).toBe("gnomon");
+    expect(bare.GIT_COMMITTER_EMAIL).toBe("gnomon@local");
+
+    const withEnv = tools.withFallbackGitIdentity({ ...base, GIT_AUTHOR_NAME: "Alice", GIT_AUTHOR_EMAIL: "a@b.c" }, false);
+    expect(withEnv.GIT_AUTHOR_NAME).toBe("Alice");
+    expect(withEnv.GIT_AUTHOR_EMAIL).toBe("a@b.c");
+    expect(withEnv.GIT_COMMITTER_NAME).toBe("gnomon");
+
+    const configured = tools.withFallbackGitIdentity(base, true);
+    expect(configured.GIT_AUTHOR_NAME).toBeUndefined();
+    expect(configured.GIT_COMMITTER_NAME).toBeUndefined();
+  });
+
+  it("StreamCapture collapses progress bars before head/tail slicing", () => {
+    const cap = new tools.StreamCapture(ctx({ maxOutputBytes: 400 }), "test-progress");
+    const lines = [
+      "starting build",
+      ...Array.from({ length: 10 }, (_, i) => `compiling ${i * 10}%`),
+      "final error: boom",
+    ].join("\n");
+    cap.push(Buffer.from(lines, "utf8"));
+    const out = cap.text();
+    expect(out).toContain("starting build");
+    expect(out).toContain("progress updates collapsed");
+    expect(out).toContain("final error: boom");
+  });
+});

@@ -971,6 +971,12 @@ export interface ToolDef {
    * docs/CONTRACTS.md §34.
    */
   soft_timeout?: string;
+  /**
+   * On the `edit` declaration only: when `true`, a successful non-hashline edit
+   * appends a compact 1-indexed snippet of the changed lines (capped at 800
+   * chars), saving a follow-up `read` turn on long-horizon SWE tasks.
+   */
+  show_changed_lines?: boolean;
 }
 
 /** System prompt template */

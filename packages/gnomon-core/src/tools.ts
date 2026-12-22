@@ -1207,6 +1207,48 @@ export function commandEnv(
   return ctx.containerNative ? { ...env, ...CONTAINER_ENV } : env;
 }
 
+let cachedHasGitIdentity: boolean | undefined;
+
+/**
+ * Check once per process whether git already has a configured `user.name`.
+ * Exported reset helper is only for tests.
+ */
+export function _resetGitIdentityCache(): void {
+  cachedHasGitIdentity = undefined;
+}
+
+function hostHasGitUserIdentity(): boolean {
+  if (cachedHasGitIdentity !== undefined) return cachedHasGitIdentity;
+  try {
+    const r = spawnSync("git", ["config", "--get", "user.name"], {
+      encoding: "utf8",
+      timeout: 2000,
+    });
+    cachedHasGitIdentity = r.status === 0 && (r.stdout ?? "").trim().length > 0;
+  } catch {
+    cachedHasGitIdentity = false;
+  }
+  return cachedHasGitIdentity;
+}
+
+/**
+ * Add non-overriding fallback `GIT_AUTHOR_*` / `GIT_COMMITTER_*` variables
+ * when neither the environment nor git config defines a user identity (common
+ * in bare CI / benchmark containers where `git commit` otherwise wastes a turn).
+ */
+export function withFallbackGitIdentity(
+  env: NodeJS.ProcessEnv,
+  hasConfiguredIdentity: boolean = hostHasGitUserIdentity()
+): NodeJS.ProcessEnv {
+  if (hasConfiguredIdentity) return env;
+  const out = { ...env };
+  if (!out.GIT_AUTHOR_NAME) out.GIT_AUTHOR_NAME = "gnomon";
+  if (!out.GIT_AUTHOR_EMAIL) out.GIT_AUTHOR_EMAIL = "gnomon@local";
+  if (!out.GIT_COMMITTER_NAME) out.GIT_COMMITTER_NAME = "gnomon";
+  if (!out.GIT_COMMITTER_EMAIL) out.GIT_COMMITTER_EMAIL = "gnomon@local";
+  return out;
+}
+
 export interface ToolContext {
   /** Needed by `skill`, which writes inside .gnomon/ */
   config?: GnomonConfig;
@@ -1353,6 +1395,11 @@ export interface ToolContext {
    * Absent or `default` is edit as it always was.
    */
   editVariant?: EditMode;
+  /**
+   * Opt-in `[tools.edit] show_changed_lines = true`: append a compact (≤800
+   * char) 1-indexed preview of changed lines on successful non-hashline edits.
+   */
+  showChangedLines?: boolean;
   /**
    * Whether the agent may write inside `.gnomon/` this session. Absent =
    * `strict` = the surface is human-only (the default, and the pillar).
@@ -1633,15 +1680,179 @@ export class StreamCapture {
       this.flushed = true;
       this.add(this.dec.end());
     }
-    if (!this.over) return this.buf;
-    const tail = this.tail.slice(-this.tailKeep);
-    const dropped = Math.max(0, this.total - Buffer.byteLength(this.head) - Buffer.byteLength(tail));
+    if (!this.over) return collapseProgressOutput(this.buf);
+    const tail = collapseProgressOutput(this.tail.slice(-this.tailKeep));
+    const head = collapseProgressOutput(this.head);
+    const dropped = Math.max(0, this.total - Buffer.byteLength(head) - Buffer.byteLength(tail));
     const saved = this.writer?.end() ?? null;
     const where = saved
       ? ` The first ${saved.bytes} of ${this.total} bytes are saved at ${saved.rel}${saved.capped ? " (the file stops at its size cap)" : ""} — \`grep\` that path for what you need rather than running the command again.`
       : ` No copy could be saved, so narrow the command instead.`;
-    return `${this.head}\n… [${dropped} bytes dropped from the middle — this is the start and the end of the output, not all of it.${where}]\n${tail}`;
+    return `${head}\n… [${dropped} bytes dropped from the middle — this is the start and the end of the output, not all of it.${where}]\n${tail}`;
   }
+}
+
+const PROGRESS_LINE_RE =
+  /^\s*(?:[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏|/\\\-*]+\s*)?(?:.*?\b\d{1,3}(?:\.\d+)?%(?:\s|$|\]|\)|,).*|[=\-#>█▓▒░]{4,}.*|\.{5,}.*)$/;
+
+/**
+ * Collapse carriage-return (`\r`) progress bar overwrites and repeated
+ * progress-only lines BEFORE head/tail truncation so real error lines stay
+ * visible inside the output budget.
+ */
+export function collapseProgressOutput(text: string): string {
+  if (!text.includes("\r") && !text.includes("%")) return text;
+  const normalized = text.replace(/\r\n/g, "\n");
+  const rawLines = normalized.split("\n");
+  const cleaned = rawLines.map((line) => {
+    if (!line.includes("\r")) return line;
+    const parts = line.split("\r").filter((p) => p.length > 0);
+    return parts.length > 0 ? parts[parts.length - 1]! : "";
+  });
+
+  const out: string[] = [];
+  let i = 0;
+  while (i < cleaned.length) {
+    if (PROGRESS_LINE_RE.test(cleaned[i]!)) {
+      let j = i + 1;
+      while (j < cleaned.length && PROGRESS_LINE_RE.test(cleaned[j]!)) j++;
+      const runLen = j - i;
+      if (runLen >= 4) {
+        out.push(cleaned[i]!);
+        out.push(`… [${runLen - 2} progress updates collapsed]`);
+        out.push(cleaned[j - 1]!);
+      } else {
+        for (let k = i; k < j; k++) out.push(cleaned[k]!);
+      }
+      i = j;
+      continue;
+    }
+    out.push(cleaned[i]!);
+    i++;
+  }
+  return out.join("\n");
+}
+
+function tokenizeLine(s: string): string[] {
+  return s.toLowerCase().match(/[a-z0-9_]+/g) ?? [];
+}
+
+/**
+ * Find the closest matching contiguous line window in `fileText` for a failed
+ * `edit` needle, formatted as 1-indexed `  <lineNo> | <line>` lines with 1 line
+ * of surrounding context (capped at `maxChars`). Returns `null` when nothing
+ * clears the similarity threshold (0.35), avoiding misleading noise.
+ */
+export function findClosestLines(
+  fileText: string,
+  needle: string,
+  maxChars = 800
+): string | null {
+  const fileLines = fileText.replace(/\r\n/g, "\n").split("\n");
+  const needleLines = needle
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter((l) => l.length > 0);
+  if (needleLines.length === 0 || fileLines.length === 0) return null;
+
+  const winSize = Math.min(Math.max(1, needleLines.length), 12, fileLines.length);
+  const needleTokens = new Set<string>();
+  for (const nl of needleLines) for (const t of tokenizeLine(nl)) needleTokens.add(t);
+  const normFile = fileLines.map((l) => l.replace(/\s+/g, " ").trim().toLowerCase());
+  const fileTokSets = fileLines.map((l) => new Set(tokenizeLine(l)));
+  const lowerNeedle = needleLines.map((l) => l.toLowerCase());
+
+  let bestScore = 0;
+  let bestStart = -1;
+
+  for (let start = 0; start <= fileLines.length - winSize; start++) {
+    let score = 0;
+    const winNorm = normFile.slice(start, start + winSize);
+    // Line ratio: fraction of needle lines matching or closely contained in window.
+    let lineHits = 0;
+    for (const nl of lowerNeedle) {
+      if (winNorm.some((fl) => fl === nl || (nl.length >= 3 && fl.length >= 3 && (fl.includes(nl) || nl.includes(fl))))) {
+        lineHits++;
+      }
+    }
+    const lineRatio = lineHits / lowerNeedle.length;
+
+    if (needleTokens.size > 0) {
+      const winTokens = new Set<string>();
+      for (let k = start; k < start + winSize; k++) {
+        for (const t of fileTokSets[k]!) winTokens.add(t);
+      }
+      let inter = 0;
+      for (const t of needleTokens) if (winTokens.has(t)) inter++;
+      const union = needleTokens.size + winTokens.size - inter;
+      const jaccard = union > 0 ? inter / union : 0;
+      score = 0.5 * jaccard + 0.5 * lineRatio;
+    } else {
+      score = lineRatio;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestStart = start;
+    }
+  }
+
+  if (bestStart < 0 || bestScore < 0.35) return null;
+  const from = Math.max(0, bestStart - 1);
+  const to = Math.min(fileLines.length, bestStart + winSize + 1);
+  const pad = String(to).length;
+  const rendered: string[] = [];
+  let used = 0;
+  for (let idx = from; idx < to; idx++) {
+    const line = `  ${String(idx + 1).padStart(pad)} | ${fileLines[idx]!}`;
+    if (used > 0 && used + line.length + 1 > maxChars) {
+      rendered.push("  …");
+      break;
+    }
+    rendered.push(line);
+    used += line.length + 1;
+  }
+  const out = rendered.join("\n");
+  return out.length > maxChars ? out.slice(0, maxChars - 1) + "…" : out;
+}
+
+/**
+ * Format a compact 1-indexed preview of the newly inserted/replaced lines in
+ * `after` (capped at `maxChars`), matching `oppi-v2`'s edit output ergonomics.
+ */
+export function formatChangedLinesPreview(
+  after: string,
+  newText: string,
+  maxChars = 800
+): string {
+  const normAfter = after.replace(/\r\n/g, "\n");
+  const normNew = newText.replace(/\r\n/g, "\n");
+  if (!normNew) return "";
+  const idx = normAfter.indexOf(normNew);
+  if (idx < 0) return "";
+  const startLine = normAfter.slice(0, idx).split("\n").length;
+  const lines = normNew.replace(/\n$/, "").split("\n");
+  const pad = String(startLine + lines.length - 1).length;
+  const out: string[] = [];
+  let used = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const entry = `  ${String(startLine + i).padStart(pad)} | ${lines[i]!}`;
+    if (used > 0 && used + entry.length + 1 > maxChars) {
+      out.push(`  … (${lines.length - i} more lines)`);
+      break;
+    }
+    out.push(entry);
+    used += entry.length + 1;
+  }
+  const text = out.join("\n");
+  return text.length > maxChars ? text.slice(0, maxChars - 1) + "…" : text;
+}
+
+/** Resolve opt-in `[tools.edit] show_changed_lines = true` from tools.toml. */
+export function resolveEditShowChangedLines(config: GnomonConfig): boolean {
+  const decl = (config.tools?.tools ?? []).find((t) => t.name === "edit");
+  return decl?.show_changed_lines === true;
 }
 
 /** What `read` refuses before it would ask or touch the filesystem. */
@@ -5218,7 +5429,7 @@ async function bashTool(
       cwd: ctx.root,
       // The marker that says the agent is running this (AGENT_SESSION_ENV),
       // and under exec = "os" the per-call temp dir (osSandboxPlan).
-      env: osPlan ? commandEnv(ctx, osPlan.env) : commandEnv(ctx),
+      env: withFallbackGitIdentity(osPlan ? commandEnv(ctx, osPlan.env) : commandEnv(ctx)),
       // stdin closed, stdout/stderr piped. An inherited stdin pipe that nobody
       // ever writes to makes any command that reads stdin block until the tool
       // timeout kills it -- `cat` with no argument, an npm prompt, a git
@@ -5753,7 +5964,7 @@ export class JobTable {
     }
     const proc = spawn(s.shellBin, ["-c", s.spawned], {
       cwd: ctx.root,
-      env: commandEnv(ctx),
+      env: withFallbackGitIdentity(commandEnv(ctx)),
       // stdin closed, as in kill mode, unless the call asked for
       // `interactive: true`: then a pipe `job send` writes to.
       stdio: [s.interactive ? "pipe" : "ignore", "pipe", "pipe"],
@@ -8267,15 +8478,17 @@ async function editTool(
     }
     const f = fuzzyEdit(before, oldTextRaw, newTextRaw);
     if (!f.ok) {
+      const baseContent =
+        f.why === "ambiguous"
+          ? `old_string matches ${f.hits} places in ${path} once ${f.tier === "whitespace" ? "whitespace is" : "whitespace and indentation are"} ignored, ` +
+            `and an ambiguous match is refused. Add surrounding context.`
+          : f.why === "blank"
+            ? `old_string is blank, so it identifies no place in ${path}.`
+            : `old_string not found in ${path}, exactly or with whitespace and indentation ignored. Read the file and copy the text to replace.`;
+      const closest = f.why === "not_found" ? findClosestLines(before, oldTextRaw) : null;
       return {
         code: TOOL_FAILED,
-        content:
-          f.why === "ambiguous"
-            ? `old_string matches ${f.hits} places in ${path} once ${f.tier === "whitespace" ? "whitespace is" : "whitespace and indentation are"} ignored, ` +
-              `and an ambiguous match is refused. Add surrounding context.`
-            : f.why === "blank"
-              ? `old_string is blank, so it identifies no place in ${path}.`
-              : `old_string not found in ${path}, exactly or with whitespace and indentation ignored. Read the file and copy the text to replace.`,
+        content: closest ? `${baseContent}\n\nClosest lines in ${path}:\n${closest}` : baseContent,
         summary: f.why === "ambiguous" ? `edit ${path} — ${f.hits} matches (${f.tier})` : `edit ${path} — no match`,
       };
     }
@@ -8285,9 +8498,11 @@ async function editTool(
     tier = "exact";
   }
   if (!compat && hits === 0) {
+    const closest = findClosestLines(before, oldTextRaw);
+    const base = `old_text not found in ${path}. It must match exactly, including indentation.`;
     return {
       code: TOOL_FAILED,
-      content: `old_text not found in ${path}. It must match exactly, including indentation.`,
+      content: closest ? `${base}\n\nClosest lines in ${path}:\n${closest}` : base,
       summary: `edit ${path} — no match`,
     };
   }
@@ -8357,19 +8572,25 @@ async function editTool(
 
   try {
     writeModelFile(ctx, abs, after);
+    const preview =
+      !hashline && ctx.showChangedLines ? formatChangedLinesPreview(after, newTextRaw) : "";
+    const previewSuffix = preview ? `\n${preview}` : "";
     if (tier !== undefined && tier !== "exact") {
       return {
         code: TOOL_OK,
         content:
           `Edited ${path} (+${added} −${removed}). Matched with ` +
-          `${tier === "whitespace" ? "whitespace" : "whitespace and indentation"} differences ignored.`,
+          `${tier === "whitespace" ? "whitespace" : "whitespace and indentation"} differences ignored.` +
+          previewSuffix,
         summary: `edit ${path} (+${added} −${removed}) [${tier}]`,
         edit_tier: tier,
       };
     }
     return {
       code: TOOL_OK,
-      content: `Edited ${path} (+${added} −${removed}).` + (hashline ? refreshedAnchorsNote(after, anchorRegions) : ""),
+      content:
+        `Edited ${path} (+${added} −${removed}).` +
+        (hashline ? refreshedAnchorsNote(after, anchorRegions) : previewSuffix),
       summary: `edit ${path} (+${added} −${removed})`,
       ...(tier ? { edit_tier: tier } : {}),
     };

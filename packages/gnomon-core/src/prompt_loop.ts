@@ -132,7 +132,7 @@ import { RecordGuard, describeChanges, type TamperFinding } from "./record_guard
 import { pinSandbox, applySandboxPin, describeLoosening, type SandboxPin } from "./sandbox_pin.js";
 import { pinCredentials, holdCredentials, heldNotice, type CredentialPin } from "./credential_pin.js";
 import { StallSignals, STALL_SIGNAL_PATTERNS, normalizeCommand, type StallSignalCounters } from "./stall_signals.js";
-import { JobTable, scratchDirs, statSnapshot, statChangedPaths } from "./tools.js";
+import { JobTable, resolveEditShowChangedLines, scratchDirs, statSnapshot, statChangedPaths } from "./tools.js";
 import { resolveSandboxProfile, sandboxProfileRecord } from "./sandbox_profile.js";
 import { auditSecretsInRoot, secretsInRootRecord, surfaceFindingsFor } from "./secrets_in_root.js";
 import { acquireRunLock } from "./run_lock.js";
@@ -7074,6 +7074,7 @@ async function agenticTurn(
     // undeclared surface builds the context it always did.
     ...(packageIndex.length > 0 ? { packageIndex } : {}),
     ...(editVariant === "compat" || editVariant === "hashline" ? { editVariant } : {}),
+    ...(resolveEditShowChangedLines(config) ? { showChangedLines: true } : {}),
     ...(jobs ? { jobs } : {}),
     // Turn-scoped: a command that blocked once will block again, and the loop
     // owns the lifetime of that fact.
