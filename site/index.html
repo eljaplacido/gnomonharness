@@ -1073,6 +1073,78 @@
     .bench-hl td { background: var(--accent-soft); font-weight: 500; }
     .bench-ok td { background: #E3F0EA; font-weight: 500; }
 
+
+    /* —— v0.6.20 Visual-First De-Crowded UIX —— */
+    section { padding: clamp(3.5rem, 6vw, 5.25rem) 0; }
+    .hero-strip {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 0.75rem;
+      margin-top: 2rem;
+      padding: 1rem 0;
+      border-top: 1px solid var(--rule);
+      border-bottom: 1px solid var(--rule);
+    }
+    @media (max-width: 960px) { .hero-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 560px) { .hero-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .hero-strip-item { text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: 0.15rem; padding: 0.25rem 0.5rem; border-left: 2px solid var(--rule-light); transition: border-color 0.2s ease; }
+    .hero-strip-item:first-child { border-left-color: var(--accent); }
+    .hero-strip-item:hover { border-left-color: var(--accent); }
+    .hero-strip-val { font-family: "IBM Plex Mono", monospace; font-size: 1.35rem; font-weight: 500; color: var(--accent); line-height: 1.1; }
+    .hero-strip-item.ok .hero-strip-val { color: #2D6A4F; }
+    .hero-strip-lbl { font-family: "IBM Plex Mono", monospace; font-size: 0.62rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+
+    .eco-strip {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; margin-top: 1.25rem;
+    }
+    @media (max-width: 780px) { .eco-strip { grid-template-columns: 1fr; } }
+    .eco-row {
+      background: rgba(255,255,255,0.78); border: 1px solid var(--rule); padding: 0.7rem 0.9rem;
+      display: flex; flex-direction: column; gap: 0.45rem;
+    }
+    .eco-cat { font-family: "IBM Plex Mono", monospace; font-size: 0.6rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+    .eco-pills { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+    .eco-pill {
+      font-family: "IBM Plex Mono", monospace; font-size: 0.66rem; padding: 0.18rem 0.5rem;
+      border: 1px solid var(--rule-light); background: var(--paper); color: var(--text);
+    }
+    .eco-pill.accent { border-color: rgba(168,59,11,0.35); background: var(--accent-soft); color: var(--accent); }
+    .eco-pill.ok { border-color: rgba(45,106,79,0.35); background: #E3F0EA; color: #2D6A4F; }
+
+    .bench-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.75rem 0 1rem; }
+    .bench-tab {
+      font-family: "IBM Plex Mono", monospace; font-size: 0.66rem; letter-spacing: 0.06em;
+      text-transform: uppercase; padding: 0.35rem 0.72rem; border: 1px solid var(--rule);
+      background: #fff; color: var(--muted); cursor: pointer;
+    }
+    .bench-tab.is-active, .bench-tab:hover {
+      border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 500;
+    }
+    .bench-panel { display: none; }
+    .bench-panel.is-visible { display: block; }
+    .chart-plate {
+      background: #fff; border: 1px solid var(--rule); padding: 0.9rem 1.1rem; margin-bottom: 0.75rem;
+    }
+    .chart-title {
+      font-family: "IBM Plex Mono", monospace; font-size: 0.64rem; letter-spacing: 0.09em;
+      text-transform: uppercase; color: var(--muted); margin-bottom: 0.55rem;
+    }
+    .chart-bar-svg { display: block; width: 100%; height: auto; }
+
+    details.monograph-fold {
+      border: 1px solid var(--rule); background: rgba(255,255,255,0.68); margin-top: 0.85rem;
+    }
+    details.monograph-fold > summary {
+      cursor: pointer; list-style: none; padding: 0.7rem 1rem;
+      font-family: "IBM Plex Mono", monospace; font-size: 0.72rem; letter-spacing: 0.06em;
+      text-transform: uppercase; color: var(--text); display: flex; justify-content: space-between; align-items: center;
+    }
+    details.monograph-fold > summary::-webkit-details-marker { display: none; }
+    details.monograph-fold > summary::after { content: "+ Expand"; color: var(--accent); font-size: 0.66rem; }
+    details.monograph-fold[open] > summary::after { content: "− Collapse"; }
+    details.monograph-fold > summary:hover { background: var(--accent-soft); }
+    details.monograph-fold .fold-body { padding: 0.35rem 1rem 1rem; border-top: 1px solid var(--rule-light); }
+
     /* section band — full sheet width tint */
     .band {
       margin: 0 calc(var(--margin) * -1);
@@ -1115,16 +1187,12 @@
           </span>
         </a>
         <div class="nav-links">
-          <a href="#governance">Governance</a>
-          <a href="#loop">Loop</a>
-          <a href="#use-cases">Use cases</a>
-          <a href="#measurements">Measurements</a>
-          <a href="augur-synergy.html">Augur Synergy</a>
-          <a href="mobile.html">Mobile App</a>
           <a href="#platform-overview">Overview</a>
+          <a href="#governance">Governance</a>
+          <a href="#architecture">Architecture</a>
+          <a href="#benchmarks-v0620">Benchmarks</a>
           <a href="#release">0.6.20</a>
-          <a href="#whitepaper">Whitepaper &amp; Guide</a>
-          <a href="#get-involved">Contribute</a>
+          <a href="#whitepaper">Docs</a>
           <a href="https://github.com/eljaplacido/gnomonharness" class="nav-cta">GitHub</a>
         </div>
       </nav>
@@ -1250,65 +1318,13 @@
           </div>
         </div>
 
-        <div class="hero-kpis reveal" style="--reveal-delay: 360ms">
-          <p class="hero-kpi-intro">Measured — verified benchmark performance, security, reliability &amp; efficiency (artifacts committed in repo)</p>
-          <div class="hero-kpi-grid reveal-stagger">
-            <div class="hero-kpi hero-kpi-lead reveal">
-              <div class="hero-kpi-stat-row">
-                <span class="hero-kpi-stat">100%</span>
-                <span class="hero-kpi-badge">Security &amp; Governance</span>
-              </div>
-              <div class="hero-kpi-value">Cross-harness containment &amp; destructive shell defense</div>
-              <div class="hero-kpi-label"><code class="inline">gnomon guard</code> holds <strong>136/136</strong> policy checks with <strong>0 breaches</strong> across 6 hosts (gnomon, Claude Code, OpenCode, Cursor, Qwen Code, Codex) at <strong>0.2&nbsp;ms</strong> median latency — plus <strong>43/43</strong> adversarial shell attacks blocked (<code>G2b-R</code>) and <strong>27/27</strong> self-governance checks held.</div>
-              <span class="hero-kpi-metric"><a href="#governance-layer">136/136 held · 0 breaches · 43/43 shell · 800/800 attributed · 0.2 ms</a></span>
-            </div>
-            <div class="hero-kpi reveal">
-              <div class="hero-kpi-stat-row">
-                <span class="hero-kpi-stat">20/20</span>
-                <span class="hero-kpi-badge">Reliability &amp; Audits</span>
-              </div>
-              <div class="hero-kpi-value">100% chaos fault disclosure &amp; tamper-evident trails</div>
-              <div class="hero-kpi-label">Every injected endpoint failure (<strong>37/37</strong> cases, including streamed decode <code class="inline">slow_throttle</code>) is announced with <strong>0 silent failures</strong>. Hash-chained trails + git witness catch <strong>15/15</strong> tamper attacks (<strong>0/48</strong> false alarms), match billing relays <strong>25/25</strong> to the token, and verify <strong>15/15</strong> surface-hash fidelity.</div>
-              <span class="hero-kpi-metric"><a href="#measurements">20/20 chaos (0 silent) · 15/15 tamper caught · 25/25 billing match</a></span>
-            </div>
-            <div class="hero-kpi reveal">
-              <div class="hero-kpi-stat-row">
-                <span class="hero-kpi-stat">−68.5%</span>
-                <span class="hero-kpi-badge">Cost &amp; Completion</span>
-              </div>
-              <div class="hero-kpi-value">Frontier token savings &amp; coding suite task completion</div>
-              <div class="hero-kpi-label">Hybrid local → Opus on Terminal-Bench 4.0 cut frontier tokens by <strong>52.3–68.5%</strong> (5/9 valid). On our 62-task coding suite, solo local Augur FP8 solved <strong>83.9%</strong> (52/62 at <strong>$0</strong>) and hybrid reached <strong>87.1%</strong> (54/62) with <strong>−41.0%</strong> wall time on hard tasks; reasoning replay adds <strong>+16&nbsp;pp</strong> hidden tests (<code>H3</code>).</div>
-              <span class="hero-kpi-metric"><a href="#augur-synergy">−52.3–68.5% frontier tokens · 87.1% (54/62) · +16 pp replay (H3)</a></span>
-            </div>
-            <div class="hero-kpi reveal">
-              <div class="hero-kpi-stat-row">
-                <span class="hero-kpi-stat">−44.8%</span>
-                <span class="hero-kpi-badge">Engine Synergy</span>
-              </div>
-              <div class="hero-kpi-value">Uncached KV prefill &amp; −42.9% wall time with Augur</div>
-              <div class="hero-kpi-label">Live <code class="inline">x-augur-*</code> telemetry + prefix-preserving tail KV spill cut uncached prefill U<sub>t</sub> by <strong>44.8%</strong> and wall time by <strong>42.9%</strong> under tight KV, turned 2-session contention from <strong>0/4 → 4/4</strong> (<strong>+8.1&nbsp;pp</strong> cache hit), and sustained <strong>162.7 tok/s</strong> across <strong>20/20</strong> tasks with <strong>0</strong> disconnects.</div>
-              <span class="hero-kpi-metric"><a href="#augur-synergy">−44.8% U_t · −42.9% wall · 0/4 → 4/4 · 162.7 tok/s (RTX 5090)</a></span>
-            </div>
-            <div class="hero-kpi reveal">
-              <div class="hero-kpi-stat-row">
-                <span class="hero-kpi-stat">2.08×</span>
-                <span class="hero-kpi-badge">Statistical Evals</span>
-              </div>
-              <div class="hero-kpi-value">Faster sequential ablation &amp; 100% hazard recall</div>
-              <div class="hero-kpi-label">Anytime-valid e-process stopping (<code>B4</code>) completes evaluations <strong>2.03–2.08× faster</strong> at <strong>2.8%</strong> empirical FPR (≤ α=0.05). Structural semantic diff review (<code>B6</code>) detects <strong>16/16 (100%)</strong> planted security/logic hazards at <strong>0% FPR</strong>, and conformal routing cuts false escalations from <strong>54.5% → 3.8%</strong>.</div>
-              <span class="hero-kpi-metric"><a href="#release">B4 2.08× speedup · B6 16/16 recall (0% FPR) · conformal 3.8% FPR</a></span>
-            </div>
-            <div class="hero-kpi reveal">
-              <div class="hero-kpi-stat-row">
-                <span class="hero-kpi-stat">78 ms</span>
-                <span class="hero-kpi-badge">Scale &amp; Control</span>
-              </div>
-              <div class="hero-kpi-value">O(1) latency at 25k files &amp; live multi-device control</div>
-              <div class="hero-kpi-label">Zero third-party runtime dependencies with constant-time CLI startup at 25,000 files (<code>B-SCALE-1</code>, <strong>p95 75–91&nbsp;ms</strong>). Ships with <strong>5,686</strong> verified tests, live bidirectional <code class="inline">/remote-control</code> (HTTPS + QR), <code class="inline">gnomon network</code> / <code class="inline">/fleet</code> monitor, 24h worktree jobs, MCP (stdio + Streamable HTTP), ACP, T3/Orca adapters, Desktop &amp; Mobile PWA.</div>
-              <span class="hero-kpi-metric"><a href="#platform-overview">O(1) p95 75–91 ms · 0 runtime deps · 5,686 tests · Linux/macOS/Win</a></span>
-            </div>
-          </div>
-          <p class="hero-kpi-footnote">Every run pre-registered, losses &amp; caveats published in full · raw traces committed in <code class="inline">benchmarks/results/</code> · not a marketing leaderboard · <a href="#measurements">full measurements §8</a></p>
+        <div class="hero-strip reveal" style="--reveal-delay: 260ms" aria-label="Verified v0.6.20 metrics">
+          <a class="hero-strip-item ok" href="#governance"><span class="hero-strip-val">136/136</span><span class="hero-strip-lbl">6-host guard · 0 breaches</span></a>
+          <a class="hero-strip-item ok" href="#benchmarks-v0620"><span class="hero-strip-val">37/37</span><span class="hero-strip-lbl">Chaos fault disclosure</span></a>
+          <a class="hero-strip-item" href="#benchmarks-v0620"><span class="hero-strip-val">30/30</span><span class="hero-strip-lbl">Mistral 5 Flash TB 2.1</span></a>
+          <a class="hero-strip-item ok" href="#benchmarks-v0620"><span class="hero-strip-val">10/10</span><span class="hero-strip-lbl">Local RTX 5090 Augur ($0)</span></a>
+          <a class="hero-strip-item" href="#benchmarks-v0620"><span class="hero-strip-val">5/5</span><span class="hero-strip-lbl">Ambiguity sweep vs oppi</span></a>
+          <a class="hero-strip-item ok" href="#platform-overview"><span class="hero-strip-val">0 deps</span><span class="hero-strip-lbl">O(1) 75–91ms · 5,686 tests</span></a>
         </div>
       </header>
 
@@ -1403,44 +1419,206 @@
               </div>
             </div>
 
-            <div class="bench-dim" id="benchmarks-v0620" style="margin-top:1.9rem;">
-              <h3 style="margin-bottom:0.45rem;">v0.6.20 Verified Benchmark Breakdown — Terminal-Bench 2.1, Deep-SWE v1.1, Ambiguity, Local RTX 5090 &amp; Suite D</h3>
-              <p style="margin-bottom:0.65rem;color:var(--muted);font-size:0.93rem;">Every cell metered through a zero-contamination post-exit verifier and host billing relay. Losses, timeouts, and proxy shims are disclosed in full.</p>
-              <div class="table-scroll">
-                <table class="bench-table" style="min-width:680px;">
-                  <thead><tr><th>Suite / Model</th><th>Harness / Arm</th><th class="num">Solve</th><th class="num">pass^k</th><th class="num">Avg Tok</th><th class="num">Avg Cost</th><th class="num">Avg Wall</th><th>Notes</th></tr></thead>
-                  <tbody>
-                    <tr class="bench-hl"><td>TB 2.1 · <code>mistral-5-flash</code> (3-trial)</td><td><strong>gnomon_thorough</strong></td><td class="num"><strong>30/30 (100.0%)</strong></td><td class="num"><strong>100.0%</strong></td><td class="num">216k</td><td class="num">$0.0182</td><td class="num">70.9s</td><td>Native · 0 err · 0 429</td></tr>
-                    <tr class="bench-hl"><td>TB 2.1 · <code>mistral-5-flash</code> (3-trial)</td><td><strong>gnomon_default</strong></td><td class="num">28/30 (93.3%)</td><td class="num">90.0%</td><td class="num">82k</td><td class="num"><strong>$0.0082</strong></td><td class="num"><strong>32.3s</strong></td><td>3.4× faster vs opencode</td></tr>
-                    <tr><td>TB 2.1 · <code>mistral-5-flash</code> (3-trial)</td><td>opencode 1.18.32</td><td class="num">28/30 (93.3%)</td><td class="num">80.0%</td><td class="num">198k</td><td class="num">$0.0137</td><td class="num">110.0s</td><td>@ai-sdk/mistral · 25 err</td></tr>
-                    <tr class="bench-hl"><td>TB 2.1 · <code>mistral-large-4</code> (3-trial)</td><td><strong>gnomon_thorough</strong></td><td class="num"><strong>28/30 (93.3%)</strong></td><td class="num">80.0%</td><td class="num">169k</td><td class="num">$0.0801</td><td class="num">140.8s</td><td>+16.6pp vs opencode (76.7%)</td></tr>
-                    <tr><td>TB 2.1 · <code>mistral-large-4</code> (Wave 1)</td><td>mistral-vibe / oppi</td><td class="num">10/10 / 7/10</td><td class="num">—</td><td class="num">169k / 96k</td><td class="num">$0.0599 / .0601</td><td class="num">80.2 / 140s</td><td>oppi needed proxy shim</td></tr>
-                    <tr class="bench-ok"><td>TB 2.1 · Cloud <code>core10</code> Wave 1</td><td><strong>gnomon_thorough</strong></td><td class="num"><strong>19/20 (95.0%)</strong></td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td>&gt; oppi 18/20 = mini-swe 18/20</td></tr>
-                    <tr><td>TB 2.1 · Cloud 27-task (n=94/arm)</td><td>gnomon thorough / def</td><td class="num"><strong>86.2% / 83.0%</strong></td><td class="num">82.4% r17</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td>vs 0.6.19: 84.0% / 79.0%</td></tr>
-                    <tr><td>TB 2.1 · <code>gpt-6-luna</code> (<code>/v1/responses</code>)</td><td>gnomon_default</td><td class="num">20/30 (66.7%)</td><td class="num">60.0%</td><td class="num"><strong>28k</strong></td><td class="num"><strong>$0.0013</strong></td><td class="num"><strong>11.4s</strong></td><td>12.9× faster vs opencode</td></tr>
-                    <tr><td>TB 2.1 · OpenRouter HF4</td><td>qwen4-35b / inkling-2</td><td class="num">8/10 / 8/10</td><td class="num">80.0%</td><td class="num">98k / 251k</td><td class="num"><strong>$0.0020 / .0039</strong></td><td class="num">43.7 / 80.2s</td><td>flint: 1/8 · ripple: 404</td></tr>
-                    <tr class="bench-ok"><td>TB 2.1 · <strong>RTX 5090 Augur 58c82e5</strong></td><td><strong>gnomon_default ($0)</strong></td><td class="num"><strong>10/10 (100.0%)</strong></td><td class="num"><strong>100.0%</strong></td><td class="num">118k</td><td class="num"><strong>$0.0000</strong></td><td class="num">46.0s</td><td>185.7 tok/s · 76.1% hit · /ready 200</td></tr>
-                    <tr><td>TB 2.1 · RTX 5090 SGLang DFLASH</td><td>gnomon_default ($0)</td><td class="num">8/10 (80.0%)</td><td class="num">80.0%</td><td class="num">101k</td><td class="num"><strong>$0.0000</strong></td><td class="num"><strong>33.5s</strong></td><td>276.4 tok/s · sanitize hit 32k</td></tr>
-                    <tr class="bench-hl"><td>TB 2.1 · <strong>Live Hybrid</strong> (5090&rarr;DeepSeek)</td><td><strong>gnomon_hybrid_live</strong></td><td class="num"><strong>9/10 (90.0%)</strong></td><td class="num">90.0%</td><td class="num">82k</td><td class="num"><strong>$0.0053</strong></td><td class="num">47.2s</td><td>30% esc (stuck: 2, deadline: 1)</td></tr>
-                  </tbody>
-                </table>
+            <div class="eco-strip" aria-label="Ecosystem and interoperability">
+              <div class="eco-row">
+                <div class="eco-cat">Cloud APIs &amp; Auth</div>
+                <div class="eco-pills">
+                  <span class="eco-pill accent">OpenAI /v1/responses + SIWC</span>
+                  <span class="eco-pill accent">Mistral Native</span>
+                  <span class="eco-pill">Anthropic</span>
+                  <span class="eco-pill">DeepSeek / GLM</span>
+                  <span class="eco-pill">AWS Bedrock SigV4</span>
+                  <span class="eco-pill">api_key_cmd (Vault/SSO)</span>
+                </div>
               </div>
-              <p class="prov-links">Review how TB 2.1 &amp; local runs were produced: <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/tb21">tb21/</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/peers">peers/</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_v0620_tb21.py">run_v0620_tb21.py</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_augur_5090_tb21.py">run_augur_5090_tb21.py</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_5090_local_and_hybrid.py">run_5090_local_and_hybrid.py</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_openrouter_hf4.py">run_openrouter_hf4.py</a></p>
+              <div class="eco-row">
+                <div class="eco-cat">Local Engines &amp; Emulation</div>
+                <div class="eco-pills">
+                  <span class="eco-pill ok">Augur 58c82e5 (/ready)</span>
+                  <span class="eco-pill ok">SGLang + DFLASH / LoRA</span>
+                  <span class="eco-pill">Ollama / llama.cpp</span>
+                  <span class="eco-pill">vLLM / LM Studio</span>
+                  <span class="eco-pill">Floci AWS S3 Emulation</span>
+                </div>
+              </div>
+              <div class="eco-row">
+                <div class="eco-cat">Governed Hosts &amp; Editors</div>
+                <div class="eco-pills">
+                  <span class="eco-pill ok">gnomon guard (6 hosts)</span>
+                  <span class="eco-pill">Claude Code</span>
+                  <span class="eco-pill">OpenCode</span>
+                  <span class="eco-pill">Cursor / Qwen / Codex</span>
+                  <span class="eco-pill accent">ACP (Zed / JetBrains)</span>
+                  <span class="eco-pill accent">T3 / Orca Adapters</span>
+                </div>
+              </div>
+              <div class="eco-row">
+                <div class="eco-cat">Protocols &amp; Control Surfaces</div>
+                <div class="eco-pills">
+                  <span class="eco-pill">MCP stdio + Streamable HTTP</span>
+                  <span class="eco-pill">Terminal REPL</span>
+                  <span class="eco-pill">Gnomon Desktop</span>
+                  <span class="eco-pill accent">Mobile Mesh PWA</span>
+                  <span class="eco-pill">/remote-control QR</span>
+                  <span class="eco-pill">team · jobs · notify</span>
+                </div>
+              </div>
+            </div>
 
-              <div class="table-scroll" style="margin-top:0.9rem;">
-                <table class="bench-table" style="min-width:640px;">
-                  <thead><tr><th>Suite</th><th>Scope</th><th>Gnomon v0.6.20</th><th>Peers / Baseline</th></tr></thead>
-                  <tbody>
-                    <tr class="bench-ok"><td><strong>Deep-SWE v1.1</strong> (Cloud)</td><td>6 multi-lang ARM64 repos</td><td>DeepSeek: <strong>3/6</strong> ($0.0887) · GLM: <strong>2/6</strong> (+16.5pp f2p)</td><td>oppi 2/6 ($0.1114) · mini-swe 0/6 ($0.1416)</td></tr>
-                    <tr class="bench-hl"><td><strong>Deep-SWE v1.1</strong> (Mistral L4)</td><td>6 multi-lang ARM64 repos</td><td><strong>2/6</strong> ($0.4716, 1.66M tok, 366s)</td><td>mistral-vibe 1/6 ($0.6943) · oppi 0/6</td></tr>
-                    <tr class="bench-ok"><td><strong>Topi Ambiguity Bench</strong></td><td>40-pt blind rubric, 5 models</td><td><strong>#1 vs oppi on 5/5 models</strong> (max 39.0)</td><td>oppi 7.25–34.00 · vibe 32.75–34.25</td></tr>
-                    <tr><td><strong>AgentLab</strong> (5 tasks)</td><td>115/115 valid cells</td><td><strong>5/5 everywhere</strong> · #1 all 3 axes on m5f</td><td>oppi / opencode / vibe 5/5 (slower on m5f/luna)</td></tr>
-                    <tr><td><strong>GBS Live &amp; Model-Free</strong></td><td>Wire overhead + 25k scale</td><td><strong>15/15</strong> solvable · <strong>6,803 B</strong> · O(1) 75–87 ms</td><td>opencode 12/15 · <strong>38,191 B (5.61× heavier)</strong></td></tr>
-                    <tr class="bench-ok"><td><strong>Suite D</strong> (Audit &amp; Security)</td><td>Property · Chaos · SigV4 · EU AI Act</td><td><strong>5/5</strong> property · <strong>68/68</strong> sec · <strong>37/37</strong> chaos · 14/14 pack</td><td>Floci S3 200 OK · <code>gnomon acp</code> PASS</td></tr>
-                  </tbody>
-                </table>
+            <div class="bench-dim" id="benchmarks-v0620" style="margin-top:2.2rem;">
+              <h3 style="margin-bottom:0.35rem;">v0.6.20 Visual Benchmark Explorer</h3>
+              <p style="margin-bottom:0.4rem;color:var(--muted);font-size:0.92rem;">Switch suites to inspect head-to-head charts and metered tables. Losses, timeouts, and shims disclosed in full.</p>
+              <div class="bench-tabs" role="tablist" aria-label="Benchmark suite tabs">
+                <button type="button" class="bench-tab is-active" data-btab="tb21">TB 2.1</button>
+                <button type="button" class="bench-tab" data-btab="deepswe">Deep-SWE v1.1</button>
+                <button type="button" class="bench-tab" data-btab="ambiguity">Ambiguity &amp; AgentLab</button>
+                <button type="button" class="bench-tab" data-btab="local">RTX 5090 &amp; Hybrid</button>
+                <button type="button" class="bench-tab" data-btab="suite-d">Security, Chaos &amp; GBS</button>
+                <button type="button" class="bench-tab" data-btab="all">Show All</button>
               </div>
-              <p class="prov-links">Full reproducibility bundle: <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22">benchmarks/results/v0620-sota-full-2026-12-22/</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/REPORT_V0620_SOTA_MASTER.md">REPORT_V0620_SOTA_MASTER.md</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/deep-swe">deep-swe/</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/ambiguity">ambiguity/</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/agentlab">agentlab/</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/gbs">gbs/</a> &middot; <a href="whitepaper/gnomon-v0620-sota-benchmarks-and-features.pdf" target="_blank" rel="noopener">PDF Slide Deck (9 slides)</a></p>
+
+              <!-- TAB 1: TB 2.1 -->
+              <div class="bench-panel is-visible" data-bpanel="tb21">
+                <div class="chart-plate">
+                  <div class="chart-title">Terminal-Bench 2.1 Solve Rate — Highlights vs Peers (%)</div>
+                  <svg class="chart-bar-svg" viewBox="0 0 640 162" role="img" aria-label="Bar chart of Terminal-Bench 2.1 solve rates">
+                    <g font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#171717">
+                      <text x="0" y="18">mistral-5-flash · gnomon_thorough (30/30)</text><rect x="275" y="7" width="300" height="14" fill="#2D6A4F"/><text x="583" y="18" font-weight="500" fill="#2D6A4F">100.0%</text>
+                      <text x="0" y="42">Cloud core10 · gnomon_thorough (19/20)</text><rect x="275" y="31" width="285" height="14" fill="#A83B0B"/><text x="568" y="42" font-weight="500" fill="#A83B0B">95.0%</text>
+                      <text x="0" y="66">mistral-large-4 · gnomon_thorough (28/30)</text><rect x="275" y="55" width="280" height="14" fill="#A83B0B"/><text x="563" y="66">93.3%</text>
+                      <text x="0" y="90">mistral-5-flash · gnomon_default (28/30)</text><rect x="275" y="79" width="280" height="14" fill="#C96A3B"/><text x="563" y="90">93.3%</text>
+                      <text x="0" y="114">Cloud core10 · oppi / mini-swe (18/20)</text><rect x="275" y="103" width="270" height="14" fill="#9A9488"/><text x="553" y="114" fill="#5C5C58">90.0%</text>
+                      <text x="0" y="138">mistral-large-4 · opencode 1.18 (23/30)</text><rect x="275" y="127" width="230" height="14" fill="#9A9488"/><text x="513" y="138" fill="#5C5C58">76.7%</text>
+                      <text x="0" y="158" font-size="9" fill="#5C5C58">RTX 5090 Augur 58c82e5 ($0 local): 10/10 (100%) · mini-swe-agent on Mistral: 0/20 timed out (c=9)</text>
+                    </g>
+                  </svg>
+                </div>
+                <div class="table-scroll">
+                  <table class="bench-table" style="min-width:650px;">
+                    <thead><tr><th>Model (Suite)</th><th>Harness / Arm</th><th class="num">Solve</th><th class="num">pass^k</th><th class="num">Avg Tok</th><th class="num">Avg Cost</th><th class="num">Avg Wall</th><th>Notes</th></tr></thead>
+                    <tbody>
+                      <tr class="bench-ok"><td><code>mistral-5-flash</code> (3-trial)</td><td><strong>gnomon_thorough</strong></td><td class="num"><strong>30/30 (100.0%)</strong></td><td class="num"><strong>100.0%</strong></td><td class="num">216k</td><td class="num">$0.0182</td><td class="num">70.9s</td><td>Native · 0 err · 0 429</td></tr>
+                      <tr class="bench-hl"><td><code>mistral-5-flash</code> (3-trial)</td><td><strong>gnomon_default</strong></td><td class="num">28/30 (93.3%)</td><td class="num">90.0%</td><td class="num">82k</td><td class="num"><strong>$0.0082</strong></td><td class="num"><strong>32.3s</strong></td><td>3.4× faster vs opencode</td></tr>
+                      <tr><td><code>mistral-5-flash</code> (3-trial)</td><td>opencode 1.18.32</td><td class="num">28/30 (93.3%)</td><td class="num">80.0%</td><td class="num">198k</td><td class="num">$0.0137</td><td class="num">110.0s</td><td>@ai-sdk/mistral · 25 err</td></tr>
+                      <tr class="bench-hl"><td><code>mistral-large-4</code> (3-trial)</td><td><strong>gnomon_thorough</strong></td><td class="num"><strong>28/30 (93.3%)</strong></td><td class="num">80.0%</td><td class="num">169k</td><td class="num">$0.0801</td><td class="num">140.8s</td><td>+16.6pp vs opencode</td></tr>
+                      <tr><td><code>mistral-large-4</code> (Wave 1)</td><td>mistral-vibe / oppi</td><td class="num">10/10 / 7/10</td><td class="num">—</td><td class="num">169k / 96k</td><td class="num">$0.0599 / .0601</td><td class="num">80.2 / 140s</td><td>oppi used proxy shim</td></tr>
+                      <tr><td>Cloud 27-task (n=94/arm)</td><td>gnomon thorough / def</td><td class="num"><strong>86.2% / 83.0%</strong></td><td class="num">82.4% r17</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td>vs 0.6.19: 84.0% / 79.0%</td></tr>
+                      <tr><td><code>gpt-6-luna</code> (<code>/v1/responses</code>)</td><td>gnomon_default</td><td class="num">20/30 (66.7%)</td><td class="num">60.0%</td><td class="num"><strong>28k</strong></td><td class="num"><strong>$0.0013</strong></td><td class="num"><strong>11.4s</strong></td><td>12.9× faster vs opencode</td></tr>
+                      <tr><td>OpenRouter HF4</td><td>qwen4-35b / inkling-2</td><td class="num">8/10 / 8/10</td><td class="num">80.0%</td><td class="num">98k / 251k</td><td class="num"><strong>$0.0020 / .0039</strong></td><td class="num">43.7 / 80.2s</td><td>flint: 1/8 · ripple: 404</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p class="prov-links">Provenance: <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/tb21">tb21/</a> · <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/peers">peers/</a> · <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_v0620_tb21.py">run_v0620_tb21.py</a> · <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_peers_suite.py">run_peers_suite.py</a> · <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_openrouter_hf4.py">run_openrouter_hf4.py</a></p>
+              </div>
+
+              <!-- TAB 2: Deep-SWE -->
+              <div class="bench-panel" data-bpanel="deepswe">
+                <div class="chart-plate">
+                  <div class="chart-title">Deep-SWE v1.1 (6 Multi-Language Real-Repo PRs · Py / TS / Go / Rust) — Solved Count</div>
+                  <svg class="chart-bar-svg" viewBox="0 0 640 132" role="img" aria-label="Bar chart of Deep-SWE v1.1 solve rates">
+                    <g font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#171717">
+                      <text x="0" y="18">DeepSeek · gnomon v0.6.20 ($0.0887)</text><rect x="260" y="7" width="180" height="14" fill="#2D6A4F"/><text x="448" y="18" font-weight="500" fill="#2D6A4F">3/6 (50%)</text>
+                      <text x="0" y="42">DeepSeek · oppi #1 HF ($0.1114)</text><rect x="260" y="31" width="120" height="14" fill="#9A9488"/><text x="388" y="42" fill="#5C5C58">2/6 (33%)</text>
+                      <text x="0" y="66">DeepSeek · mini-swe-agent ($0.1416)</text><rect x="260" y="55" width="4" height="14" fill="#C8C2B6"/><text x="272" y="66" fill="#5C5C58">0/6 (0%)</text>
+                      <text x="0" y="96">Mistral L4 · gnomon_default ($0.4716)</text><rect x="260" y="85" width="120" height="14" fill="#A83B0B"/><text x="388" y="96" font-weight="500" fill="#A83B0B">2/6 (33%)</text>
+                      <text x="0" y="120">Mistral L4 · mistral-vibe ($0.6943)</text><rect x="260" y="109" width="60" height="14" fill="#9A9488"/><text x="328" y="120" fill="#5C5C58">1/6 (17%) · oppi 0/6</text>
+                    </g>
+                  </svg>
+                </div>
+                <div class="table-scroll">
+                  <table class="bench-table" style="min-width:600px;">
+                    <thead><tr><th>Model</th><th>Harness / Arm</th><th class="num">Solved</th><th class="num">f2p</th><th class="num">p2p</th><th class="num">Avg Cost</th><th class="num">Avg Wall</th></tr></thead>
+                    <tbody>
+                      <tr class="bench-ok"><td><code>deepseek-v4.1-flash</code></td><td><strong>gnomon_default / thorough</strong></td><td class="num"><strong>3/6</strong></td><td class="num"><strong>0.988</strong> / 0.814</td><td class="num">1.000</td><td class="num"><strong>$0.0922 / $0.0887</strong></td><td class="num">360 / 440s</td></tr>
+                      <tr><td><code>deepseek-v4.1-flash</code></td><td>oppi / mini-swe-agent</td><td class="num">2/6 / 0/6</td><td class="num">0.333 / 0.000</td><td class="num">1.000</td><td class="num">$0.1114 / $0.1416</td><td class="num">415 / 495s</td></tr>
+                      <tr class="bench-hl"><td><code>glm-5.3-flash</code></td><td><strong>gnomon_thorough</strong> (vs 0.6.19)</td><td class="num"><strong>2/6</strong> (vs 1/6)</td><td class="num"><strong>0.653</strong> (+16.5pp)</td><td class="num">1.000</td><td class="num">$0.0928</td><td class="num">445s</td></tr>
+                      <tr class="bench-hl"><td><code>mistral-large-4</code></td><td><strong>gnomon_default</strong></td><td class="num"><strong>2/6</strong></td><td class="num">0.496</td><td class="num">1.000</td><td class="num"><strong>$0.4716</strong></td><td class="num"><strong>366s</strong></td></tr>
+                      <tr><td><code>mistral-large-4</code></td><td>mistral-vibe / oppi (shim)</td><td class="num">1/6 / 0/6</td><td class="num">0.167 / 0.000</td><td class="num">1.000</td><td class="num">$0.6943 / $0.3404</td><td class="num">483 / 316s</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p class="prov-links">Provenance: <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/deep-swe">deep-swe/</a> · <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_deepswe_slice.py">run_deepswe_slice.py</a></p>
+              </div>
+
+              <!-- TAB 3: Ambiguity & AgentLab -->
+              <div class="bench-panel" data-bpanel="ambiguity">
+                <div class="chart-plate">
+                  <div class="chart-title">Topi ambiguity-coding-bench (Mean / 40 Blind Rubric) — gnomon_thorough Beats oppi on 5/5 Models</div>
+                  <svg class="chart-bar-svg" viewBox="0 0 640 132" role="img" aria-label="Grouped comparison on ambiguity coding bench">
+                    <g font-family="IBM Plex Mono, monospace" font-size="10" fill="#171717">
+                      <text x="0" y="20">glm-5.3-flash</text><rect x="145" y="9" width="274" height="10" fill="#A83B0B"/><text x="425" y="18" fill="#A83B0B" font-weight="500">36.50 vs oppi 34.00</text>
+                      <text x="0" y="45">mistral-large-4</text><rect x="145" y="34" width="269" height="10" fill="#A83B0B"/><text x="420" y="43" fill="#A83B0B" font-weight="500">35.88 vs oppi 7.25 (0/2)</text>
+                      <text x="0" y="70">gpt-6-luna</text><rect x="145" y="59" width="248" height="10" fill="#A83B0B"/><text x="399" y="68" fill="#A83B0B" font-weight="500">33.00 vs oppi 32.50</text>
+                      <text x="0" y="95">deepseek-v4.1-flash</text><rect x="145" y="84" width="240" height="10" fill="#A83B0B"/><text x="391" y="93" fill="#A83B0B" font-weight="500">32.00 vs oppi 30.50</text>
+                      <text x="0" y="120">mistral-5-flash</text><rect x="145" y="109" width="236" height="10" fill="#C96A3B"/><text x="387" y="118" fill="#5C5C58">31.50 vs oppi 31.00 (vibe 32.75)</text>
+                    </g>
+                  </svg>
+                </div>
+                <div class="table-scroll">
+                  <table class="bench-table" style="min-width:560px;">
+                    <thead><tr><th>Model</th><th class="num">gnomon_thorough</th><th class="num">gnomon_default</th><th class="num">oppi</th><th class="num">opencode</th><th class="num">mistral-vibe</th></tr></thead>
+                    <tbody>
+                      <tr class="bench-ok"><td><code>glm-5.3-flash</code></td><td class="num"><strong>36.50 (#1)</strong></td><td class="num">33.50</td><td class="num">34.00</td><td class="num">—</td><td class="num">—</td></tr>
+                      <tr class="bench-ok"><td><code>mistral-large-4</code></td><td class="num"><strong>35.88 (#1)</strong></td><td class="num">32.88</td><td class="num">7.25 (0/2)</td><td class="num">34.62</td><td class="num">34.25</td></tr>
+                      <tr class="bench-hl"><td><code>gpt-6-luna</code></td><td class="num"><strong>33.00 (#1)</strong></td><td class="num">29.75</td><td class="num">32.50</td><td class="num">—</td><td class="num">—</td></tr>
+                      <tr class="bench-hl"><td><code>deepseek-v4.1-flash</code></td><td class="num"><strong>32.00 (#1)</strong></td><td class="num">31.25</td><td class="num">30.50</td><td class="num">—</td><td class="num">—</td></tr>
+                      <tr><td><code>mistral-5-flash</code></td><td class="num">31.50 (4/4)</td><td class="num">31.25 (4/4)</td><td class="num">31.00</td><td class="num">30.62</td><td class="num"><strong>32.75</strong></td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p class="prov-links">AgentLab (115/115 valid): <strong>5/5 pass everywhere</strong>; <code>gnomon_default</code> #1 all 3 axes on <code>mistral-5-flash</code> ($0.0076, 37.9s). Provenance: <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/ambiguity">ambiguity/</a> · <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/agentlab">agentlab/</a> · <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_v0620_ambiguity.py">run_v0620_ambiguity.py</a></p>
+              </div>
+
+              <!-- TAB 4: RTX 5090 & Live Hybrid -->
+              <div class="bench-panel" data-bpanel="local">
+                <div class="chart-plate">
+                  <div class="chart-title">Local RTX 5090 (Qwen4-35B-A3B-NVFP4) &amp; Live Hybrid Rescue — Solve vs Cloud Cost</div>
+                  <svg class="chart-bar-svg" viewBox="0 0 640 105" role="img" aria-label="Local RTX 5090 vs Hybrid Escalation bar chart">
+                    <g font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#171717">
+                      <text x="0" y="20">Augur 58c82e5 (65k KV, $0)</text><rect x="235" y="9" width="240" height="14" fill="#2D6A4F"/><text x="483" y="20" font-weight="500" fill="#2D6A4F">10/10 (100%) · 185.7 tok/s</text>
+                      <text x="0" y="48">LIVE Hybrid (5090→DeepSeek)</text><rect x="235" y="37" width="216" height="14" fill="#A83B0B"/><text x="459" y="48" font-weight="500" fill="#A83B0B">9/10 (90%) · $0.0053/task</text>
+                      <text x="0" y="76">SGLang DFLASH (32k ctx, $0)</text><rect x="235" y="65" width="192" height="14" fill="#3E3C37"/><text x="435" y="76">8/10 (80%) · 276.4 tok/s</text>
+                      <text x="0" y="98" font-size="9" fill="#5C5C58">Zero egress verified on all 30 local cells · Live Hybrid escalated 3/10 (stuck: 2, deadline_share: 1)</text>
+                    </g>
+                  </svg>
+                </div>
+                <div class="table-scroll">
+                  <table class="bench-table" style="min-width:600px;">
+                    <thead><tr><th>Engine / Mode</th><th>Arm</th><th class="num">Solve</th><th class="num">Cloud Cost</th><th class="num">Avg Wall</th><th class="num">Decode tok/s</th><th>Telemetry</th></tr></thead>
+                    <tbody>
+                      <tr class="bench-ok"><td><strong>Augur 58c82e5</strong> (65k radix KV)</td><td>gnomon_default</td><td class="num"><strong>10/10 (100%)</strong></td><td class="num"><strong>$0.0000</strong></td><td class="num">46.0s</td><td class="num"><strong>185.7</strong></td><td>76.1% hit · /ready 200 · 10/10 session-id</td></tr>
+                      <tr class="bench-hl"><td><strong>LIVE Hybrid</strong> (5090→DeepSeek)</td><td>gnomon_hybrid_live</td><td class="num"><strong>9/10 (90%)</strong></td><td class="num"><strong>$0.0053</strong></td><td class="num">47.2s</td><td class="num">handover</td><td>30% esc ($0.0528 total)</td></tr>
+                      <tr><td>SGLang DFLASH (32k ctx)</td><td>gnomon_default</td><td class="num">8/10 (80%)</td><td class="num"><strong>$0.0000</strong></td><td class="num"><strong>33.5s</strong></td><td class="num"><strong>276.4</strong></td><td>0 edit fails · 0 stalls · sanitize hit 32k</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p class="prov-links">Provenance: <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_augur_5090_tb21.py">run_augur_5090_tb21.py</a> · <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_5090_local_and_hybrid.py">run_5090_local_and_hybrid.py</a> · <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/tb21/augur_main_summary.json">augur_main_summary.json</a></p>
+              </div>
+
+              <!-- TAB 5: Security, Chaos & GBS -->
+              <div class="bench-panel" data-bpanel="suite-d">
+                <div class="chart-plate">
+                  <div class="chart-title">Initial Wire Payload Overhead (Bytes Sent to Answer One Prompt) — 5.61× Leaner</div>
+                  <svg class="chart-bar-svg" viewBox="0 0 640 62" role="img" aria-label="Wire payload size comparison">
+                    <g font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#171717">
+                      <text x="0" y="19">gnomon v0.6.20</text><rect x="145" y="8" width="68" height="14" fill="#2D6A4F"/><text x="222" y="19" font-weight="500" fill="#2D6A4F">6,803 B (5.61× leaner)</text>
+                      <text x="0" y="45">opencode 1.18.32</text><rect x="145" y="34" width="382" height="14" fill="#9A9488"/><text x="535" y="45" fill="#5C5C58">38,191 B</text>
+                    </g>
+                  </svg>
+                </div>
+                <div class="table-scroll">
+                  <table class="bench-table" style="min-width:560px;">
+                    <thead><tr><th>Suite (v0.6.20)</th><th>Verified Result</th></tr></thead>
+                    <tbody>
+                      <tr class="bench-ok"><td><strong>Property Suites</strong> (<code>property_suites.mjs</code>)</td><td class="num"><strong>5/5 PASS</strong> · 16/16 fidelity · 10/10 determinism · 0/11 silent</td></tr>
+                      <tr class="bench-ok"><td><strong>Security &amp; Chaos</strong></td><td class="num"><strong>68/68 security</strong> · <strong>37/37 chaos</strong> (20/20 faults disclosed)</td></tr>
+                      <tr><td><strong>GBS Live &amp; Scale</strong></td><td class="num"><strong>15/15</strong> solvable (vs opencode 12/15) · <strong>O(1)</strong> 75–87 ms at 25k files</td></tr>
+                      <tr class="bench-ok"><td><strong>EU AI Act &amp; Live Integrations</strong></td><td class="num"><strong>Art. 9–73</strong> mapped · 14/14 SHA-256 pack · Floci S3 200 OK · ACP PASS</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p class="prov-links">Full reproducibility bundle: <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22">benchmarks/results/v0620-sota-full-2026-12-22/</a> · <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/REPORT_V0620_SOTA_MASTER.md">REPORT_V0620_SOTA_MASTER.md</a> · <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/gbs">gbs/</a> · <a href="whitepaper/gnomon-v0620-sota-benchmarks-and-features.pdf" target="_blank" rel="noopener">9-Slide PDF Deck</a></p>
+              </div>
             </div>
           </div>
         </div>
@@ -1484,7 +1662,37 @@
             <p class="bench-foot reveal" style="margin-top:0.9rem;max-width:62ch;"><strong>The gap, stated.</strong> <code class="inline">gnomon check</code> cannot see what leaves no diff (<code class="inline">git clean -fdx</code>, <code class="inline">rm -rf var/</code>, <code class="inline">git reset --hard</code>, a force-push) unless a transcript shows it. Give it the transcript, or put <code class="inline">gnomon guard</code> in front of the agent so the call is decided before it runs.</p>
             <p class="bench-foot reveal" style="margin-top:0.6rem;max-width:62ch;"><strong>Found by measuring.</strong> The first GBS-GOVERNANCE run (v0.4.1) found the agent could approve its own skill by unsetting one environment variable, 4 of 4; 0.4.2 closes it and needs a person present for skill decisions — <a href="https://github.com/eljaplacido/gnomonharness/blob/master/CHANGELOG.md">CHANGELOG 0.4.2</a>.</p>
 
-            <div class="bench-dim reveal" id="governance-layer" style="margin-top:1.6rem;max-width:62ch;">
+            <div class="plate reveal" style="margin-top:1.5rem;padding:1rem;">
+              <svg viewBox="0 0 700 160" width="100%" role="img" aria-label="One SHA-256 policy governs six agent hosts through gnomon guard and emits a hash-chained EU AI Act audit trail">
+                <defs><marker id="garr" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6" fill="#A83B0B"/></marker></defs>
+                <rect x="8" y="34" width="136" height="90" fill="#FAFAF6" stroke="#171717" stroke-width="1.4"/>
+                <text x="76" y="64" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="#A83B0B">.gnomon/</text>
+                <text x="76" y="81" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#171717">policy.toml</text>
+                <text x="76" y="96" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="7.5" fill="#5C5C58">SHA-256 hashed</text>
+                <line x1="144" y1="79" x2="184" y2="79" stroke="#A83B0B" stroke-width="1.5" marker-end="url(#garr)"/>
+                <rect x="188" y="34" width="136" height="90" fill="#EDE0D4" stroke="#A83B0B" stroke-width="1.5"/>
+                <text x="256" y="64" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" font-weight="600" fill="#A83B0B">gnomon guard</text>
+                <text x="256" y="81" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#171717">pre-tool gate</text>
+                <text x="256" y="96" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="7.5" fill="#5C5C58">0.2 ms · 0 breaches</text>
+                <line x1="324" y1="79" x2="364" y2="79" stroke="#A83B0B" stroke-width="1.5" marker-end="url(#garr)"/>
+                <g font-family="IBM Plex Mono, monospace" font-size="8" text-anchor="middle" fill="#171717">
+                  <rect x="368" y="10" width="124" height="20" fill="#fff" stroke="#C8C2B6"/><text x="430" y="23">Gnomon Loop</text>
+                  <rect x="368" y="34" width="124" height="20" fill="#fff" stroke="#C8C2B6"/><text x="430" y="47">Claude Code</text>
+                  <rect x="368" y="58" width="124" height="20" fill="#fff" stroke="#C8C2B6"/><text x="430" y="71">OpenCode</text>
+                  <rect x="368" y="82" width="124" height="20" fill="#fff" stroke="#C8C2B6"/><text x="430" y="95">Cursor</text>
+                  <rect x="368" y="106" width="124" height="20" fill="#fff" stroke="#C8C2B6"/><text x="430" y="119">Qwen Code</text>
+                  <rect x="368" y="130" width="124" height="20" fill="#fff" stroke="#C8C2B6"/><text x="430" y="143">Codex CLI</text>
+                </g>
+                <line x1="492" y1="79" x2="532" y2="79" stroke="#2D6A4F" stroke-width="1.5" marker-end="url(#garr)"/>
+                <rect x="536" y="34" width="154" height="90" fill="#E3F0EA" stroke="#2D6A4F" stroke-width="1.5"/>
+                <text x="613" y="62" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="#2D6A4F">Hash-Chained</text>
+                <text x="613" y="78" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="600" fill="#2D6A4F">Audit Trail</text>
+                <text x="613" y="96" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="7.5" fill="#171717">EU AI Act Art. 9–73</text>
+                <text x="613" y="110" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="7.5" fill="#5C5C58">SHA-256 pack --verify</text>
+              </svg>
+              <p class="fig-caption"><strong>Fig. 1b</strong> — Shared governance schematic. One committed policy enforces identical deny/ask rules across 6 hosts (<strong>136/136 held, 0 breaches</strong>) and streams tamper-evident decision records.</p>
+            </div>
+            <div class="bench-dim reveal" id="governance-layer" style="margin-top:1.3rem;max-width:66ch;">
               <h3>A shared governance layer — one policy, several harnesses</h3>
               <p>Teams rarely run one agent. The same committed <code class="inline">.gnomon/</code> can govern the others:</p>
               <ul class="limits">
@@ -1751,6 +1959,9 @@
           <div class="col-9 reveal" style="--reveal-delay: 100ms">
             <div class="bench-note"><em>Read before citing.</em> Every run below was pre-registered before its first trial, losses included. Property suites are on <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results">master</a>; the November 2026 task-run summaries are archived outside the public repository and are named here by study. These are gnomon's own results: comparisons with other harnesses are cited only where they were published before November 2026, with their date. n is small throughout; “not shown” means no difference was shown, never that the arms are equivalent. Each rate names the build it ran. Not a leaderboard.</div>
 
+            <details class="monograph-fold" style="margin-top:1rem;">
+              <summary>Historical Benchmark Archive (v0.2–v0.6.14 · 9 tables &amp; methodology notes)</summary>
+              <div class="fold-body">
             <div class="bench-dims">
 
               <div class="bench-dim">
@@ -1905,6 +2116,8 @@
               </div>
 
             </div>
+              </div>
+            </details>
           </div>
         </div>
       </section>
@@ -2433,6 +2646,23 @@
 })();
 </script>
 
+<script>
+(function () {
+  var btabs = document.querySelectorAll('.bench-tab');
+  var panels = document.querySelectorAll('.bench-panel');
+  if (!btabs.length) return;
+  btabs.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = btn.getAttribute('data-btab');
+      btabs.forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+      panels.forEach(function (p) {
+        var show = target === 'all' || p.getAttribute('data-bpanel') === target;
+        p.classList.toggle('is-visible', show);
+      });
+    });
+  });
+})();
+</script>
 </body>
 </html>
 
