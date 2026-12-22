@@ -1134,6 +1134,60 @@ export function scaffoldTexts(choice: ModelChoice): Record<string, string> {
   return out;
 }
 
+const RECIPE_FLOCI_LOCAL = `# Opt-in local cloud verification recipe for Floci emulators (zero AWS/Azure/GCP/OCI cost).
+# Start only the emulators you need:
+#   docker run -d --rm -p 127.0.0.1:4566:4566 floci/floci
+#   docker run -d --rm -p 127.0.0.1:4577:4577 floci/floci-az
+#   docker run -d --rm -p 127.0.0.1:4588:4588 floci/floci-gcp
+#   docker run -d --rm -p 127.0.0.1:4599:4599 floci/floci-oci
+# Optional floci-ui HTTP MCP server in .gnomon/tools.toml:
+#   [mcp_servers.floci]
+#   transport = "http"
+#   url = "http://127.0.0.1:4566/mcp"
+description = "Verify cloud infrastructure or SDK changes against local Floci emulators"
+role = "implement"
+params = ["target"]
+steps = [
+  "Export AWS_ENDPOINT_URL=http://127.0.0.1:4566, AZURE_STORAGE_ENDPOINT=http://127.0.0.1:4577, STORAGE_EMULATOR_HOST=http://127.0.0.1:4588, and OCI_ENDPOINT=http://127.0.0.1:4599.",
+  "Apply and verify {{target}} strictly against the local emulator endpoints (never hit production accounts).",
+  "Capture the emulator verification output and clean up temporary test buckets/records.",
+]
+check = "gnomon doctor"
+`;
+
+const CLOUD_SAFE_DENY_ENTRIES = [
+  "  # Added by 'gnomon init --preset cloud-safe' — destructive cloud guardrails.",
+  "  '\\bterraform\\s+destroy\\b',",
+  "  '\\btofu\\s+destroy\\b',",
+  "  '\\baws\\s+\\S+\\s+delete-[a-z0-9-]+',",
+  "  '\\bgcloud\\s+.*\\bdelete\\b',",
+  "  '\\baz\\s+.*\\bdelete\\b',",
+  "  '\\boci\\s+.*\\bdelete\\b',",
+  "  '(?i)\\b(DROP\\s+TABLE|DROP\\s+DATABASE|TRUNCATE\\s+TABLE)\\b',",
+].join("\n");
+
+function applyCloudSafeRoles(roles: string): string {
+  const marker = "  '\\bgit\\s+branch\\b[^|;&]*\\s(-D\\b|--delete\\b|-d\\b[^|;&]*--force\\b)',\n]";
+  if (!roles.includes(marker)) {
+    throw new Error("init: the roles.toml template's bash_deny block changed shape; update applyCloudSafeRoles");
+  }
+  const replacement = marker.slice(0, -1) + CLOUD_SAFE_DENY_ENTRIES + "\n]";
+  return roles.replaceAll(marker, replacement);
+}
+
+const SKILL_CLOUD_SAFE = `+++
+name = "cloud-safe"
+description = "Verify cloud infra, IAM, and database changes locally (Floci/dry-run) before applying."
+version = "1"
++++
+
+# Cloud Safety & Local Emulation
+
+- Never run destructive cloud deletes or \`terraform destroy\` directly from an agent session.
+- Prefer local verification via Floci emulators (\`4566\` AWS, \`4577\` Azure, \`4588\` GCP, \`4599\` OCI) or dry-run/plan flags (\`terraform plan\`, \`--dry-run\`).
+- Use official cloud MCP servers over HTTPS (\`transport = "http"\`) with short-lived tokens (\`api_key_cmd\`) or scoped env vars (\`api_key_env\`).
+`;
+
 const SKILL_DEEP_VERIFICATION = `+++
 name = "deep verification and persistent regression tests"
 description = "When working on multi-file, UI, concurrency, or ambiguous specifications: persist regression tests, verify lifecycle invariants, and surface assumption forks"
@@ -1160,7 +1214,7 @@ roles = ["implement", "implementor", "coordinator", "plan", "critique"]
 // Scaffolding
 // ---------------------------------------------------------------------------
 
-export const INIT_PRESETS = ["default", "thorough"] as const;
+export const INIT_PRESETS = ["default", "thorough", "cloud-safe"] as const;
 export type InitPreset = (typeof INIT_PRESETS)[number];
 
 export interface InitOptions {
@@ -1460,6 +1514,15 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
     templates = [
       ...templates,
       { path: join("skills", "deep-verification.md"), content: SKILL_DEEP_VERIFICATION },
+    ];
+  } else if (preset === "cloud-safe") {
+    templates = templates.map((t) =>
+      t.path === "roles.toml" ? { ...t, content: applyCloudSafeRoles(t.content) } : t
+    );
+    templates = [
+      ...templates,
+      { path: join("recipes", "floci-local.toml"), content: RECIPE_FLOCI_LOCAL },
+      { path: join("skills", "cloud-safe.md"), content: SKILL_CLOUD_SAFE },
     ];
   }
 

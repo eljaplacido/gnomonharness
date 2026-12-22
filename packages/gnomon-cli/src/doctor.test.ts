@@ -302,4 +302,11 @@ describe("gnomon doctor: readonly_bash info hint", () => {
     const always = await runDoctor({ dir }, doctorDeps(rtx4090()));
     expect(always.report.findings.some((f) => f.message.includes("readonly_bash"))).toBe(false);
   });
+
+  it("exposes FLOCI_PORTS for non-blocking local cloud emulator detection", async () => {
+    const { FLOCI_PORTS, detectFlociEmulators } = await import("./doctor.js");
+    expect(FLOCI_PORTS.map((p) => p.port)).toEqual([4566, 4577, 4588, 4599]);
+    const res = await detectFlociEmulators(50);
+    expect(Array.isArray(res)).toBe(true);
+  });
 });

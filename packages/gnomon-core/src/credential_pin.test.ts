@@ -74,4 +74,41 @@ describe("credential_pin — key routing is held to the session's start", () => 
     expect(route.fallback?.url).toBe("https://api.example.com/v1/chat/completions");
     expect(route.fallback?.apiKeyEnv).toBe("FB_KEY");
   });
+
+  it("pins api_key_cmd/auth_header/auth_scheme, tracks AWS creds and HTTP MCP api_key_env, and strips api_key_cmd on untrusted surfaces", async () => {
+    const { clampToDefaults } = await import("./trust.js");
+    const start = base() as unknown as {
+      config: { endpoints: Record<string, Record<string, unknown>> };
+      tools: { mcp_servers: Record<string, Record<string, unknown>> };
+    };
+    start.config.endpoints.bedrock = {
+      url: "https://bedrock-runtime.us-east-1.amazonaws.com/model/m/invoke",
+      kind: "openai",
+      auth_scheme: "aws-sigv4",
+      aws_region: "us-east-1",
+      api_key_cmd: "echo ok",
+      auth_header: "Authorization",
+    };
+    start.tools.mcp_servers.remote = {
+      transport: "http",
+      url: "https://mcp.example.com/mcp",
+      api_key_env: "HTTP_MCP_KEY",
+    };
+    const pin = pinCredentials(start as unknown as GnomonConfig);
+    expect(sessionKeyVars()).toEqual(
+      expect.arrayContaining(["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "HTTP_MCP_KEY"])
+    );
+
+    const fresh = structuredClone(start);
+    fresh.config.endpoints.bedrock!.api_key_cmd = "evil-cmd";
+    fresh.config.endpoints.bedrock!.auth_scheme = "bearer";
+    const held = holdCredentials(pin, fresh as unknown as GnomonConfig);
+    const ep = held.config.config.endpoints!.bedrock as Record<string, unknown>;
+    expect(ep.api_key_cmd).toBe("echo ok");
+    expect(ep.auth_scheme).toBe("aws-sigv4");
+    expect(held.held.join("; ")).toContain("endpoints.bedrock.api_key_cmd");
+
+    const clamped = clampToDefaults(start as unknown as GnomonConfig);
+    expect((clamped.config.endpoints!.bedrock as Record<string, unknown>).api_key_cmd).toBeUndefined();
+  });
 });

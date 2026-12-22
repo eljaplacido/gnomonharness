@@ -20,6 +20,7 @@ import { existsSync, readFileSync, writeFileSync, readdirSync, mkdirSync, realpa
 import { readRegular } from "./root_fs.js";
 import { createHash } from "node:crypto";
 import { buildResponsesPayload, classifyStreamBody, isResponsesUrl, openAiModelsUrl, parseOpenAiModelIds, parseResponsesObject, readResponsesStream } from "./openai_responses.js";
+import { applyEndpointAuthHeaders } from "./endpoint_auth.js";
 import { gnomonDataDir } from "./credentials.js";
 import { sayOnce, noticeKey, isAttention } from "./startup_notes.js";
 import { plain as stripAnsi } from "./width.js";
@@ -2259,7 +2260,9 @@ async function callEndpointOnce(
   // Empty counts as missing. `export X=` yields "", which sends `Bearer ` and
   // 401s exactly like no header at all, so treating it as present would put the
   // user back in front of the raw provider error this exists to replace.
-  if (target.apiKeyEnv && !apiKey) {
+  const needsAuthCmd = Boolean(target.apiKeyCmd);
+  const needsSigV4 = target.authScheme === "aws-sigv4";
+  if (target.apiKeyEnv && !apiKey && !needsAuthCmd && !needsSigV4) {
     const where = target.endpoint ? `endpoint "${target.endpoint}"` : `endpoint ${target.url}`;
     return {
       content:
@@ -2276,7 +2279,7 @@ async function callEndpointOnce(
     };
   }
 
-  if (apiKey) {
+  if (apiKey && !needsAuthCmd && !needsSigV4 && !target.authHeader) {
     headers["Authorization"] = `Bearer ${apiKey}`;
   }
 
@@ -2499,14 +2502,38 @@ async function callEndpointOnce(
     // The same bytes as before; held so the mediator record can size them.
     const body = JSON.stringify(payload);
     trace.bodyEst = estimateTokens(body);
-    const res = await fetch(target.url, {
+    let sendHeaders = headers;
+    let usedAuthCmd = false;
+    if (needsAuthCmd || needsSigV4 || target.authHeader || target.authScheme) {
+      const auth = applyEndpointAuthHeaders(headers, target, "POST", body);
+      if (!auth.ok) {
+        return { content: auth.error, code: 10, toolCalls: [] };
+      }
+      sendHeaders = auth.headers;
+      usedAuthCmd = auth.usedCmd;
+    }
+    let res = await fetch(target.url, {
       method: "POST",
-      headers,
+      headers: sendHeaders,
       body,
       signal: controller.signal,
       // No undici timeouts of its own: the clocks above are the only ones.
       ...(dispatcher ? { dispatcher } : {}),
     } as RequestInit);
+    // One-time token refresh if a short-lived api_key_cmd token expired mid-session.
+    if (res.status === 401 && usedAuthCmd && target.apiKeyCmd) {
+      const refreshed = applyEndpointAuthHeaders(headers, target, "POST", body, { forceRefresh: true });
+      if (refreshed.ok) {
+        await res.text().catch(() => "");
+        res = await fetch(target.url, {
+          method: "POST",
+          headers: refreshed.headers,
+          body,
+          signal: controller.signal,
+          ...(dispatcher ? { dispatcher } : {}),
+        } as RequestInit);
+      }
+    }
     answered = true;
     // A reply that is not an event stream (an error status, or a server that
     // ignored `stream: true` with explicit JSON) arrives as one body: there is

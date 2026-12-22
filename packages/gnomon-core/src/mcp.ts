@@ -334,6 +334,185 @@ class McpConnection {
   }
 }
 
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+/**
+ * Validate a Streamable HTTP MCP endpoint URL:
+ * - remote endpoints MUST use `https://` so bearer tokens never cross plaintext HTTP;
+ * - loopback endpoints (`127.0.0.1`, `localhost`, `[::1]`) may use `http://` for local emulators like Floci.
+ */
+export function validateHttpMcpUrl(raw: string): URL {
+  const parsed = new URL(raw);
+  if (parsed.protocol === "https:") return parsed;
+  if (parsed.protocol === "http:" && LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) return parsed;
+  throw new Error(`HTTP MCP url "${raw}" must use https:// (plaintext http:// is allowed only for loopback)`);
+}
+
+function parseSseJsonRpc(body: string, expectedId?: number): RpcMessage | null {
+  let last: RpcMessage | null = null;
+  for (const line of body.split(/\r?\n/)) {
+    if (!line.startsWith("data:")) continue;
+    const data = line.slice(5).trim();
+    if (!data || data === "[DONE]") continue;
+    try {
+      const msg = JSON.parse(data) as RpcMessage;
+      last = msg;
+      if (expectedId !== undefined && msg.id === expectedId) return msg;
+    } catch {
+      continue;
+    }
+  }
+  return last;
+}
+
+/** A single Streamable HTTP MCP server (`transport = "http"` or `"streamable-http"`). */
+class HttpMcpConnection {
+  private nextId = 1;
+  private sessionId: string | null = null;
+  private endpoint: URL | null = null;
+  tools: McpToolInfo[] = [];
+  protocolVersion: string | null = null;
+  protocolKnown = false;
+
+  constructor(
+    public readonly name: string,
+    private readonly def: McpServerDef
+  ) {}
+
+  async connect(): Promise<void> {
+    if (!this.def.url) throw new Error("no url declared for HTTP MCP server");
+    this.endpoint = validateHttpMcpUrl(this.def.url);
+
+    const init = await this.request("initialize", {
+      protocolVersion: PROTOCOL_VERSION,
+      capabilities: {},
+      clientInfo: { name: "gnomon", version: "0.1.0" },
+    }, CONNECT_TIMEOUT_MS);
+    if (init.error) {
+      throw new Error(
+        `initialize refused (asked for protocol ${PROTOCOL_VERSION}): ${init.error.message}`
+      );
+    }
+    const initResult = init.result as { protocolVersion?: unknown } | undefined;
+    this.protocolVersion =
+      typeof initResult?.protocolVersion === "string" ? initResult.protocolVersion : null;
+    this.protocolKnown =
+      this.protocolVersion !== null && KNOWN_PROTOCOL_VERSIONS.has(this.protocolVersion);
+
+    await this.notify("notifications/initialized", {});
+    const listed = (await this.request("tools/list", {}, CONNECT_TIMEOUT_MS)).result as
+      | { tools?: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }> }
+      | undefined;
+    this.tools = (listed?.tools ?? []).map((t) => ({
+      name: mcpToolName(this.name, t.name),
+      server: this.name,
+      tool: t.name,
+      description: t.description,
+      inputSchema: t.inputSchema ?? { type: "object", properties: {} },
+    }));
+  }
+
+  protocolNote(): string {
+    if (this.protocolVersion === null) {
+      return `protocol UNREPORTED by the server (asked ${PROTOCOL_VERSION}), proceeding`;
+    }
+    if (!this.protocolKnown) {
+      return `protocol ${this.protocolVersion} UNKNOWN to this build (asked ${PROTOCOL_VERSION}), proceeding`;
+    }
+    if (this.protocolVersion !== PROTOCOL_VERSION) {
+      return `protocol ${this.protocolVersion} (asked ${PROTOCOL_VERSION})`;
+    }
+    return `protocol ${this.protocolVersion}`;
+  }
+
+  async callTool(tool: string, args: Record<string, unknown>): Promise<{ content: string; isError: boolean }> {
+    const m = await this.request("tools/call", { name: tool, arguments: args }, CALL_TIMEOUT_MS);
+    if (m.error) return { content: `MCP error: ${m.error.message}`, isError: true };
+    const res = m.result as { content?: Array<{ type: string; text?: string }>; isError?: boolean } | undefined;
+    const text = (res?.content ?? [])
+      .map((c) => (c.type === "text" ? c.text ?? "" : `[${c.type}]`))
+      .join("\n");
+    return { content: text || "(no content)", isError: Boolean(res?.isError) };
+  }
+
+  close(): void {
+    this.sessionId = null;
+  }
+
+  private headers(): Record<string, string> {
+    const h: Record<string, string> = {
+      ...(this.def.headers ?? {}),
+      "Content-Type": "application/json",
+      "Accept": "application/json, text/event-stream",
+    };
+    if (this.def.api_key_env && process.env[this.def.api_key_env]) {
+      h["Authorization"] = `Bearer ${process.env[this.def.api_key_env]}`;
+    }
+    if (this.sessionId) h["Mcp-Session-Id"] = this.sessionId;
+    return h;
+  }
+
+  private async request(method: string, params: unknown, timeoutMs: number): Promise<RpcMessage> {
+    if (!this.endpoint) throw new Error("HTTP MCP server not initialized");
+    const id = this.nextId++;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const resp = await fetch(this.endpoint.toString(), {
+        method: "POST",
+        headers: this.headers(),
+        body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+        signal: ctrl.signal,
+      });
+      const sid = resp.headers.get("mcp-session-id");
+      if (sid) this.sessionId = sid;
+      if (!resp.ok) {
+        const detail = (await resp.text()).slice(0, 200);
+        throw new Error(`HTTP ${resp.status}${detail ? `: ${detail}` : ""}`);
+      }
+      const ctype = (resp.headers.get("content-type") ?? "").toLowerCase();
+      const raw = await resp.text();
+      if (ctype.includes("text/event-stream") || raw.trimStart().startsWith("event:") || raw.trimStart().startsWith("data:")) {
+        const msg = parseSseJsonRpc(raw, id);
+        if (!msg) throw new Error(`no JSON-RPC payload in SSE response for ${method}`);
+        return msg;
+      }
+      return JSON.parse(raw) as RpcMessage;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async notify(method: string, params: unknown): Promise<void> {
+    if (!this.endpoint) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), CONNECT_TIMEOUT_MS);
+    try {
+      await fetch(this.endpoint.toString(), {
+        method: "POST",
+        headers: this.headers(),
+        body: JSON.stringify({ jsonrpc: "2.0", method, params }),
+        signal: ctrl.signal,
+      });
+    } catch {
+      /* notifications are best-effort */
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+interface AnyMcpConnection {
+  readonly name: string;
+  tools: McpToolInfo[];
+  protocolVersion: string | null;
+  protocolKnown: boolean;
+  connect(): Promise<void>;
+  protocolNote(): string;
+  callTool(tool: string, args: Record<string, unknown>): Promise<{ content: string; isError: boolean }>;
+  close(): void;
+}
+
 /**
  * Connect every declared MCP server, skipping (and reporting) any that fail.
  * Returns a registry the loop routes calls through. `report` is called once per
@@ -362,11 +541,15 @@ export async function connectMcp(
    */
   opts: { cwd?: string } = {}
 ): Promise<McpRegistry> {
-  const conns: McpConnection[] = [];
-  const byTool = new Map<string, McpConnection>();
+  const conns: AnyMcpConnection[] = [];
+  const byTool = new Map<string, AnyMcpConnection>();
 
   for (const [name, def] of Object.entries(defs ?? {})) {
-    const conn = new McpConnection(name, def, opts.cwd);
+    const tr = (def.transport ?? "stdio").toLowerCase();
+    const conn: AnyMcpConnection =
+      tr === "http" || tr === "streamable-http"
+        ? new HttpMcpConnection(name, def)
+        : new McpConnection(name, def, opts.cwd);
     try {
       await conn.connect();
       conns.push(conn);
@@ -381,7 +564,10 @@ export async function connectMcp(
       (warn ?? report)(`  mcp: ${name} unavailable — ${why}`);
       recordDegradation(audit, {
         id: "mcp_server_unreachable",
-        declared: `[mcp_servers.${name}] ${def.command} ${(def.args ?? []).join(" ")}`.trim(),
+        declared:
+          tr === "http" || tr === "streamable-http"
+            ? `[mcp_servers.${name}] ${tr} ${def.url ?? ""}`.trim()
+            : `[mcp_servers.${name}] ${def.command} ${(def.args ?? []).join(" ")}`.trim(),
         actual: `did not connect (${why}); its tools are absent from this session`,
         detail: { server: name },
       });

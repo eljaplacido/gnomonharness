@@ -620,4 +620,19 @@ describe("initSurface — --preset thorough (opt-in deep engineering preset)", (
     await expect(initSurface({ dir: root, preset: "bogus" as never })).rejects.toThrow(/Unknown --preset/);
     await expect(initSurface({ dir: root, preset: "thorough", noVerify: true })).rejects.toThrow(/cannot be combined/);
   });
+
+  it("scaffolds --preset cloud-safe with destructive cloud bash_deny, floci-local recipe, and zero audit errors", async () => {
+    const { auditSurface, listRecipes } = await import("gnomon-core");
+    const res = await initSurface({ dir: root, preset: "cloud-safe" });
+    expect(res.preset).toBe("cloud-safe");
+    expect(res.written).toContain(join("recipes", "floci-local.toml"));
+    expect(res.written).toContain(join("skills", "cloud-safe.md"));
+    const loaded = loadConfig(root);
+    expect(auditSurface(loaded).filter((f) => f.severity === "error")).toEqual([]);
+    const deny = loaded.roles.implement?.bash_deny ?? [];
+    expect(deny.some((p) => p.includes("terraform"))).toBe(true);
+    expect(deny.some((p) => p.includes("DROP"))).toBe(true);
+    const recipes = listRecipes(join(root, ".gnomon"));
+    expect(recipes.some((r) => r.name === "floci-local")).toBe(true);
+  });
 });
