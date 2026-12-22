@@ -26,6 +26,22 @@
 
 ## [Unreleased]
 
+## [0.6.21] — 2026-12-22
+
+Adaptive finish gate (`finish_gate = "adaptive"`), `gnomon init --preset adaptive`, `/handoff adaptive`, overview video embed, and GitHub/site docs audit (PR #407).
+
+- **Adaptive finish gate (`finish_gate.ts`, `config.ts`, `prompt_loop.ts` — PR #407):**
+  - Adds opt-in `[verify] finish_gate = "adaptive"` alongside `"off"` and `"v2"` (`conformance/finish_gate.json`, `docs/CONTRACTS.md` §33). Clean, focused turns with no caveats, evidence gaps or open todos accept on round 0 (`rounds: 0, outcome: "passed"`). Explicit signals (`caveats`, `evidence_gaps`, `open_todos`) fire the full targeted hand-back down to the `0.15` budget floor; substantial clean turns (`>= 4` writes, `>= 3` changed files, or `>= 12` steps) fire down to a `0.25` budget floor (`skipped_budget` below that). `"off"` and `"v2"` remain byte-identical.
+- **`gnomon init --preset adaptive` & `/handoff adaptive` (`init.ts`, `index.ts`, `prompt_loop.ts` — PR #407):**
+  - Scaffolds `nudge_after_idle = 0`, `finish_gate = "adaptive"`, `require_exec_after_last_write = true`, `show_changed_lines = true`, and `skills/deep-verification.md` (reworded to avoid self-triggering `interpretation` caveats), omitting redundant `todo_gate` and `require_change` for zero `auditSurface` warnings. Combinable with `--no-verify` to skip auto-detecting `[verify] command` in large repositories.
+- **Overview video embed & documentation audit (`README.md`, `GETTING_STARTED.md`, `site/` — PR #407):**
+  - Adds `site/assets/gnomon-overview-poster.png`, inline `#overview-video` player and `og:image`/`twitter:card = summary_large_image` on `site/index.html`, clickable poster card at top of `README.md` (video hosted as release asset `gnomon-overview.mp4`), and updates stale release references and README test counts (`5,695` total: `5,572` TS + `123` Rust).
+- **Verified paired discordant results (`gnomon_default` vs `gnomon_thorough` vs `gnomon_adaptive`):**
+  - TB 2.1 discordant (`7` cells — all divergences across `54` paired cells): `default` `2/7` (imp. `42/54`, `77.8%`), `thorough` `5/7` (imp. `45/54`, `83.3%`), **`adaptive` `6/7` (imp. `46/54`, `85.2%`)** — recovering both `thorough` regressions while running **1.3×–2.5× faster** on the 3 highest-slowdown both-pass tasks (`db-wal-recovery` `120.2s → 47.7s`, `pypi-server` `167.2s → 94.2s`, `large-scale-text-editing` GLM `218.6s → 172.0s`).
+  - Deep-SWE Cloud discordant (`7/7`): `default` `2/7` (`f2p 6.873`), `thorough` `4/7` (`f2p 5.885`), `adaptive` `2/7` HEAD / `3/7` full (`f2p 5.958`; `glm clack` `1.000` full tree).
+  - Deep-SWE `Inkling-2-Mini (max)` discordant (`4/4`): `default` `0/4` (`f2p 2.228`), `thorough` `2/4` (`f2p 2.000`), **`adaptive` `2/4` (`head=2/4`, `f2p 2.767`)**.
+  - TB 2.1 Core-10 `Inkling-2-Mini (max)`: `7/10` (`$0.0077`/task avg, `111.7s` avg, `4/10` round-0, `0` rate limits).
+
 ## [0.6.20] — 2026-12-22
 
 Enterprise cloud connectivity, Streamable HTTP MCP client, T3/Orca adapters, Mobile PWA loop fix, expanded EU AI Act control mapping, Augur `58c82e5` `/ready` sync, and full multi-suite SOTA benchmark verification (`benchmarks/results/v0620-sota-full-2026-12-22/`).
@@ -6517,7 +6533,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.19...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.21...HEAD
+[0.6.21]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.20...v0.6.21
 [0.6.20]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.19...v0.6.20
 [0.6.19]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.18...v0.6.19
 [0.6.18]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.17...v0.6.18
