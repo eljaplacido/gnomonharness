@@ -45,20 +45,27 @@ export function clearApiKeyCmdCache(cmd?: string): void {
  * Split a command line into argv tokens without invoking a shell.
  * Supports simple single/double quotes for arguments containing spaces.
  */
-export function splitCmdArgv(cmd: string): string[] {
+export function splitCmdArgv(cmd: string, platform: NodeJS.Platform = process.platform): string[] {
+  const isWin = platform === "win32";
   const tokens: string[] = [];
   let cur = "";
   let quote: "'" | '"' | null = null;
   let escaping = false;
 
-  for (const ch of cmd.trim()) {
+  const trimmed = cmd.trim();
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i]!;
     if (escaping) {
       cur += ch;
       escaping = false;
       continue;
     }
     if (ch === "\\" && quote !== "'") {
-      escaping = true;
+      if (!isWin || trimmed[i + 1] === '"') {
+        escaping = true;
+        continue;
+      }
+      cur += ch;
       continue;
     }
     if (quote) {

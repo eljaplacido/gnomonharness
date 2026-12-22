@@ -21,6 +21,9 @@ describe("endpoint_auth", () => {
       "-e",
       'process.stdout.write("tok")',
     ]);
+    expect(
+      splitCmdArgv('C:\\hostedtoolcache\\windows\\node\\node.exe -e "hi \\"there\\""', "win32")
+    ).toEqual(["C:\\hostedtoolcache\\windows\\node\\node.exe", "-e", 'hi "there"']);
     expect(() => splitCmdArgv('echo "unterminated')).toThrow(/unterminated/);
   });
 
