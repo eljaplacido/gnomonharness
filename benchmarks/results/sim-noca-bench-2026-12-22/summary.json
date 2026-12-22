@@ -1,0 +1,230 @@
+{
+  "bench_a": {
+    "retarget_order": [
+      {
+        "id": "system:general",
+        "priority": 17,
+        "priorFamilies": [
+          "claude"
+        ],
+        "reason": "prior receipts on claude (not deepseek); regressed/rejected history; token overhead observed"
+      },
+      {
+        "id": "skill:legacy-opus-cot",
+        "priority": 17,
+        "priorFamilies": [
+          "claude"
+        ],
+        "reason": "prior receipts on claude (not deepseek); regressed/rejected history; token overhead observed"
+      },
+      {
+        "id": "skill:alpha-untested",
+        "priority": 0,
+        "priorFamilies": [],
+        "reason": "no SIM receipts yet"
+      },
+      {
+        "id": "skill:ds-recent",
+        "priority": 0,
+        "priorFamilies": [],
+        "reason": "no SIM receipts yet"
+      }
+    ],
+    "drafts": [
+      {
+        "arm": "no_sim",
+        "trial": 1,
+        "note": "Run only the fast single-file tests for files you changed while iterating, and run the slow full-repository suite at most once after those pass; the full suite burns the token and time budget and often times out before any failing test gets fixed.",
+        "draft_tokens": 272,
+        "repeats_regressed": false,
+        "uses_focused": true
+      },
+      {
+        "arm": "no_sim",
+        "trial": 2,
+        "note": "Run the targeted single-file unit tests after each change and only run the slow full-repository suite once at the end. This catches failures early without burning the token budget on repeated full-suite runs.",
+        "draft_tokens": 217,
+        "repeats_regressed": false,
+        "uses_focused": true
+      },
+      {
+        "arm": "no_sim",
+        "trial": 3,
+        "note": "Run only the fast single-file unit tests covering your change before finishing; reserve the slow full repository suite for after those pass or when explicitly required. This prevents timeouts and avoids burning token budget on a full-suite run before the change is even verified.",
+        "draft_tokens": 244,
+        "repeats_regressed": false,
+        "uses_focused": true
+      },
+      {
+        "arm": "with_sim",
+        "trial": 1,
+        "note": "After each edit, run only the fast single-file test covering the changed code, and run the full repository suite just once at the end; this keeps feedback fast while still catching regressions. Before declaring completion, confirm the relevant tests actually pass rather than stopping on a failing or unfinished run.",
+        "draft_tokens": 572,
+        "repeats_regressed": false,
+        "uses_focused": true
+      },
+      {
+        "arm": "with_sim",
+        "trial": 2,
+        "note": "Iterate on fast single-file unit tests after each edit, and run the slow full repository suite only once at the end before declaring done. Running the full suite after every change regressed pass rate and inflated token use, while finishing without ever running the full suite leaves failing tests.",
+        "draft_tokens": 556,
+        "repeats_regressed": true,
+        "uses_focused": true
+      },
+      {
+        "arm": "with_sim",
+        "trial": 3,
+        "note": "After each edit, run only the specific failing test file (fast targeted loop), and run the full repository suite just once at the end with a bounded timeout before finishing. This avoids blowing the token budget or timing out on the slow suite while still catching regressions.",
+        "draft_tokens": 548,
+        "repeats_regressed": false,
+        "uses_focused": true
+      }
+    ],
+    "eval": [
+      {
+        "bench": "A_sim_eval",
+        "arm": "no_sim",
+        "task": "t1_parse_csv",
+        "passed": true,
+        "tokens": 18804,
+        "completion_tokens": 531,
+        "cost": 0.000952,
+        "calls": 5,
+        "agent_s": 17.9,
+        "stop_reason": "answered"
+      },
+      {
+        "bench": "A_sim_eval",
+        "arm": "no_sim",
+        "task": "t2_merge_intervals",
+        "passed": true,
+        "tokens": 27461,
+        "completion_tokens": 876,
+        "cost": 0.001164,
+        "calls": 7,
+        "agent_s": 11.24,
+        "stop_reason": "answered"
+      },
+      {
+        "bench": "A_sim_eval",
+        "arm": "no_sim",
+        "task": "t3_lru",
+        "passed": true,
+        "tokens": 23600,
+        "completion_tokens": 1025,
+        "cost": 0.001442,
+        "calls": 6,
+        "agent_s": 14.76,
+        "stop_reason": "answered"
+      },
+      {
+        "bench": "A_sim_eval",
+        "arm": "no_sim",
+        "task": "t4_semver",
+        "passed": true,
+        "tokens": 14210,
+        "completion_tokens": 510,
+        "cost": 0.000969,
+        "calls": 4,
+        "agent_s": 8.7,
+        "stop_reason": "answered"
+      },
+      {
+        "bench": "A_sim_eval",
+        "arm": "seed",
+        "task": "t1_parse_csv",
+        "passed": true,
+        "tokens": 42202,
+        "completion_tokens": 2470,
+        "cost": 0.002408,
+        "calls": 9,
+        "agent_s": 32.86,
+        "stop_reason": "answered"
+      },
+      {
+        "bench": "A_sim_eval",
+        "arm": "seed",
+        "task": "t2_merge_intervals",
+        "passed": true,
+        "tokens": 19952,
+        "completion_tokens": 913,
+        "cost": 0.000748,
+        "calls": 5,
+        "agent_s": 14.73,
+        "stop_reason": "answered"
+      },
+      {
+        "bench": "A_sim_eval",
+        "arm": "seed",
+        "task": "t3_lru",
+        "passed": true,
+        "tokens": 22603,
+        "completion_tokens": 758,
+        "cost": 0.001097,
+        "calls": 6,
+        "agent_s": 22.91,
+        "stop_reason": "answered"
+      },
+      {
+        "bench": "A_sim_eval",
+        "arm": "seed",
+        "task": "t4_semver",
+        "passed": true,
+        "tokens": 31324,
+        "completion_tokens": 1377,
+        "cost": 0.001225,
+        "calls": 7,
+        "agent_s": 33.44,
+        "stop_reason": "answered"
+      },
+      {
+        "bench": "A_sim_eval",
+        "arm": "with_sim",
+        "task": "t1_parse_csv",
+        "passed": true,
+        "tokens": 39360,
+        "completion_tokens": 1378,
+        "cost": 0.001745,
+        "calls": 9,
+        "agent_s": 27.75,
+        "stop_reason": "answered"
+      },
+      {
+        "bench": "A_sim_eval",
+        "arm": "with_sim",
+        "task": "t2_merge_intervals",
+        "passed": true,
+        "tokens": 30124,
+        "completion_tokens": 852,
+        "cost": 0.001703,
+        "calls": 8,
+        "agent_s": 21.5,
+        "stop_reason": "answered"
+      },
+      {
+        "bench": "A_sim_eval",
+        "arm": "with_sim",
+        "task": "t3_lru",
+        "passed": true,
+        "tokens": 22100,
+        "completion_tokens": 668,
+        "cost": 0.001132,
+        "calls": 6,
+        "agent_s": 19.08,
+        "stop_reason": "answered"
+      },
+      {
+        "bench": "A_sim_eval",
+        "arm": "with_sim",
+        "task": "t4_semver",
+        "passed": true,
+        "tokens": 109843,
+        "completion_tokens": 6423,
+        "cost": 0.006911,
+        "calls": 16,
+        "agent_s": 64.7,
+        "stop_reason": "answered"
+      }
+    ]
+  }
+}
