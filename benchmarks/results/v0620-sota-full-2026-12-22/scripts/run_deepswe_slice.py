@@ -34,7 +34,7 @@ from run_v0620_tb21 import (
     load_opencode_keys,
 )
 
-DEEP_SWE_TASKS = Path("/home/eljaplacido/.gemini/antigravity-cli/brain/2b099136-b5d8-403d-b2d8-a7e3a1cec0f9/scratch/deep-swe/tasks")
+DEEP_SWE_TASKS = Path(os.environ.get("DEEP_SWE_TASKS", Path.home() / ".cache" / "deep-swe" / "tasks"))
 OUT_DIR = HERE / "deep-swe-results"
 
 TASK_SPECS = {

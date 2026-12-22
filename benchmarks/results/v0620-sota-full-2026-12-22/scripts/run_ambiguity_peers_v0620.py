@@ -19,7 +19,7 @@ from collections import defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-AMBIG_DIR = Path("/home/eljaplacido/.gemini/antigravity-cli/brain/2b099136-b5d8-403d-b2d8-a7e3a1cec0f9/scratch/ambiguity-bench")
+AMBIG_DIR = Path(os.environ.get("AMBIG_DIR", Path.home() / ".cache" / "ambiguity-bench"))
 OUT_BASE = HERE / "ambiguity-peers"
 
 sys.path.insert(0, str(HERE))

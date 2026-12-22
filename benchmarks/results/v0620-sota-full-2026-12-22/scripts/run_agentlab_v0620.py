@@ -17,7 +17,7 @@ from collections import defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-AGENTLAB_ROOT = Path("/home/eljaplacido/.gemini/antigravity-cli/brain/2b099136-b5d8-403d-b2d8-a7e3a1cec0f9/scratch/agentlab")
+AGENTLAB_ROOT = Path(os.environ.get("AGENTLAB_ROOT", Path.home() / ".cache" / "agentlab"))
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(AGENTLAB_ROOT))
 

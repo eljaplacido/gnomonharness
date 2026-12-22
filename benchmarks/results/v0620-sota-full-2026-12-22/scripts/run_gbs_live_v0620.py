@@ -23,7 +23,7 @@ from run_peers_suite import PeerMeteredRelay, run_host_peer_cmd, load_opencode_k
 from run_agentlab_v0620 import run_opencode_host
 
 # Import exact fixture & scorers from benchmarks/harness.py
-sys.path.insert(0, "/home/eljaplacido/Desktop/gnomon/benchmarks")
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "benchmarks"))
 import harness as gbs_h
 
 

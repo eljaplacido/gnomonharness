@@ -31,9 +31,10 @@ from collections import defaultdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-BASE_DIR = Path("/home/eljaplacido/Desktop/gnomon/benchmarks/results/multi-365-2026-12-20")
+REPO_ROOT = Path(__file__).resolve().parents[4]
+BASE_DIR = Path(os.environ.get("BASE_DIR", REPO_ROOT / "benchmarks" / "results" / "multi-365-2026-12-20"))
 BIONIC_DIR = BASE_DIR.parent / "bionic-365-2026-12-19"
-AMBIG_DIR = Path("/home/eljaplacido/.gemini/antigravity-cli/brain/2b099136-b5d8-403d-b2d8-a7e3a1cec0f9/scratch/ambiguity-bench")
+AMBIG_DIR = Path(os.environ.get("AMBIG_DIR", Path.home() / ".cache" / "ambiguity-bench"))
 sys.path.insert(0, str(BASE_DIR))
 sys.path.insert(0, str(BIONIC_DIR))
 sys.path.insert(0, str(AMBIG_DIR))
@@ -43,8 +44,8 @@ from run_s8_tb21 import docker_gateway
 from run_tb21_luna import parse_usage, CELL_RE
 
 DEFAULT_V0620_REPO = Path.home() / ".cache" / "gnomon-pr3-adapters"
-DEFAULT_V0619_REPO = Path("/home/eljaplacido/Desktop/gnomon")
-OUT_DIR = Path("/home/eljaplacido/.gemini/antigravity-cli/brain/2b099136-b5d8-403d-b2d8-a7e3a1cec0f9/scratch/bench-v0620-sota/tb21")
+DEFAULT_V0619_REPO = Path(os.environ.get("V0619_REPO", REPO_ROOT))
+OUT_DIR = Path(os.environ.get("OUT_DIR", Path(__file__).resolve().parent / "tb21"))
 
 # Approximate published/list pricing per 1M tokens (input, cached_input, output)
 PRICES_PER_M = {
