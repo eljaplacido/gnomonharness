@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import { buildAdapterSpec, cmdAdapter } from "./adapter.js";
 
@@ -16,12 +17,13 @@ describe("gnomon adapter", () => {
   it("builds Orca governance overlay commands and executes guard install with --write", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const runGnomon = vi.fn(() => ({ status: 0, stdout: "", stderr: "" }));
+    const proj = resolve("/tmp/proj");
     try {
-      const rc = await cmdAdapter(["orca", "--write", "--dir", "/tmp/proj", "--json"], "/tmp/proj", { runGnomon });
+      const rc = await cmdAdapter(["orca", "--write", "--dir", "/tmp/proj", "--json"], proj, { runGnomon });
       expect(rc).toBe(0);
       expect(runGnomon).toHaveBeenCalledTimes(2);
-      expect(runGnomon).toHaveBeenCalledWith(["guard", "install", "claude-code", "--dir", "/tmp/proj", "--write"], "/tmp/proj");
-      expect(runGnomon).toHaveBeenCalledWith(["guard", "install", "opencode", "--dir", "/tmp/proj", "--write"], "/tmp/proj");
+      expect(runGnomon).toHaveBeenCalledWith(["guard", "install", "claude-code", "--dir", proj, "--write"], proj);
+      expect(runGnomon).toHaveBeenCalledWith(["guard", "install", "opencode", "--dir", proj, "--write"], proj);
       const out = JSON.parse(String(log.mock.calls[0]?.[0]));
       expect(out.adapter.id).toBe("orca");
       expect(out.installed).toEqual([
