@@ -54,6 +54,8 @@ import {
 import { renderSkill, skillId, loadSkills } from "./skills.js";
 import { listTrialSpecs, loadTrialSpec, type TrialSpec } from "./skill_trial.js";
 import { writeFileIn } from "./root_fs.js";
+import { modelFamily } from "./ablate.js";
+import { appendSimEntry, readSimLedger, renderSimContext, type SimVerdict } from "./sim_memory.js";
 
 export const IMPROVE_SCHEMA = "gnomon.improve/1";
 /** Where a run is recorded: inside the proposals store, in a directory it does not list as a proposal. */
@@ -92,10 +94,12 @@ export const DRAFT_SYSTEM = [
   'For a system note the object is {"note": "..."}: one sentence, rule then why.',
 ].join("\n");
 
-function draftPrompt(c: MinedCandidate): string {
+function draftPrompt(c: MinedCandidate, simContext = ""): string {
   const lines = [`Kind: ${c.family === "harness" ? "system note" : c.family}`, "Facts:", ...c.facts.map((f) => `- ${f}`)];
   if (c.template) lines.push("", "A plain version to improve on:", JSON.stringify(c.family === "harness" ? { note: c.note } : { name: c.template.name, description: c.template.description, body: c.template.body }));
-  return lines.join("\n");
+  const base = lines.join("\n");
+  if (!simContext) return base;
+  return `${base}\n\nPrior Self-Improvement Memory (engineering notebook across models; do not repeat regressed edits blindly):\n${simContext}`;
 }
 
 const clean = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -564,6 +568,10 @@ export async function runImprove(config: GnomonConfig, opts: ImproveOptions = {}
   const runId = now.toISOString().replace(/[-:]/g, "").replace(".", "");
   report.run = runId;
 
+  const simEntries = readSimLedger(root);
+  const simRoleName = spec?.role ?? role?.name ?? resolveRouting(config).default;
+  const targetModelFamily = modelFamily(config.roles?.[simRoleName]?.model ?? "default");
+
   // PROPOSE: draft, lint.
   const held: Held[] = [];
   const skips: string[] = [];
@@ -578,7 +586,8 @@ export async function runImprove(config: GnomonConfig, opts: ImproveOptions = {}
         drafted_by = "template (budget spent)";
       } else {
         try {
-          const reply = await opts.model({ role: role.name, system: DRAFT_SYSTEM, user: draftPrompt(cand) });
+          const simCtx = renderSimContext(simEntries, { rootCause: cand.signal, targetModelFamily });
+          const reply = await opts.model({ role: role.name, system: DRAFT_SYSTEM, user: draftPrompt(cand, simCtx) });
           budget.charge(reply.tokens_in ?? 0, reply.tokens_out ?? 0, 1, !role.local);
           draft = reply.ok ? parseDraft(cand, reply.text) : null;
           drafted_by = draft ? `model:${role.name}` : "template (the model's reply was not usable)";
@@ -710,6 +719,72 @@ export async function runImprove(config: GnomonConfig, opts: ImproveOptions = {}
       ...(p.improve!.composed_of ? { composed_of: p.improve!.composed_of } : {}),
       ...(decided.has(id) ? { auto: decided.get(id)! } : {}),
     });
+  }
+  // SIM ledger: persist receipts for all written proposals and any regressed compositions
+  // outside .gnomon/ so future runs (including after model upgrades) keep the notebook.
+  const simVerdictFor = (pr: ProposalProbe, auto?: { accepted: boolean }): SimVerdict => {
+    if (auto?.accepted) return "accepted";
+    if (pr.status !== "probed") return pr.status === "unprobed" ? "unprobed" : "inconclusive";
+    if (pr.regressed) return "regressed";
+    if (pr.improved) return "improved";
+    return "neutral";
+  };
+  for (const wp of report.proposals) {
+    const h = held.find((x) => x.id === wp.id) ?? composed.find((c) => c.h.id === wp.id)?.h;
+    if (!h) continue;
+    try {
+      appendSimEntry(root, {
+        ts: now.toISOString(),
+        run: runId,
+        source: "improve",
+        root_cause: h.cand.signal,
+        family: wp.candidate,
+        signature: h.candidate === "composed" ? `composed:${(wp.composed_of ?? []).slice().sort().join("+")}`.slice(0, 200) : h.cand.signature,
+        title: wp.title,
+        paths: wp.paths,
+        model_family: targetModelFamily,
+        predicted: { rationale: h.rationale.slice(0, 240) },
+        observed: {
+          status: wp.probe.status,
+          pass_delta: wp.probe.pass_delta ?? null,
+          token_delta: wp.probe.token_delta ?? null,
+          regressed: wp.probe.regressed === true,
+          improved: wp.probe.improved === true,
+        },
+        verdict: simVerdictFor(wp.probe, wp.auto),
+        proposal_id: wp.id,
+      });
+    } catch {
+      // Never fail an improve run on SIM ledger I/O.
+    }
+  }
+  for (const c of composed) {
+    if (written.has(c.h.id)) continue;
+    if (c.h.probe.status !== "probed" || c.h.probe.regressed !== true) continue;
+    try {
+      appendSimEntry(root, {
+        ts: now.toISOString(),
+        run: runId,
+        source: "improve",
+        root_cause: c.h.cand.signal,
+        family: "composed",
+        signature: `composed:${c.of.map((g) => g.id).sort().join("+")}`.slice(0, 200),
+        title: c.h.title,
+        paths: c.h.diffFor(c.h.id).map((d) => d.path),
+        model_family: targetModelFamily,
+        predicted: { rationale: c.h.rationale.slice(0, 240) },
+        observed: {
+          status: c.h.probe.status,
+          pass_delta: c.h.probe.pass_delta ?? null,
+          token_delta: c.h.probe.token_delta ?? null,
+          regressed: true,
+          improved: false,
+        },
+        verdict: "regressed",
+      });
+    } catch {
+      // Never fail an improve run on SIM ledger I/O.
+    }
   }
   report.budget = budget.toJSON();
 

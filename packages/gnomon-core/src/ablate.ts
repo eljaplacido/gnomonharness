@@ -32,6 +32,7 @@ import { listProposals, newProposalId, writeProposal, type ProposalImprove, type
 import { loadSkills } from "./skills.js";
 import { listTrialSpecs, loadTrialSpec, type TrialSpec } from "./skill_trial.js";
 import { writeFileIn } from "./root_fs.js";
+import { appendSimEntry, rankRetargetComponents, readSimLedger, type SimVerdict } from "./sim_memory.js";
 
 export const ABLATE_SCHEMA = "gnomon.ablate/1";
 /** Where a run's report is written, beside the evals it ran. */
@@ -474,6 +475,8 @@ export interface AblateOptions {
   maxRequests?: number;
   spec?: string;
   propose?: boolean;
+  /** Prioritize arms with SIM receipts from other model families first. */
+  retarget?: boolean;
   runCell?: EvalCellRunner;
   settleTrust?: Parameters<typeof runEval>[1]["settleTrust"];
   yesSpend?: boolean;
@@ -572,7 +575,7 @@ export async function runAblate(config: GnomonConfig, opts: AblateOptions = {}):
 
   const all = planArms(config);
   for (const a of all) if (!governanceIntact(config, a)) throw new AblateRefusal(`${a.id}: the arm would change governance (policy deny rules, sandbox, guard or audit), which is never ablated. This is a bug in gnomon.`);
-  const arms = selectArms(all, opts.components);
+  let arms = selectArms(all, opts.components);
 
   const { spec, problem } = pickSpec(config, opts.spec);
   if (problem) problems.push(problem);
@@ -588,6 +591,14 @@ export async function runAblate(config: GnomonConfig, opts: AblateOptions = {}):
     });
   } else {
     fams = [{ family: modelFamily(config.roles?.[specRole]?.model ?? "default"), role: specRole }];
+  }
+  if (opts.retarget && arms.length > 1) {
+    const simEntries = readSimLedger(root);
+    if (simEntries.length > 0) {
+      const ranked = rankRetargetComponents(simEntries, arms, fams[0]?.family ?? "default");
+      const order = new Map(ranked.map((r, i) => [r.id, i]));
+      arms = [...arms].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+    }
   }
   const famInfo = fams.map((f) => ({ ...f, local: localRoute(config, f.role) }));
   const perPair = spec ? spec.tasks.length * k * 2 : 0;
@@ -673,6 +684,35 @@ export async function runAblate(config: GnomonConfig, opts: AblateOptions = {}):
         const saved = recordEval(config, er, cells as EvalCell[]);
         const row = rowFrom(a.id, f.family, f.role, er, cells as EvalCell[], k, { report: saved.report_path, report_sha256: saved.report_sha256 }, policy?.usd_per_mtok_out);
         report.rows.push(row);
+        if (row.status === "measured") {
+          const sv: SimVerdict =
+            row.verdict === "harmful" ? "regressed" : row.verdict === "load_bearing" ? "improved" : row.verdict === "neutral" ? "neutral" : "inconclusive";
+          try {
+            appendSimEntry(root, {
+              ts: now.toISOString(),
+              run: runId,
+              source: "ablate",
+              root_cause: row.component,
+              family: a.kind,
+              signature: `ablate:${row.component}`,
+              title: a.label,
+              paths: a.files,
+              model_family: row.family,
+              predicted: { rationale: `single-component ablation removing ${a.label}` },
+              observed: {
+                status: "measured",
+                pass_delta: row.delta?.pass ?? null,
+                token_delta: row.delta?.tokens ?? null,
+                regressed: row.verdict === "harmful",
+                improved: row.verdict === "load_bearing",
+                ...(row.mcnemar_p !== undefined ? { mcnemar_p: row.mcnemar_p } : {}),
+              },
+              verdict: sv,
+            });
+          } catch {
+            // Never fail an ablation run on SIM ledger I/O.
+          }
+        }
         log(`ablate ${a.id} x ${f.family}: ${row.verdict}`);
       } catch (err) {
         if (err instanceof EvalAbort) report.rows.push({ component: a.id, family: f.family, role: f.role, status: "failed", reason: err.message, verdict: "inconclusive" });

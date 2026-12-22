@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { evaluateComputerUseCall } from "./computer_use.js";
+import { computeObservationHash, evaluateComputerUseCall } from "./computer_use.js";
 
 describe("governed computer-use policy contract (gnomon.computer_use/1)", () => {
   it("fails closed by default, blocks protected apps, out-of-bounds clicks, and secret typing", () => {
@@ -47,5 +47,59 @@ describe("governed computer-use policy contract (gnomon.computer_use/1)", () => 
     );
     expect(askClick.decision).toBe("ask");
     expect(askClick.rule).toBe("computer_use:approval_on_input");
+  });
+
+  it("enforces NOCA observation-bound mutating actions and exempts read-only actions", () => {
+    const obsA = computeObservationHash("frame-A");
+    const obsB = computeObservationHash(Buffer.from("frame-B"));
+    expect(obsA).toMatch(/^[0-9a-f]{64}$/);
+    expect(obsA).not.toBe(obsB);
+
+    // Missing observation hash denied when binding is required
+    const missing = evaluateComputerUseCall(
+      { action: "click", x: 10, y: 20 },
+      { enabled: true, approval: "never", requireObservationBinding: true, currentObservationHash: obsA },
+      "hash1"
+    );
+    expect(missing.decision).toBe("deny");
+    expect(missing.rule).toBe("computer_use:observation_missing");
+
+    // Stale observation hash denied
+    const stale = evaluateComputerUseCall(
+      { action: "type", text: "hello", expectedObservationHash: obsA },
+      { enabled: true, approval: "never", requireObservationBinding: true, currentObservationHash: obsB },
+      "hash1"
+    );
+    expect(stale.decision).toBe("deny");
+    expect(stale.rule).toBe("computer_use:observation_stale");
+
+    // Matching observation hash permitted (and digest reflects binding)
+    const fresh = evaluateComputerUseCall(
+      { action: "click", x: 10, y: 20, expectedObservationHash: obsA },
+      { enabled: true, approval: "never", requireObservationBinding: true, currentObservationHash: obsA },
+      "hash1"
+    );
+    expect(fresh.decision).toBe("allow");
+    const unbound = evaluateComputerUseCall(
+      { action: "click", x: 10, y: 20 },
+      { enabled: true, approval: "never" },
+      "hash1"
+    );
+    expect(unbound.decision).toBe("allow");
+    expect(fresh.auditDigest).not.toBe(unbound.auditDigest);
+
+    // Read-only actions are exempt from observation binding
+    const shot = evaluateComputerUseCall(
+      { action: "screenshot" },
+      { enabled: true, approval: "never", requireObservationBinding: true, currentObservationHash: obsA },
+      "hash1"
+    );
+    expect(shot.decision).toBe("allow");
+    const wait = evaluateComputerUseCall(
+      { action: "wait" },
+      { enabled: true, approval: "never", requireObservationBinding: true, currentObservationHash: obsA },
+      "hash1"
+    );
+    expect(wait.decision).toBe("allow");
   });
 });

@@ -342,8 +342,13 @@ export async function cmdJobs(
     }
     const workDir = safeWorktree && existsSync(safeWorktree) ? safeWorktree : dir;
     const maxHours = Math.max(0.1, Math.min(48, Number(readFlag(rest, "--max-hours") ?? String(cp.maxHours)) || cp.maxHours));
+    const reconciled = reconcileJobCheckpoint(cp);
     const changed = detectChangedFiles(workDir);
-    const enriched: JobCheckpoint = { ...cp, changedFiles: changed };
+    const enriched: JobCheckpoint = {
+      ...cp,
+      ...(reconciled.pendingActions ? { pendingActions: reconciled.pendingActions } : {}),
+      changedFiles: changed,
+    };
     const prompt = formatResumePrompt(enriched, readLogTail(safeLog, 50));
     const deadlineSec = Math.round(maxHours * 3600);
     const taskArgv = [
