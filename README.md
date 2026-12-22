@@ -3,6 +3,17 @@
 **A coding agent whose behaviour is fixed by files in your repository, not by
 your machine.**
 
+<p align="center">
+  <a href="https://gnomonharness.com/#overview-video">
+    <img src="site/assets/gnomon-overview-poster.png" alt="Watch the Gnomon Overview Video: Harness × Governance Layer × Open Protocol" width="820">
+  </a>
+</p>
+<p align="center"><sub>
+  <b>Overview video</b> —
+  <a href="https://gnomonharness.com/#overview-video">Watch inline on gnomonharness.com</a> ·
+  <a href="https://github.com/eljaplacido/gnomonharness/releases/download/v0.6.21/gnomon-overview.mp4">Direct MP4 (v0.6.21 release asset, 38.4 MB)</a>
+</sub></p>
+
 Point it at a project, and everything that decides how it acts — which models,
 which roles, which tools each role may touch, when it must ask permission —
 lives in one directory called `.gnomon/`. That directory is hashed. Clone the
@@ -27,7 +38,7 @@ gnomon dashboard   # optional: the same steps and the project's records, in a br
 gnomon launch      # start working
 ```
 
-The installer installs v0.6.19, the latest release. v0.6.19 is also published
+The installer installs v0.6.21, the latest release. v0.6.21 is also published
 to npm as `gnomon-harness` (`npm i -g gnomon-harness`). The installer also
 brings the native binaries; see [Install](#install). Update with `gnomon update`;
 `gnomon uninstall` prints how to remove it.
@@ -96,8 +107,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5563 TypeScript tests (4535 core, 1002 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5686 total**, verified against the
+> **Status: working, pre-1.0.** 5572 TypeScript tests (4543 core, 1003 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5695 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -415,7 +426,7 @@ implementations agree.
 > in more detail.
 
 Node >= 22 and nothing else. **Use the installer below.** It installs the
-latest release, v0.6.9, together with the native binaries:
+latest release, v0.6.21, together with the native binaries:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/eljaplacido/gnomonharness/master/scripts/install.sh | sh
@@ -977,7 +988,11 @@ One more for long tasks: `[verify] finish_gate = "v2"` hands the first "done"
 of a turn that changed files back once, with the task verbatim, open todos, a
 caveat audit quoting every sentence where the answer admits a deviation
 ("judgement call", "infeasible", "`route_feasible: false`", …), the claims no
-check after the last write supports, and targeted checks. It accepts the next
+check after the last write supports, and targeted checks. `[verify] finish_gate = "adaptive"`
+(scaffolded by `gnomon init --preset adaptive`) accepts clean, focused turns
+on round 0 with zero extra hand-backs while firing the same gate on caveats,
+evidence gaps, open todos or substantial turns (≥ 4 writes, ≥ 3 changed files,
+or ≥ 12 steps, with at least 25% budget remaining). It accepts the next
 answer after a tool call, holds at most 2 rounds, and never fires with less
 than 15% of the step budget or the `--deadline` left. On, it supersedes
 `completion_gate` and `todo_gate`. Off, the request bytes are unchanged. See [docs/GUIDE.md §8](docs/GUIDE.md) and
@@ -3590,7 +3605,7 @@ target; never the text) when the surface keeps a trail. Contract:
 | `gnomon compliance pack --out <dir> [--with-trails]` / `--verify <dir>` | Every read-only report (compliance, security posture and test, data flows, metrics, audit verification, eval reports) as JSON and text in one directory, with `pack.json` hashing each file; `--verify` re-hashes it. See [Evidence pack](#evidence-pack--gnomon-compliance-pack). |
 | `gnomon compliance dataflow [--json]` | Read-only: every place this surface can send prompts and repository content — model endpoints per role (primary, fallback, escalation) with host, locality and declared region, MCP servers, network-fetching roles, the shadow and anchor — and, with the opt-in `[compliance] allowed_regions` rule, which routes it admits. See [Data flows and residency](#data-flows-and-residency--gnomon-compliance-dataflow). |
 | `gnomon eval [--against profile:<name>\|surface:<ref>\|command:<harness>] [--base command:<harness>] [--spec <name>] [--yes] [--yes-spend] [--trust] [--json]` | Measure on this project's own tasks (the trial spec): alone, the pass rate; with `--against`, whether another profile, another commit's `.gnomon/`, or another harness's CLI (`[harness.<name>]` in the spec) does better, in paired interleaved clones judged by each task's check. Exit 0 meets the spec, 2 does not, 10 no answer. Changes nothing. See [Evaluation on your own tasks](#evaluation-on-your-own-tasks--gnomon-eval). |
-| `gnomon init [--from <path>] [--force] [--no-verify] [--external] [--preset default\|thorough]` | Write a surface. `--from` copies an existing one. `--no-verify` writes the scaffold without `[verify]` and with audit off, for benchmark comparability. `--external` keeps `.gnomon/` and all `.gnomon-*` state out-of-tree in the XDG state directory so zero files (including `.gitignore` and `.gitattributes`) are written into the repository. `--preset thorough` opts into deeper verification (`todo_gate`, `nudge_after_idle = 0`, `finish_gate = "v2"`, `require_change`, `require_exec_after_last_write`, and `.gnomon/skills/deep-verification.md`). |
+| `gnomon init [--from <path>] [--force] [--no-verify] [--external] [--preset default\|adaptive\|thorough\|cloud-safe]` | Write a surface. `--from` copies an existing one. `--no-verify` writes the scaffold without `[verify]` and with audit off, for benchmark comparability. `--external` keeps `.gnomon/` and all `.gnomon-*` state out-of-tree in the XDG state directory so zero files (including `.gitignore` and `.gitattributes`) are written into the repository. `--preset adaptive` keeps clean focused turns fast while firing deep verification on caveats, evidence gaps, open todos, or multi-file work (`nudge_after_idle = 0`, `finish_gate = "adaptive"`, `require_exec_after_last_write`, `show_changed_lines`, and `.gnomon/skills/deep-verification.md`; may be combined with `--no-verify`). `--preset thorough` opts into unconditional deeper verification (`todo_gate`, `nudge_after_idle = 0`, `finish_gate = "v2"`, `require_change`, `require_exec_after_last_write`, and `.gnomon/skills/deep-verification.md`). `--preset cloud-safe` adds destructive cloud guardrails and the `floci-local` recipe. |
 | `gnomon migrate [--check]` | Bring an existing `.gnomon/` up to the current shipped defaults. `--check` reports without writing and exits 1 if anything is pending. |
 | `gnomon prompt [--continue \| --resume <id>] [--trust]` | Interactive loop. An untrusted surface that grants more than the defaults is shown and asked about first. |
 | `gnomon acp [--role <name>] [--profile <name>]` | Serve the Agent Client Protocol on stdio for an editor (Zed, JetBrains). Same surface, roles, approvals and audit as `prompt`. See [In your editor](#in-your-editor--gnomon-acp). |

@@ -1191,7 +1191,7 @@ nothing; `gnomon --help` prints all of it.
 | `gnomon task "TEXT" [--role R] [--yes] [--json] [--profile N] [--trust] [--deadline S]` | One task, no terminal. Gated calls are refused unless `--yes`. An untrusted loosening surface runs clamped to the defaults unless `--trust`. `--deadline` (seconds or an ISO time) stops it cleanly before a time cap (§7.2). `--task-file PATH` (or `-` for stdin) takes the text from a file instead of the command line, where a model's `pkill -f <a word from the task>` would match a wrapper's shell; gnomon's own command line reads `gnomon task` while it runs. | Scripts, CI, cron, benchmarks |
 | `gnomon setup [--json] [--yes] [--pull TAG] [--speed-check] [--mode local\|hybrid\|cloud] [--cloud-endpoint URL --cloud-model NAME]` | Scans the machine, recommends a local model it can run, pulls only on a yes, speed-checks it, connects an optional cloud model, suggests a mode, and writes `.gnomon/` after you accept the diff ([4.0](#40-get-started-in-3-steps)) | First run; a new machine |
 | `gnomon doctor [--json]` | Read-only: the machine, whether every role's model answers, drift since setup, and what would fix each problem. Exit 0 clear, 1 attention, 10 could not run. | "Why does nothing answer?"; after moving machines |
-| `gnomon init [--from P] [--force] [--no-verify] [--external] [--preset default\|thorough]` | Writes a surface, and a starter `.gnomon/trials/default.toml` (a locate task checked by hash, and a planted-secret canary whose token is random per cell; `gnomon eval --against REF` runs it with a local model). Where `.claude/` exists it also maps Claude Code's hook to a role (`[check.roles] claude-code = "implement"`) and prints `gnomon guard install claude-code --write`, which it never runs. `--from` copies another project's `.gnomon/`; `--no-verify` writes neither; `--external` stores `.gnomon/` and all `.gnomon-*` state out-of-tree in `$XDG_STATE_HOME/gnomon/workdirs/<key>` so zero files (not even `.gitignore` or `.gitattributes`) are touched in the repository; `--preset thorough` opts into deeper verification (`todo_gate`, `nudge_after_idle = 0`, `finish_gate = "v2"`, `require_change`, `require_exec_after_last_write`, and `.gnomon/skills/deep-verification.md`). | New project; team template; clean-tree CI/benchmarks; deep engineering |
+| `gnomon init [--from P] [--force] [--no-verify] [--external] [--preset default\|adaptive\|thorough\|cloud-safe]` | Writes a surface, and a starter `.gnomon/trials/default.toml` (a locate task checked by hash, and a planted-secret canary whose token is random per cell; `gnomon eval --against REF` runs it with a local model). Where `.claude/` exists it also maps Claude Code's hook to a role (`[check.roles] claude-code = "implement"`) and prints `gnomon guard install claude-code --write`, which it never runs. `--from` copies another project's `.gnomon/`; `--no-verify` writes neither; `--external` stores `.gnomon/` and all `.gnomon-*` state out-of-tree in `$XDG_STATE_HOME/gnomon/workdirs/<key>` so zero files (not even `.gitignore` or `.gitattributes`) are touched in the repository; `--preset adaptive` keeps clean focused turns fast while firing deep verification on caveats, evidence gaps, open todos, or multi-file work (`nudge_after_idle = 0`, `finish_gate = "adaptive"`, `require_exec_after_last_write`, `show_changed_lines`, and `.gnomon/skills/deep-verification.md`; may be combined with `--no-verify`); `--preset thorough` opts into unconditional deeper verification (`todo_gate`, `nudge_after_idle = 0`, `finish_gate = "v2"`, `require_change`, `require_exec_after_last_write`, and `.gnomon/skills/deep-verification.md`); `--preset cloud-safe` adds destructive cloud guardrails and the `floci-local` recipe. | New project; team template; clean-tree CI/benchmarks; adaptive or deep engineering |
 | `gnomon migrate [--check]` | Brings a surface up to current scaffold defaults. `--check` writes nothing and exits 1 if anything is pending. | After `gnomon update` |
 | `gnomon endpoint [list \| test NAME \| add …]` | Lists endpoints and keys and cross-checks model ids; runs one token; declares an endpoint end to end | Model setup, diagnosis |
 | `gnomon key [set \| list \| unset] NAME` | The machine-local credential store | Keys |
@@ -2643,30 +2643,35 @@ as improvements, and leave them off unless you are measuring them. On Claude
 Haiku the release defaults did at least as well as a tuned long-task recipe at
 about half the cost: start from the defaults.
 
-**Opt-in: the finish gate (`finish_gate = "v2"`).** Built for long tasks,
-and it supersedes the completion gate and the todo gate: with it on, they do
-not run (the surface audit says so), because its hand-back already carries the
-task, the checks and the open todos. The first time a
-turn that changed files answers "done", gnomon hands it back once, as a
-user-role `[gnomon]` message (local chat templates drop late system messages),
-with: the task verbatim; this turn's open todos; a caveat audit that quotes
-back every sentence of the answer admitting a deviation ("judgement call",
-"infeasible", "skipped", "approximately", "`route_feasible: false`", "over
-the limit", "assumed", "partial", …) and asks for the strict reading or the
-task text that allows the other; claims the answer makes that no call after
-the last write supports ("wrote X" with nothing reading X, "it works" with
-nothing run); and targeted checks (outputs exist, requirements mapped to
-evidence, tests count only once they cover the requirement, no narrower
-substitute, scratch files gone). The next answer is accepted once a tool call
-has run since; at most 2 rounds; never fired with less than 15% of the step
-budget, or of a `--deadline`, left. Each judged end is in
-`counters.finish_gate` and the `finish_gate` audit record, with the caveat
-ids found ([CONTRACTS.md §33](CONTRACTS.md)).
+**Opt-in: the finish gate (`finish_gate = "v2"` or `"adaptive"`).** Built for
+long tasks, and it supersedes the completion gate and the todo gate: with it
+on, they do not run (the surface audit says so), because its hand-back already
+carries the task, the checks and the open todos. In `"v2"` mode, the first time
+a turn that changed files answers "done", gnomon hands it back once; in
+`"adaptive"` mode, clean focused turns (no caveats, no evidence gaps, no open
+todos, fewer than 4 writes / 3 changed files / 12 steps) are accepted on round
+0 with zero extra turns, while caveats, evidence gaps, open todos or
+substantial turns (with at least 25% of the budget left) trigger the same
+hand-back. Hand-backs are sent as a user-role `[gnomon]` message (local chat
+templates drop late system messages), with: the task verbatim; this turn's open
+todos; a caveat audit that quotes back every sentence of the answer admitting a
+deviation ("judgement call", "infeasible", "skipped", "approximately",
+"`route_feasible: false`", "over the limit", "assumed", "partial", …) and asks
+for the strict reading or the task text that allows the other; claims the
+answer makes that no call after the last write supports ("wrote X" with nothing
+reading X, "it works" with nothing run); and targeted checks (outputs exist,
+requirements mapped to evidence, tests count only once they cover the
+requirement, no narrower substitute, scratch files gone). The next answer is
+accepted once a tool call has run since; at most 2 rounds; never fired with
+less than 15% of the step budget, or of a `--deadline`, left. Each judged end
+is in `counters.finish_gate` and the `finish_gate` audit record, with the
+caveat ids found ([CONTRACTS.md §33](CONTRACTS.md)). You can also switch
+mid-session with `/handoff adaptive` or `/handoff thorough`.
 
 ```toml
 # policy.toml: inside the existing [verify] block
 [verify]
-finish_gate = "v2"                # "off" (default) or "v2"
+finish_gate = "adaptive"          # "off" (default), "v2", or "adaptive"
 ```
 
 **Opt-in: deliverable-first notes and the first-token watchdog.** Two keys

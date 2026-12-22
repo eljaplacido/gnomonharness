@@ -616,6 +616,59 @@ describe("initSurface — --preset thorough (opt-in deep engineering preset)", (
     }
   });
 
+  it("scaffolds --preset adaptive with zero auditSurface warnings/errors and supports --no-verify", async () => {
+    const { auditSurface, resolveVerifyRequireChange, resolveVerifyRequireExecAfterWrite, resolveFinishGate } = await import("gnomon-core");
+    const detectedRoot = join(root, "adaptive-detected");
+    const extRoot = join(root, "adaptive-ext");
+    const noVerRoot = join(root, "adaptive-noverify");
+    mkdirSync(detectedRoot, { recursive: true });
+    mkdirSync(extRoot, { recursive: true });
+    mkdirSync(noVerRoot, { recursive: true });
+    writeFileSync(join(detectedRoot, "package.json"), JSON.stringify({ scripts: { test: "vitest run" } }));
+    writeFileSync(join(noVerRoot, "package.json"), JSON.stringify({ scripts: { test: "pytest" } }));
+    const extState = workdirStateDir(extRoot);
+    const nvState = workdirStateDir(noVerRoot);
+    try {
+      const res = await initSurface({ dir: detectedRoot, preset: "adaptive" });
+      expect(res.preset).toBe("adaptive");
+      expect(res.written).toContain(join("skills", "deep-verification.md"));
+      const loaded = loadConfig(detectedRoot);
+      expect(auditSurface(loaded)).toEqual([]);
+      expect((loaded.config.turn as Record<string, unknown>)?.nudge_after_idle).toBe(0);
+      expect((loaded.config.turn as Record<string, unknown>)?.todo_gate).toBeUndefined();
+      expect(resolveVerify(loaded)).toMatchObject({ command: "npm test", max_rounds: 1, test_must_fail_first: true });
+      expect(resolveVerifyRequireChange(loaded)).toBe(false);
+      expect(resolveVerifyRequireExecAfterWrite(loaded)).toBe(true);
+      expect(resolveFinishGate(loaded)).toBe("adaptive");
+      expect(readFileSync(join(detectedRoot, ".gnomon", "tools.toml"), "utf8")).toContain("show_changed_lines = true");
+      expect(readFileSync(join(detectedRoot, ".gnomon", "skills", "deep-verification.md"), "utf8")).not.toContain("I chose");
+
+      const extRes = await initSurface({ dir: extRoot, external: true, preset: "adaptive" });
+      expect(extRes.external).toEqual({ root: extRoot, stateDir: extState });
+      expect(readdirSync(extRoot)).toEqual([]);
+      const extLoaded = loadConfig(extRoot);
+      expect(auditSurface(extLoaded)).toEqual([]);
+      expect(resolveVerify(extLoaded)).toBeNull();
+      expect(resolveVerifyRequireChange(extLoaded)).toBe(false);
+      expect(resolveVerifyRequireExecAfterWrite(extLoaded)).toBe(true);
+      expect(resolveFinishGate(extLoaded)).toBe("adaptive");
+
+      // --preset adaptive + --no-verify omits [verify] command while keeping adaptive gates on.
+      const nvRes = await initSurface({ dir: noVerRoot, external: true, noVerify: true, preset: "adaptive" });
+      expect(nvRes.preset).toBe("adaptive");
+      expect(readdirSync(noVerRoot)).toEqual(["package.json"]);
+      const nvLoaded = loadConfig(noVerRoot);
+      expect(auditSurface(nvLoaded)).toEqual([]);
+      expect(resolveVerify(nvLoaded)).toBeNull();
+      expect(resolveVerifyRequireChange(nvLoaded)).toBe(false);
+      expect(resolveVerifyRequireExecAfterWrite(nvLoaded)).toBe(true);
+      expect(resolveFinishGate(nvLoaded)).toBe("adaptive");
+    } finally {
+      rmSync(extState, { recursive: true, force: true });
+      rmSync(nvState, { recursive: true, force: true });
+    }
+  });
+
   it("rejects unknown presets and incompatible flag combinations", async () => {
     await expect(initSurface({ dir: root, preset: "bogus" as never })).rejects.toThrow(/Unknown --preset/);
     await expect(initSurface({ dir: root, preset: "thorough", noVerify: true })).rejects.toThrow(/cannot be combined/);

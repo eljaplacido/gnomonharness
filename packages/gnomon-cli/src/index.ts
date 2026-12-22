@@ -2401,7 +2401,9 @@ async function cmdInit(args: CliArgs, opts: { launching?: boolean } = {}): Promi
   for (const f of result.skipped) console.log(`  · .gnomon/${f} (kept existing)`);
   if (result.gitattributes) console.log("  + .gitattributes: .gnomon/** text eol=lf (same surface hash on Windows)");
   if (result.gitignore?.length) console.log(`  + .gitignore: ${result.gitignore.map((d) => d + "/").join(" ")} (machine-local, never committed)`);
-  if (result.preset === "thorough") {
+  if (result.preset === "adaptive") {
+    console.log("  Preset: adaptive (nudge_after_idle = 0, finish_gate = adaptive, require_exec_after_last_write, show_changed_lines, deep-verification skill)");
+  } else if (result.preset === "thorough") {
     console.log("  Preset: thorough (todo_gate, nudge_after_idle = 0, finish_gate = v2, require_change, require_exec_after_last_write, deep-verification skill)");
   }
 
@@ -3351,7 +3353,7 @@ Commands:
     would fix each problem and never changes anything. Exit 0 nothing to do,
     1 something needs attention, 10 could not run.
 
-  init [--dir <path>] [--from <path>] [--force] [--no-verify] [--external] [--preset default|thorough]
+  init [--dir <path>] [--from <path>] [--force] [--no-verify] [--external] [--preset default|adaptive|thorough|cloud-safe]
     Write a .gnomon/ surface into a project. --from copies an existing
     surface instead of the built-in starter templates. The project's own
     check (package.json verify/check/test, cargo test, ...) is declared as
@@ -3360,10 +3362,18 @@ Commands:
     byte for byte, for benchmark comparability. --external keeps .gnomon/
     and all machine-local .gnomon-* state out-of-tree in the XDG state
     directory so zero files (not even .gitignore or .gitattributes) are
-    written into the repository. --preset thorough opts into deeper
-    verification for multi-file and ambiguous engineering tasks (todo_gate,
+    written into the repository. --preset adaptive accepts clean focused
+    edits immediately while firing deep verification on caveats, evidence
+    gaps, open todos, or multi-file work (nudge_after_idle = 0,
+    finish_gate = adaptive, require_exec_after_last_write,
+    show_changed_lines, and skills/deep-verification.md); it may be
+    combined with --no-verify to skip auto-detecting [verify] command.
+    --preset thorough opts into unconditional deeper verification for
+    multi-file and ambiguous engineering tasks (todo_gate,
     nudge_after_idle = 0, finish_gate = v2, require_change,
     require_exec_after_last_write, and skills/deep-verification.md).
+    --preset cloud-safe adds destructive cloud guardrails and the
+    floci-local recipe.
 
   migrate [--dir <path>] [--check]
     Bring an existing .gnomon/ up to the current shipped defaults. Prints

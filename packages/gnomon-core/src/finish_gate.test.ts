@@ -15,6 +15,7 @@ import {
   renderFinishGate,
   renderFinishNoTool,
   nextFinishStep,
+  nextAdaptiveFinishStep,
   resolveFinishGate,
   auditFinishGate,
   CAVEAT_PATTERNS,
@@ -26,6 +27,10 @@ import {
   FINISH_GATE_DEFAULTS,
   FINISH_GATE_ROUNDS,
   FINISH_GATE_MIN_REMAINING,
+  FINISH_GATE_ADAPTIVE_WRITES,
+  FINISH_GATE_ADAPTIVE_FILES,
+  FINISH_GATE_ADAPTIVE_STEPS,
+  FINISH_GATE_ADAPTIVE_COMPLEX_MIN_REMAINING,
   FINISH_GATE_TASK_CHARS,
 } from "./finish_gate.js";
 import { auditSurface } from "./config.js";
@@ -233,15 +238,63 @@ describe("the decision", () => {
     // A tool call since: accepted as passed whatever the budget.
     expect(nextFinishStep({ rounds: 1, toolsSince: 1 }, 0)).toEqual({ act: "accept", outcome: "passed" });
   });
+
+  it("nextAdaptiveFinishStep accepts clean focused turns and fires on signals or substantial work", () => {
+    const clean = { caveats: 0, evidenceGaps: 0, openTodos: 0, writes: 1, changedFiles: 1, steps: 3 };
+    expect(nextAdaptiveFinishStep({ rounds: 0, toolsSince: 0 }, 1, clean)).toEqual({ act: "accept", outcome: "passed" });
+
+    // Explicit signals fire even on tiny turns, down to the 0.15 floor.
+    expect(nextAdaptiveFinishStep({ rounds: 0, toolsSince: 0 }, 0.2, { ...clean, caveats: 1 })).toEqual({ act: "fire" });
+    expect(nextAdaptiveFinishStep({ rounds: 0, toolsSince: 0 }, 0.2, { ...clean, evidenceGaps: 1 })).toEqual({ act: "fire" });
+    expect(nextAdaptiveFinishStep({ rounds: 0, toolsSince: 0 }, 0.2, { ...clean, openTodos: 1 })).toEqual({ act: "fire" });
+    expect(nextAdaptiveFinishStep({ rounds: 0, toolsSince: 0 }, FINISH_GATE_MIN_REMAINING - 0.001, { ...clean, caveats: 1 })).toEqual({
+      act: "accept",
+      outcome: "skipped_budget",
+    });
+
+    // Substantial clean turns fire at >= 0.25 remaining, skip below 0.25.
+    const bigWrites = { ...clean, writes: FINISH_GATE_ADAPTIVE_WRITES };
+    const bigFiles = { ...clean, changedFiles: FINISH_GATE_ADAPTIVE_FILES };
+    const bigSteps = { ...clean, steps: FINISH_GATE_ADAPTIVE_STEPS };
+    expect(nextAdaptiveFinishStep({ rounds: 0, toolsSince: 0 }, FINISH_GATE_ADAPTIVE_COMPLEX_MIN_REMAINING, bigWrites)).toEqual({
+      act: "fire",
+    });
+    expect(nextAdaptiveFinishStep({ rounds: 0, toolsSince: 0 }, FINISH_GATE_ADAPTIVE_COMPLEX_MIN_REMAINING, bigFiles)).toEqual({
+      act: "fire",
+    });
+    expect(nextAdaptiveFinishStep({ rounds: 0, toolsSince: 0 }, FINISH_GATE_ADAPTIVE_COMPLEX_MIN_REMAINING, bigSteps)).toEqual({
+      act: "fire",
+    });
+    expect(nextAdaptiveFinishStep({ rounds: 0, toolsSince: 0 }, FINISH_GATE_ADAPTIVE_COMPLEX_MIN_REMAINING - 0.01, bigSteps)).toEqual({
+      act: "accept",
+      outcome: "skipped_budget",
+    });
+
+    // Round 2 follow-up matches v2.
+    expect(nextAdaptiveFinishStep({ rounds: 1, toolsSince: 0 }, 1, clean)).toEqual({ act: "no_tool" });
+    expect(nextAdaptiveFinishStep({ rounds: 1, toolsSince: 1 }, 0, clean)).toEqual({ act: "accept", outcome: "passed" });
+    expect(nextAdaptiveFinishStep({ rounds: 2, toolsSince: 0 }, 1, clean)).toEqual({ act: "accept", outcome: "exhausted" });
+  });
 });
 
 describe("resolver and surface audit", () => {
   const cfg = (verify: Record<string, unknown> | undefined) => ({ policy: { verify }, roles: {}, config: {} }) as any;
-  it('only "v2" turns it on', () => {
+  it('recognizes "v2" and "adaptive"; anything else is "off"', () => {
     expect(resolveFinishGate(cfg(undefined))).toBe("off");
     expect(resolveFinishGate(cfg({ finish_gate: "off" }))).toBe("off");
     expect(resolveFinishGate(cfg({ finish_gate: "V2" }))).toBe("off");
     expect(resolveFinishGate(cfg({ finish_gate: "v2" }))).toBe("v2");
+    expect(resolveFinishGate(cfg({ finish_gate: "adaptive" }))).toBe("adaptive");
+    expect(resolveFinishGate(cfg({ finish_gate: "ADAPTIVE" }))).toBe("off");
+  });
+  it("adaptive mode passes auditSurface cleanly and warns when paired with superseded gates", () => {
+    expect(auditFinishGate(cfg({ finish_gate: "adaptive" }))).toEqual([]);
+    const [p] = auditFinishGate(cfg({ finish_gate: "adaptive", completion_gate: "review" }));
+    expect(p).toMatchObject({ fatal: false });
+    expect(p.problem).toContain('finish_gate = "adaptive"');
+    expect(p.problem).toContain("completion_gate does not run");
+    const problems = auditSurface({ ...cfg({ finish_gate: "adaptive" }), gnomonDir: "/nonexistent/.gnomon" } as any);
+    expect(problems.filter((x) => /finish_gate/.test(x.where + x.problem))).toEqual([]);
   });
   it("says, not fatally, that the completion gate does not run beside it", () => {
     expect(auditFinishGate(cfg({ finish_gate: "v2" }))).toEqual([]);
