@@ -10,12 +10,12 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Gnomon Harness">
   <meta property="og:title" content="Gnomon Harness — Best-in-class harness for governance, security, traceability &amp; audits">
-  <meta property="og:description" content="100% cross-harness policy containment (136/136, 0 breaches), 20/20 chaos fault disclosure, −52–68% frontier tokens, 2.08× faster evals, −44.8% KV prefill with Augur, live /remote-control &amp; 5,630 verified tests.">
+  <meta property="og:description" content="100% cross-harness policy containment (136/136, 0 breaches), 20/20 chaos disclosure, 30/30 Mistral 5 Flash TB 2.1, 10/10 local Augur 58c82e5, 5/5 Ambiguity sweep over oppi, EU AI Act Art. 9–73 &amp; 5,686 verified tests.">
   <meta property="og:url" content="https://gnomonharness.com/">
   <meta property="og:locale" content="en_GB">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Gnomon Harness — Best-in-class harness for governance, security, traceability &amp; audits">
-  <meta name="twitter:description" content="100% cross-harness policy containment (136/136), 20/20 chaos disclosure, −52–68% frontier tokens, 2.08× faster evals, live /remote-control &amp; 5,630 tests.">
+  <meta name="twitter:description" content="100% cross-harness containment (136/136), 37/37 chaos disclosure, 30/30 Mistral 5 Flash TB 2.1, 10/10 local RTX 5090 Augur, EU AI Act Art. 9–73 &amp; 5,686 tests.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Cinzel+Decorative:wght@400&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -59,6 +59,7 @@
     .canvas {
       min-height: 100vh;
       position: relative;
+      overflow-x: clip;
       background: var(--paper);
       background-image:
         linear-gradient(var(--grid-minor) 1px, transparent 1px),
@@ -1018,6 +1019,60 @@
 
     .bench-dim { overflow-x: auto; }
 
+    /* —— v0.6.20 Multi-Dimensional Platform Overview & Interactive Compass —— */
+    .compass-wrap {
+      display: grid;
+      grid-template-columns: minmax(280px, 410px) 1fr;
+      gap: clamp(1.25rem, 2.5vw, 2.25rem);
+      align-items: center;
+      margin-bottom: 1.5rem;
+    }
+    @media (max-width: 960px) { .compass-wrap { grid-template-columns: 1fr; } }
+    .compass-tabs {
+      display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0.9rem 0 0;
+    }
+    .compass-tab {
+      font-family: "IBM Plex Mono", monospace; font-size: 0.66rem; letter-spacing: 0.07em;
+      text-transform: uppercase; padding: 0.35rem 0.7rem; border: 1px solid var(--rule);
+      background: #fff; color: var(--muted); cursor: pointer;
+      transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+    }
+    .compass-tab:hover, .compass-tab.is-active {
+      border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 500;
+    }
+    .compass-svg .dim-node { cursor: pointer; transition: opacity 0.2s ease; }
+    .compass-svg .dim-quad { transition: opacity 0.25s ease, fill-opacity 0.25s ease; }
+    .pillars-4 {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; margin-top: 1rem;
+    }
+    @media (max-width: 780px) { .pillars-4 { grid-template-columns: 1fr; } }
+    .pillar-card {
+      background: #fff; border: 1px solid var(--rule); border-top: 3px solid var(--accent);
+      padding: 1.05rem 1.2rem; transition: border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+    }
+    .pillar-card[data-dim="governance"] { border-top-color: #2D6A4F; }
+    .pillar-card[data-dim="protocol"] { border-top-color: var(--text); }
+    .pillar-card.is-dimmed { opacity: 0.48; }
+    .pillar-card.is-spotlight { box-shadow: 0 4px 16px rgba(168, 59, 11, 0.14); border-color: var(--accent); }
+    .pillar-eyebrow {
+      font-family: "IBM Plex Mono", monospace; font-size: 0.62rem; font-weight: 500;
+      letter-spacing: 0.11em; text-transform: uppercase; color: var(--accent); margin-bottom: 0.45rem;
+    }
+    .pillar-card[data-dim="governance"] .pillar-eyebrow { color: #2D6A4F; }
+    .pillar-card[data-dim="protocol"] .pillar-eyebrow { color: var(--text); }
+    .pillar-card ul { list-style: none; display: flex; flex-direction: column; gap: 0.38rem; font-size: 0.9rem; line-height: 1.45; }
+    .pillar-card li { padding-left: 0.9rem; position: relative; }
+    .pillar-card li::before { content: "▸"; position: absolute; left: 0; color: var(--accent); font-family: "IBM Plex Mono", monospace; font-size: 0.72rem; top: 0.08rem; }
+    .prov-links {
+      font-family: "IBM Plex Mono", monospace; font-size: 0.68rem; color: var(--muted);
+      margin-top: 0.55rem; line-height: 1.55;
+    }
+    .prov-links a { color: var(--accent); text-decoration: none; border-bottom: 1px dotted rgba(168, 59, 11, 0.5); }
+    .prov-links a:hover { border-bottom-style: solid; }
+    .table-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; background: #fff; border: 1px solid var(--rule); padding: 0.35rem 0.65rem; }
+    .bench-hl td { background: var(--accent-soft); font-weight: 500; }
+    .bench-ok td { background: #E3F0EA; font-weight: 500; }
+
     /* section band — full sheet width tint */
     .band {
       margin: 0 calc(var(--margin) * -1);
@@ -1066,7 +1121,8 @@
           <a href="#measurements">Measurements</a>
           <a href="augur-synergy.html">Augur Synergy</a>
           <a href="mobile.html">Mobile App</a>
-          <a href="#release">0.6.19</a>
+          <a href="#platform-overview">Overview</a>
+          <a href="#release">0.6.20</a>
           <a href="#whitepaper">Whitepaper &amp; Guide</a>
           <a href="#get-involved">Contribute</a>
           <a href="https://github.com/eljaplacido/gnomonharness" class="nav-cta">GitHub</a>
@@ -1107,8 +1163,8 @@
               <code id="hero-install-cmd" class="install"><span class="install-prompt">$</span> curl -fsSL https://raw.githubusercontent.com/<wbr>eljaplacido/<wbr>gnomonharness/<wbr>master/<wbr>scripts/<wbr>install.sh | sh -s -- --setup<br><span class="install-prompt">$</span> gnomon dashboard <span class="install-prompt"># optional web UI</span><br><span class="install-prompt">$</span> gnomon launch</code>
               <button type="button" id="hero-copy-btn" class="copy-btn" aria-label="Copy install command">Copy</button>
             </div>
-            <p class="status reveal" style="--reveal-delay: 560ms">v0.6.19 · on npm as <code class="inline">gnomon-harness</code> · 5,667 tests (5,544 TS + 123 Rust) · green on Linux, macOS and Windows · Windows: <code class="inline">irm …/scripts/install.ps1 | iex</code></p>
-            <p class="hero-docs reveal" style="--reveal-delay: 620ms">The guide · <a href="https://github.com/eljaplacido/gnomonharness/blob/master/docs/GUIDE.md">Read it on GitHub</a> · <a href="llms.txt">llms.txt for agents</a> · <a href="whitepaper/gnomon-whitepaper-v0.6.14.pdf">Whitepaper (PDF)</a> · <a href="whitepaper/gnomon-cross-disciplinary-science.pdf">Science Monograph (PDF)</a></p>
+            <p class="status reveal" style="--reveal-delay: 560ms">v0.6.20 · on npm as <code class="inline">gnomon-harness</code> · 5,686 tests (5,563 TS + 123 Rust) · green on Linux, macOS and Windows · Windows: <code class="inline">irm …/scripts/install.ps1 | iex</code></p>
+            <p class="hero-docs reveal" style="--reveal-delay: 620ms">The guide · <a href="https://github.com/eljaplacido/gnomonharness/blob/master/docs/GUIDE.md">Read it on GitHub</a> · <a href="llms.txt">llms.txt for agents</a> · <a href="whitepaper/gnomon-v0620-sota-benchmarks-and-features.pdf">v0.6.20 Deck (PDF)</a> · <a href="whitepaper/gnomon-whitepaper-v0.6.14.pdf">Whitepaper (PDF)</a> · <a href="whitepaper/gnomon-cross-disciplinary-science.pdf">Science Monograph (PDF)</a></p>
           </div>
 
           <div class="col-6">
@@ -1248,13 +1304,147 @@
                 <span class="hero-kpi-badge">Scale &amp; Control</span>
               </div>
               <div class="hero-kpi-value">O(1) latency at 25k files &amp; live multi-device control</div>
-              <div class="hero-kpi-label">Zero third-party runtime dependencies with constant-time CLI startup at 25,000 files (<code>B-SCALE-1</code>, <strong>p95 78–91&nbsp;ms</strong>). Ships with <strong>5,636</strong> verified tests, live bidirectional <code class="inline">/remote-control</code> (HTTPS + QR), <code class="inline">gnomon network</code> / <code class="inline">/fleet</code> monitor, 24h worktree jobs, 8-tool MCP, Desktop &amp; Mobile PWA.</div>
-              <span class="hero-kpi-metric"><a href="#measurements">O(1) p95 78–91 ms · 0 runtime deps · 5,636 tests · Linux/macOS/Win</a></span>
+              <div class="hero-kpi-label">Zero third-party runtime dependencies with constant-time CLI startup at 25,000 files (<code>B-SCALE-1</code>, <strong>p95 75–91&nbsp;ms</strong>). Ships with <strong>5,686</strong> verified tests, live bidirectional <code class="inline">/remote-control</code> (HTTPS + QR), <code class="inline">gnomon network</code> / <code class="inline">/fleet</code> monitor, 24h worktree jobs, MCP (stdio + Streamable HTTP), ACP, T3/Orca adapters, Desktop &amp; Mobile PWA.</div>
+              <span class="hero-kpi-metric"><a href="#platform-overview">O(1) p95 75–91 ms · 0 runtime deps · 5,686 tests · Linux/macOS/Win</a></span>
             </div>
           </div>
           <p class="hero-kpi-footnote">Every run pre-registered, losses &amp; caveats published in full · raw traces committed in <code class="inline">benchmarks/results/</code> · not a marketing leaderboard · <a href="#measurements">full measurements §8</a></p>
         </div>
       </header>
+
+      <!-- §0b — MULTI-DIMENSIONAL PLATFORM & v0.6.20 BENCHMARKS -->
+      <section id="platform-overview" class="band">
+        <div class="grid" style="margin-bottom: 1.5rem;">
+          <div class="col-3 section-label reveal from-left">
+            <div class="section-num">v0.6.20 — At a glance</div>
+            <h2>More than an agent loop. Four dimensions, one hash.</h2>
+          </div>
+          <div class="col-9 reveal" style="--reveal-delay: 80ms">
+            <div class="compass-wrap">
+              <div class="plate" style="padding: 1rem;">
+                <svg class="compass-svg" id="platform-compass" viewBox="0 0 380 290" width="100%" role="img" aria-label="6-axis comparison compass showing Gnomon v0.6.20 full perimeter across Execution, Governance, Compliance, Protocol and Fleet, Evals and Chaos, and Engine Synergy versus a coding-only agent CLI">
+                  <circle cx="190" cy="145" r="108" fill="#FAFAF6" stroke="#171717" stroke-width="1.35"/>
+                  <circle cx="190" cy="145" r="72" fill="none" stroke="#C8C2B6" stroke-dasharray="3 3"/>
+                  <circle cx="190" cy="145" r="36" fill="none" stroke="#DDD8CE"/>
+                  <line x1="68" y1="145" x2="312" y2="145" stroke="#C8C2B6" stroke-width="0.8"/>
+                  <line x1="190" y1="22" x2="190" y2="268" stroke="#C8C2B6" stroke-width="0.8"/>
+                  <!-- Interactive dimension wedge overlays -->
+                  <path class="dim-quad" data-dim="execution" d="M190,145 L94,89 L190,37 Z" fill="#A83B0B" fill-opacity="0.06"/>
+                  <path class="dim-quad" data-dim="governance" d="M190,145 L190,37 L286,89 L286,201 Z" fill="#2D6A4F" fill-opacity="0.06"/>
+                  <path class="dim-quad" data-dim="protocol" d="M190,145 L286,201 L190,253 L94,201 Z" fill="#171717" fill-opacity="0.04"/>
+                  <path class="dim-quad" data-dim="evals" d="M190,145 L94,201 L94,89 Z" fill="#A83B0B" fill-opacity="0.06"/>
+                  <!-- Full-perimeter Gnomon polygon -->
+                  <polygon points="190,39 283,92 283,198 190,251 97,198 97,92" fill="rgba(168,59,11,0.12)" stroke="#A83B0B" stroke-width="2.1"/>
+                  <!-- Coding-only CLI reference -->
+                  <polygon points="190,52 217,132 204,158 190,162 167,158 168,132" fill="rgba(92,92,88,0.14)" stroke="#5C5C58" stroke-width="1.2" stroke-dasharray="4 3"/>
+                  <circle cx="190" cy="145" r="17" fill="#fff" stroke="#171717" stroke-width="1.4"/>
+                  <text x="190" y="148" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="6.8" font-weight="500" fill="#A83B0B">.gnomon</text>
+                  <g class="dim-node" data-dim="execution"><text x="190" y="25" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.2" font-weight="500" fill="#171717">EXECUTION</text></g>
+                  <g class="dim-node" data-dim="governance"><text x="294" y="88" text-anchor="start" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="500" fill="#2D6A4F">GOVERNANCE</text></g>
+                  <g class="dim-node" data-dim="governance"><text x="294" y="205" text-anchor="start" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="500" fill="#2D6A4F">COMPLIANCE</text></g>
+                  <g class="dim-node" data-dim="protocol"><text x="190" y="276" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="8.2" font-weight="500" fill="#171717">PROTOCOL &amp; FLEET</text></g>
+                  <g class="dim-node" data-dim="evals"><text x="86" y="205" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="500" fill="#A83B0B">EVALS / CHAOS</text></g>
+                  <g class="dim-node" data-dim="evals"><text x="86" y="88" text-anchor="end" font-family="IBM Plex Mono, monospace" font-size="8" font-weight="500" fill="#A83B0B">ENGINE SYNERGY</text></g>
+                </svg>
+                <p class="fig-caption"><strong>Fig. 0b</strong> — Full-perimeter platform map. <span style="color:var(--accent);font-weight:500;">&#9632; Gnomon v0.6.20</span> vs dashed coding-only CLI. Click any dimension below to inspect its capabilities.</p>
+              </div>
+              <div>
+                <p style="margin-bottom:0.75rem;">Most tools compete on a single axis — a faster model loop. Gnomon binds <strong>execution</strong>, <strong>cross-harness governance</strong>, <strong>protocol &amp; multi-device orchestration</strong>, and <strong>statistical evals / engine synergy</strong> to the same SHA-256 repository hash, with <strong>zero third-party runtime dependencies</strong>.</p>
+                <div class="compass-tabs" role="tablist" aria-label="Highlight platform dimension">
+                  <button type="button" class="compass-tab is-active" data-dim="all">All 4 Dimensions</button>
+                  <button type="button" class="compass-tab" data-dim="execution">Harness</button>
+                  <button type="button" class="compass-tab" data-dim="governance">Governance Layer</button>
+                  <button type="button" class="compass-tab" data-dim="protocol">Protocol &amp; Fleet</button>
+                  <button type="button" class="compass-tab" data-dim="evals">Evals &amp; Engine</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="pillars-4" id="pillar-cards">
+              <div class="pillar-card" data-dim="execution">
+                <div class="pillar-eyebrow">01 · Execution Harness</div>
+                <ul>
+                  <li>Content-hashed <code>.gnomon/</code> surface &amp; zero-footprint <code>init --external</code></li>
+                  <li>Native OpenAI <code>/v1/responses</code>, Mistral, DeepSeek, GLM, Anthropic &amp; zero-dep AWS SigV4</li>
+                  <li><code>api_key_cmd</code> (OIDC/Vault/SSO) &amp; 6 cloud presets (<code>--preset cloud-safe</code>)</li>
+                  <li>Tool ergonomics: progress collapse, closest-lines recovery &amp; opt-in changed-lines preview</li>
+                  <li>Opt-in <code>--preset thorough</code> &amp; live Local&rarr;Cloud <code>[roles.*.escalate]</code></li>
+                </ul>
+              </div>
+              <div class="pillar-card" data-dim="governance">
+                <div class="pillar-eyebrow">02 · Governance &amp; Compliance Layer</div>
+                <ul>
+                  <li><code>gnomon guard</code>: <strong>136/136</strong> held across 6 hosts, 0 breaches, 0.2 ms median</li>
+                  <li><code>gnomon check</code> merge-time CI gate + peer transcript readers</li>
+                  <li>Kernel sandbox (<code>exec = "os"</code> Landlock / Seatbelt) &amp; Docker containment</li>
+                  <li>Hash-chained sealed audits (<code>--sealed</code>) &amp; git-anchored tamper detection</li>
+                  <li>Expanded <strong>EU AI Act Art. 9, 11, 12, 14, 15, 17, 19, 26, 50, 53, 73</strong> + GDPR/ISO/SOC2 <code>compliance pack</code></li>
+                </ul>
+              </div>
+              <div class="pillar-card" data-dim="protocol">
+                <div class="pillar-eyebrow">03 · Protocol &amp; Fleet Control</div>
+                <ul>
+                  <li>MCP client (<strong>stdio + Streamable HTTP</strong>) &amp; 8-tool <code>gnomon mcp serve</code></li>
+                  <li>ACP server (<code>gnomon acp</code>) for Zed, JetBrains &amp; editors</li>
+                  <li>T3 / Orca adapters, <code>/api/worktrees</code>, <code>/api/needs-you</code> &amp; <code>/handoff</code></li>
+                  <li>Durable 4–24h worktree jobs (<code>jobs start --issue</code>), <code>team</code> board, <code>notify</code> &amp; <code>recipe</code></li>
+                  <li>Live bidirectional <code>/remote-control</code> QR, Desktop app &amp; Mobile Mesh PWA</li>
+                </ul>
+              </div>
+              <div class="pillar-card" data-dim="evals">
+                <div class="pillar-eyebrow">04 · Evals &amp; Engine Synergy</div>
+                <ul>
+                  <li><code>gnomon eval</code> paired trials + e-process stopping (<strong>2.08× faster</strong>, 2.8% FPR)</li>
+                  <li>Structural semantic diff review (<strong>16/16 recall</strong>, 0% FPR)</li>
+                  <li><strong>37/37</strong> chaos fault disclosure &amp; 5/5 property suites (0/11 silent)</li>
+                  <li><strong>Augur 58c82e5</strong> sync: <code>GET /ready</code> probe &amp; live <code>x-augur-*</code> KV/queue/entropy telemetry</li>
+                  <li>GBS kit (<strong>5.61× leaner</strong> wire, O(1) at 25k files) + Floci local AWS emulation</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="bench-dim" id="benchmarks-v0620" style="margin-top:1.9rem;">
+              <h3 style="margin-bottom:0.45rem;">v0.6.20 Verified Benchmark Breakdown — Terminal-Bench 2.1, Deep-SWE v1.1, Ambiguity, Local RTX 5090 &amp; Suite D</h3>
+              <p style="margin-bottom:0.65rem;color:var(--muted);font-size:0.93rem;">Every cell metered through a zero-contamination post-exit verifier and host billing relay. Losses, timeouts, and proxy shims are disclosed in full.</p>
+              <div class="table-scroll">
+                <table class="bench-table" style="min-width:680px;">
+                  <thead><tr><th>Suite / Model</th><th>Harness / Arm</th><th class="num">Solve</th><th class="num">pass^k</th><th class="num">Avg Tok</th><th class="num">Avg Cost</th><th class="num">Avg Wall</th><th>Notes</th></tr></thead>
+                  <tbody>
+                    <tr class="bench-hl"><td>TB 2.1 · <code>mistral-5-flash</code> (3-trial)</td><td><strong>gnomon_thorough</strong></td><td class="num"><strong>30/30 (100.0%)</strong></td><td class="num"><strong>100.0%</strong></td><td class="num">216k</td><td class="num">$0.0182</td><td class="num">70.9s</td><td>Native · 0 err · 0 429</td></tr>
+                    <tr class="bench-hl"><td>TB 2.1 · <code>mistral-5-flash</code> (3-trial)</td><td><strong>gnomon_default</strong></td><td class="num">28/30 (93.3%)</td><td class="num">90.0%</td><td class="num">82k</td><td class="num"><strong>$0.0082</strong></td><td class="num"><strong>32.3s</strong></td><td>3.4× faster vs opencode</td></tr>
+                    <tr><td>TB 2.1 · <code>mistral-5-flash</code> (3-trial)</td><td>opencode 1.18.32</td><td class="num">28/30 (93.3%)</td><td class="num">80.0%</td><td class="num">198k</td><td class="num">$0.0137</td><td class="num">110.0s</td><td>@ai-sdk/mistral · 25 err</td></tr>
+                    <tr class="bench-hl"><td>TB 2.1 · <code>mistral-large-4</code> (3-trial)</td><td><strong>gnomon_thorough</strong></td><td class="num"><strong>28/30 (93.3%)</strong></td><td class="num">80.0%</td><td class="num">169k</td><td class="num">$0.0801</td><td class="num">140.8s</td><td>+16.6pp vs opencode (76.7%)</td></tr>
+                    <tr><td>TB 2.1 · <code>mistral-large-4</code> (Wave 1)</td><td>mistral-vibe / oppi</td><td class="num">10/10 / 7/10</td><td class="num">—</td><td class="num">169k / 96k</td><td class="num">$0.0599 / .0601</td><td class="num">80.2 / 140s</td><td>oppi needed proxy shim</td></tr>
+                    <tr class="bench-ok"><td>TB 2.1 · Cloud <code>core10</code> Wave 1</td><td><strong>gnomon_thorough</strong></td><td class="num"><strong>19/20 (95.0%)</strong></td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td>&gt; oppi 18/20 = mini-swe 18/20</td></tr>
+                    <tr><td>TB 2.1 · Cloud 27-task (n=94/arm)</td><td>gnomon thorough / def</td><td class="num"><strong>86.2% / 83.0%</strong></td><td class="num">82.4% r17</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td>vs 0.6.19: 84.0% / 79.0%</td></tr>
+                    <tr><td>TB 2.1 · <code>gpt-6-luna</code> (<code>/v1/responses</code>)</td><td>gnomon_default</td><td class="num">20/30 (66.7%)</td><td class="num">60.0%</td><td class="num"><strong>28k</strong></td><td class="num"><strong>$0.0013</strong></td><td class="num"><strong>11.4s</strong></td><td>12.9× faster vs opencode</td></tr>
+                    <tr><td>TB 2.1 · OpenRouter HF4</td><td>qwen4-35b / inkling-2</td><td class="num">8/10 / 8/10</td><td class="num">80.0%</td><td class="num">98k / 251k</td><td class="num"><strong>$0.0020 / .0039</strong></td><td class="num">43.7 / 80.2s</td><td>flint: 1/8 · ripple: 404</td></tr>
+                    <tr class="bench-ok"><td>TB 2.1 · <strong>RTX 5090 Augur 58c82e5</strong></td><td><strong>gnomon_default ($0)</strong></td><td class="num"><strong>10/10 (100.0%)</strong></td><td class="num"><strong>100.0%</strong></td><td class="num">118k</td><td class="num"><strong>$0.0000</strong></td><td class="num">46.0s</td><td>185.7 tok/s · 76.1% hit · /ready 200</td></tr>
+                    <tr><td>TB 2.1 · RTX 5090 SGLang DFLASH</td><td>gnomon_default ($0)</td><td class="num">8/10 (80.0%)</td><td class="num">80.0%</td><td class="num">101k</td><td class="num"><strong>$0.0000</strong></td><td class="num"><strong>33.5s</strong></td><td>276.4 tok/s · sanitize hit 32k</td></tr>
+                    <tr class="bench-hl"><td>TB 2.1 · <strong>Live Hybrid</strong> (5090&rarr;DeepSeek)</td><td><strong>gnomon_hybrid_live</strong></td><td class="num"><strong>9/10 (90.0%)</strong></td><td class="num">90.0%</td><td class="num">82k</td><td class="num"><strong>$0.0053</strong></td><td class="num">47.2s</td><td>30% esc (stuck: 2, deadline: 1)</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="prov-links">Review how TB 2.1 &amp; local runs were produced: <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/tb21">tb21/</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/peers">peers/</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_v0620_tb21.py">run_v0620_tb21.py</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_augur_5090_tb21.py">run_augur_5090_tb21.py</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_5090_local_and_hybrid.py">run_5090_local_and_hybrid.py</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/scripts/run_openrouter_hf4.py">run_openrouter_hf4.py</a></p>
+
+              <div class="table-scroll" style="margin-top:0.9rem;">
+                <table class="bench-table" style="min-width:640px;">
+                  <thead><tr><th>Suite</th><th>Scope</th><th>Gnomon v0.6.20</th><th>Peers / Baseline</th></tr></thead>
+                  <tbody>
+                    <tr class="bench-ok"><td><strong>Deep-SWE v1.1</strong> (Cloud)</td><td>6 multi-lang ARM64 repos</td><td>DeepSeek: <strong>3/6</strong> ($0.0887) · GLM: <strong>2/6</strong> (+16.5pp f2p)</td><td>oppi 2/6 ($0.1114) · mini-swe 0/6 ($0.1416)</td></tr>
+                    <tr class="bench-hl"><td><strong>Deep-SWE v1.1</strong> (Mistral L4)</td><td>6 multi-lang ARM64 repos</td><td><strong>2/6</strong> ($0.4716, 1.66M tok, 366s)</td><td>mistral-vibe 1/6 ($0.6943) · oppi 0/6</td></tr>
+                    <tr class="bench-ok"><td><strong>Topi Ambiguity Bench</strong></td><td>40-pt blind rubric, 5 models</td><td><strong>#1 vs oppi on 5/5 models</strong> (max 39.0)</td><td>oppi 7.25–34.00 · vibe 32.75–34.25</td></tr>
+                    <tr><td><strong>AgentLab</strong> (5 tasks)</td><td>115/115 valid cells</td><td><strong>5/5 everywhere</strong> · #1 all 3 axes on m5f</td><td>oppi / opencode / vibe 5/5 (slower on m5f/luna)</td></tr>
+                    <tr><td><strong>GBS Live &amp; Model-Free</strong></td><td>Wire overhead + 25k scale</td><td><strong>15/15</strong> solvable · <strong>6,803 B</strong> · O(1) 75–87 ms</td><td>opencode 12/15 · <strong>38,191 B (5.61× heavier)</strong></td></tr>
+                    <tr class="bench-ok"><td><strong>Suite D</strong> (Audit &amp; Security)</td><td>Property · Chaos · SigV4 · EU AI Act</td><td><strong>5/5</strong> property · <strong>68/68</strong> sec · <strong>37/37</strong> chaos · 14/14 pack</td><td>Floci S3 200 OK · <code>gnomon acp</code> PASS</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="prov-links">Full reproducibility bundle: <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22">benchmarks/results/v0620-sota-full-2026-12-22/</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/blob/master/benchmarks/results/v0620-sota-full-2026-12-22/REPORT_V0620_SOTA_MASTER.md">REPORT_V0620_SOTA_MASTER.md</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/deep-swe">deep-swe/</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/ambiguity">ambiguity/</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/agentlab">agentlab/</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/tree/master/benchmarks/results/v0620-sota-full-2026-12-22/gbs">gbs/</a> &middot; <a href="whitepaper/gnomon-v0620-sota-benchmarks-and-features.pdf" target="_blank" rel="noopener">PDF Slide Deck (9 slides)</a></p>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <!-- §1 -->
       <section>
@@ -1730,7 +1920,7 @@
             <p style="margin-bottom:1rem;">A harness that hides its gaps is worse than one that has them.</p>
             <div class="limits-grid">
               <ul class="limits">
-                <li><strong>MCP: stdio only.</strong> Both the MCP client and <code class="inline">gnomon mcp serve</code> (8 unified governance/team/job/audit/verify tools on <code class="inline">master</code>) speak stdio only — no HTTP/SSE transport yet. Reproducibility bounded: gnomon pins invocation, not what an external server does.</li>
+                <li><strong>MCP: stdio server + stdio/Streamable HTTP client.</strong> The MCP client speaks both stdio and Streamable HTTP (since v0.6.20, PR #399); <code class="inline">gnomon mcp serve</code> (8 unified governance/team/job/audit/verify tools) speaks stdio. Reproducibility bounded: gnomon pins invocation, not what an external server does.</li>
                 <li><strong>Not a hosted SaaS service.</strong> Runs on hardware you control — reaching cloud models, authenticated cloud CLIs (<code class="inline">gh</code>, <code class="inline">az</code>…), and the web from your machine. Local durable 4–24h worktree runs (<code class="inline">gnomon jobs</code>), shared multi-agent task boards (<code class="inline">gnomon team</code>), and cron loops run on your host, not a vendor cloud.</li>
                 <li><strong>Terminal, ACP editors, Desktop app, Remote QR &amp; Mobile PWA.</strong> <code class="inline">gnomon acp</code> serves Zed and JetBrains; one-click Gnomon Desktop wraps <code class="inline">gnomon dashboard</code>; <code class="inline">gnomon remote</code> and <a href="mobile.html">Gnomon Mobile</a> add one-use HTTPS/QR control. Native desktop installers are verified by <code class="inline">DESKTOP_SHA256SUMS</code> and are not yet Apple/Microsoft code-signed; VS Code/Cursor remain governed via <code class="inline">gnomon guard</code> rather than a native IDE plugin.</li>
                 <li><strong><code class="inline">gnomon check</code> sees what leaves a trace.</strong> A destruction of git-ignored state leaves no diff; only a transcript shows it. The transcript readers (since 0.3.2) close that on replay; not yet re-run live.</li>
@@ -1757,11 +1947,14 @@
         <div class="grid">
           <div class="col-3 section-label reveal from-left">
             <div class="section-num">§10 — Release</div>
-            <h2>Version 0.6.19 — OpenAI SIWC &amp; <code>/v1/responses</code>, opt-in <code>--preset thorough</code>, cumulative drift audits, Mobile Mesh PWA &amp; Augur synergy.</h2>
+            <h2>Version 0.6.20 — Cloud SigV4 &amp; Streamable HTTP MCP, Mistral native, T3/Orca adapters, EU AI Act Art. 9–73, Augur 58c82e5 sync &amp; SOTA suite.</h2>
           </div>
           <div class="col-9 reveal" style="--reveal-delay: 100ms">
-            <p style="margin:0 0 1rem;"><strong>What&rsquo;s shipped through v0.6.19 (5,667 tests: 5,544 TypeScript + 123 Rust).</strong> Every new loop, KV defense, sandbox, remote, job, network, LoRA, and verification mode is opt-in or report-only; existing surfaces stay byte-identical until opted in. Full history: <a href="https://github.com/eljaplacido/gnomonharness/releases">releases</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/blob/master/CHANGELOG.md">changelog</a> &middot; <a href="augur-synergy.html">Augur synergy article</a> &middot; <a href="whitepaper/gnomon-whitepaper-v0.6.14.pdf">Whitepaper (PDF)</a> &middot; <a href="whitepaper/gnomon-cross-disciplinary-science.pdf">Science Monograph (PDF)</a>.</p>
+            <p style="margin:0 0 1rem;"><strong>What&rsquo;s shipped through v0.6.20 (5,686 tests: 5,563 TypeScript + 123 Rust).</strong> Every new loop, KV defense, sandbox, remote, job, network, LoRA, cloud, and verification mode is opt-in or report-only; existing surfaces stay byte-identical until opted in. Full history: <a href="https://github.com/eljaplacido/gnomonharness/releases">releases</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness/blob/master/CHANGELOG.md">changelog</a> &middot; <a href="whitepaper/gnomon-v0620-sota-benchmarks-and-features.pdf">v0.6.20 SOTA Deck (PDF)</a> &middot; <a href="augur-synergy.html">Augur synergy article</a> &middot; <a href="whitepaper/gnomon-whitepaper-v0.6.14.pdf">Whitepaper (PDF)</a> &middot; <a href="whitepaper/gnomon-cross-disciplinary-science.pdf">Science Monograph (PDF)</a>.</p>
             <div class="guarantees reveal-stagger">
+              <div class="guarantee reveal"><strong>Zero-dep AWS SigV4, 6 cloud presets &amp; Streamable HTTP MCP. <span style="color:var(--muted)">v0.6.20 · PR #399.</span></strong> Pure zero-dep AWS SigV4 signer (verified live on Floci v2.7.0 ARM64), <code>api_key_cmd</code> for Vault/OIDC/SSO tokens, native Mistral preset (<code>sampling = "provider"</code>), <code>--preset cloud-safe</code>, Streamable HTTP MCP client transport, and Floci detection in <code>gnomon doctor</code>.</div>
+              <div class="guarantee reveal"><strong>Tool ergonomics, T3/Orca adapters &amp; Mobile PWA loop fix. <span style="color:var(--muted)">v0.6.20 · PRs #398, #400.</span></strong> Progress-bar output collapsing, closest-lines edit recovery, opt-in changed-lines preview, fallback git identity, <code>t3</code>/<code>orca</code> adapters, <code>/api/worktrees</code>, <code>/api/needs-you</code>, <code>/handoff</code>, <code>jobs start --issue</code>, Mobile PWA repetition-loop fix &amp; GPT-6 <code>cache_write_tokens</code> metering.</div>
+              <div class="guarantee reveal"><strong>Expanded EU AI Act &amp; Augur <code>58c82e5</code> sync. <span style="color:var(--muted)">v0.6.20 · PRs #401, #402.</span></strong> Refreshed <code>controls.toml</code> (<code>as_of = 2026-12-22</code>) adding EU AI Act <strong>Art. 9, 11, 17, 19, 26(1/2/5), 53, 73</strong> mapped to verified probes/facts, plus non-breaking Augur <code>GET /ready</code> probe awareness and <code>:30255</code> dashboard port sync.</div>
               <div class="guarantee reveal"><strong>Native OpenAI <code>/v1/responses</code>, SIWC &amp; opt-in <code>--preset thorough</code>. <span style="color:var(--muted)">v0.6.17&ndash;v0.6.19.</span></strong> Auto-detected wire adapter for <code>/responses</code> with resilient SSE sniffing, automatic sampling omission for reasoning-by-default models (<code>o1</code>&ndash;<code>o4</code>, <code>gpt-5*</code>, <code>gpt-6*</code>), SIWC <code>models[].slug</code> discovery, first-class <code>--preset openai</code>, opt-in <code>gnomon init --preset thorough</code> deep-verification mode, and offline <code>cumulative_drift</code> audit scanning (leaving default surfaces byte-identical).</div>
               <div class="guarantee reveal"><strong>Mobile Mesh PWA &amp; opt-in cross-origin remote pairing. <span style="color:var(--muted)">Mobile Extension.</span></strong> 4-tab <a href="mobile.html">Gnomon Mobile PWA</a> (<code>Chat</code>, <code>Nodes</code>, <code>Use Cases</code>, <code>More</code>) with WebGPU/WASM local models, on-phone tok/s speed check, multi-node <code>/remote-control</code> pairing via <code>--allow-mobile-origin</code>, live terminal steering &amp; 1-tap approvals, and native <code>/v1/responses</code> endpoints.</div>
               <div class="guarantee reveal"><strong>Zero-footprint external surfaces, sealed audits &amp; governed LoRA. <span style="color:var(--muted)">v0.6.15&ndash;v0.6.16.</span></strong> <code>gnomon init --external</code> for read-only/benchmark isolation, <code>gnomon audit --sealed</code> tamper-evident trail verification, <code>headless_lean</code> profile, and governed LoRA adapter documentation (SGLang <code>&lt;base&gt;:&lt;adapter&gt;</code>).</div>
@@ -1789,7 +1982,7 @@
             <h2>Next — no results claimed.</h2>
           </div>
           <div class="col-9 reveal" style="--reveal-delay: 100ms">
-            <p>None of this is in 0.6.19 or counts as a result yet.</p>
+            <p>None of this is in 0.6.20 or counts as a result yet.</p>
           </div>
         </div>
         <div class="use-grid reveal-stagger">
@@ -1840,6 +2033,11 @@
                 <span class="dl-links"><a href="https://github.com/eljaplacido/gnomonharness/blob/master/docs/GUIDE.md">View</a><a href="https://raw.githubusercontent.com/eljaplacido/gnomonharness/master/docs/GUIDE.md">Raw</a></span>
               </div>
               <div class="guarantee reveal">
+                <strong>v0.6.20 SOTA Benchmarks &amp; Platform Deck — PDF</strong>
+                <span class="dl-meta">9-slide 16:9 monograph · 6-axis compass, PRs #398–#402, TB 2.1, Deep-SWE v1.1, Ambiguity, RTX 5090 Augur &amp; live hybrid, EU AI Act</span>
+                <span class="dl-links"><a href="whitepaper/gnomon-v0620-sota-benchmarks-and-features.pdf" target="_blank" rel="noopener">View PDF</a><a href="whitepaper/gnomon-v0620-sota-benchmarks-and-features.pdf" download>Download PDF</a></span>
+              </div>
+              <div class="guarantee reveal">
                 <strong>Technical Whitepaper — PDF (v0.6.14 Edition)</strong>
                 <span class="dl-meta">6-page A4 monograph · architecture, Six Rules, governance, Gnomon × Augur closed-loop benchmarks, frontier runtime &amp; explicit limits (replaces withdrawn v0.3.2)</span>
                 <span class="dl-links"><a href="whitepaper/gnomon-whitepaper-v0.6.14.pdf" target="_blank" rel="noopener">View PDF</a><a href="whitepaper/gnomon-whitepaper-v0.6.14.pdf" download>Download PDF</a></span>
@@ -1871,7 +2069,7 @@
               </div>
             </div>
             <code class="install" style="margin-top:1.35rem;"><span class="install-prompt">$</span> curl -fsSL https://raw.githubusercontent.com/<wbr>eljaplacido/<wbr>gnomonharness/<wbr>master/<wbr>scripts/<wbr>install.sh | sh -s -- --setup</code>
-            <p class="limits-platform">The installer verifies every download against the release's <code class="inline">SHA256SUMS</code>. Windows: <code class="inline">irm https://raw.githubusercontent.com/<wbr>eljaplacido/<wbr>gnomonharness/<wbr>master/<wbr>scripts/<wbr>install.ps1 | iex</code>. It installs v0.6.19, the latest release. Node 22+. Update with <code class="inline">gnomon update</code>. Or <code class="inline">npm i -g gnomon-harness</code>.</p>
+            <p class="limits-platform">The installer verifies every download against the release's <code class="inline">SHA256SUMS</code>. Windows: <code class="inline">irm https://raw.githubusercontent.com/<wbr>eljaplacido/<wbr>gnomonharness/<wbr>master/<wbr>scripts/<wbr>install.ps1 | iex</code>. It installs v0.6.20, the latest release. Node 22+. Update with <code class="inline">gnomon update</code>. Or <code class="inline">npm i -g gnomon-harness</code>.</p>
           </div>
         </div>
       </section>
@@ -1926,7 +2124,8 @@
           <a href="augur-synergy.html">Augur Synergy</a>
           <a href="mobile.html">Mobile App</a>
           <a href="whitepaper/gnomon-whitepaper-v0.6.14.pdf">Whitepaper (PDF)</a>
-          <a href="#release">0.6.19</a>
+          <a href="#platform-overview">Overview</a>
+          <a href="#release">0.6.20</a>
           <a href="https://github.com/eljaplacido/gnomonharness/blob/master/docs/GUIDE.md">Guide</a>
           <a href="llms.txt">llms.txt</a>
           <a href="#get-involved">Contribute</a>
@@ -2198,6 +2397,39 @@
       })
       .catch(function () {});
   })();
+})();
+</script>
+<script>
+(function () {
+  var tabs = document.querySelectorAll('.compass-tab');
+  var cards = document.querySelectorAll('#pillar-cards .pillar-card');
+  var quads = document.querySelectorAll('#platform-compass .dim-quad');
+  var nodes = document.querySelectorAll('#platform-compass .dim-node');
+  if (!tabs.length) return;
+  function selectDim(dim) {
+    tabs.forEach(function (t) {
+      t.classList.toggle('is-active', t.getAttribute('data-dim') === dim);
+    });
+    cards.forEach(function (c) {
+      var cd = c.getAttribute('data-dim');
+      c.classList.toggle('is-dimmed', dim !== 'all' && cd !== dim);
+      c.classList.toggle('is-spotlight', dim !== 'all' && cd === dim);
+    });
+    quads.forEach(function (q) {
+      var qd = q.getAttribute('data-dim');
+      q.style.fillOpacity = dim === 'all' ? '0.06' : (qd === dim ? '0.24' : '0.02');
+    });
+    nodes.forEach(function (n) {
+      var nd = n.getAttribute('data-dim');
+      n.style.opacity = dim === 'all' || nd === dim ? '1' : '0.35';
+    });
+  }
+  tabs.forEach(function (t) {
+    t.addEventListener('click', function () { selectDim(t.getAttribute('data-dim')); });
+  });
+  nodes.forEach(function (n) {
+    n.addEventListener('click', function () { selectDim(n.getAttribute('data-dim')); });
+  });
 })();
 </script>
 

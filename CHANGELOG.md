@@ -26,6 +26,25 @@
 
 ## [Unreleased]
 
+## [0.6.20] — 2026-12-22
+
+Enterprise cloud connectivity, Streamable HTTP MCP client, T3/Orca adapters, Mobile PWA loop fix, expanded EU AI Act control mapping, Augur `58c82e5` `/ready` sync, and full multi-suite SOTA benchmark verification (`benchmarks/results/v0620-sota-full-2026-12-22/`).
+
+- **HF Leaderboard tool ergonomics (`tools.ts`, `config.ts` — PR #398):**
+  - `collapseProgressOutput()` condenses noisy build/download progress bars, `findClosestLines()` returns contextual recovery hints on failed edits, opt-in `[tools.edit] show_changed_lines` previews diffs inline, and `withFallbackGitIdentity()` prevents missing git-identity failures inside clean containers.
+- **Cloud-native presets, zero-dep AWS SigV4 & Streamable HTTP MCP (`sigv4.ts`, `config.ts`, `mcp.ts`, `doctor.ts` — PR #399):**
+  - Zero-dependency AWS SigV4 request signer (verified live against `floci/floci` v2.7.0 ARM64 S3: `200/200/gnomon-floci-ok`), `api_key_cmd` for short-lived Vault/OIDC/SSO tokens (preserving Windows backslashes), 6 cloud presets including native Mistral (`sampling = "provider"`), Streamable HTTP MCP client transport, `gnomon init --preset cloud-safe`, and Floci detection in `gnomon doctor`.
+- **Orchestrator adapters, fleet APIs, Mobile PWA fix & GBS GPT-6 metering (`adapter.ts`, `dashboard_server.ts`, `site/mobile.html` — PR #400):**
+  - `t3` / `orca` orchestrator adapters, `/api/worktrees`, `/api/worktrees/pr`, `/api/needs-you`, `/handoff`, `gnomon jobs start --issue`, Mobile PWA repetition-loop fix eliminating stuck repeated tokens across multi-round phone sessions, and GBS v0.2 GPT-6 `cache_write_tokens` metering.
+- **Expanded EU AI Act control mapping (`packages/gnomon-cli/catalog/controls.toml` — PR #401):**
+  - Refreshes catalog `as_of` to `2026-12-22` and adds 7 EU AI Act (Regulation (EU) 2024/1689) controls mapped to existing verified probes and facts: `art9`, `art11`, `art17`, `art19`, `art26-1-2-5`, `art53`, and `art73` (zero breaking changes to `conformance/compliance_report.json`).
+- **Augur `58c82e5` sync (`probe.ts`, `dashboard/app.js` — PR #402):**
+  - Non-breaking `GET /ready` probe awareness in `discoverRuntimes()` for Augur (PR #17; falls through on `2xx`, `404`, or older builds) and fixes two stale `:8000` dashboard references to `:30255`.
+- **Verified `v0.6.20` SOTA benchmark archive (`benchmarks/results/v0620-sota-full-2026-12-22/`):**
+  - Terminal-Bench 2.1 across Cloud (`core10` + `rest17`: `thorough` **86.2%**, `default` **83.0%**), OpenAI `gpt-6-luna` (`/v1/responses`), Mistral (`mistral-5-flash` `gnomon_thorough` **30/30, 100% pass^3, 0 errors**; `mistral-large-4` **28/30, 93.3%**), OpenRouter HF4 (`qwen4-35b-a3b` **8/10**, `inkling-2-mini` **8/10**), Top-10 HF peers (`gnomon_thorough` **19/20** > `oppi` 18/20 = `mini-swe-agent` 18/20), Deep-SWE v1.1 (6 multi-language ARM64 repos), Topi `ambiguity-coding-bench` (`gnomon_thorough` **5/5 sweep** over `oppi`), `eljaplacido/agentlab` (**5/5** everywhere), GBS (**5.61× leaner** wire, `O(1)` 25k files), RTX 5090 **Augur `58c82e5` (10/10, 100% local, $0.00, 185.7 tok/s)** vs SGLang DFLASH (**8/10, 276.4 tok/s**), **live in-harness hybrid escalation (9/10, $0.0053/task cloud)**, and Suite D (**100% PASS**).
+
+`.gnomon/ci.sh` gates verified on the release commit (**5,686 tests**: 5,563 TypeScript + 123 Rust; 5/5 property suites; `gnomon chaos` 37/37; `gnomon security test --host all` 68/68).
+
 ## [0.6.19] — 2026-12-21
 
 Resilient OpenAI `/v1/responses` + Sign in with ChatGPT (SIWC) compatibility, opt-in `--preset thorough` deep-engineering mode, `cumulative_drift` offline audit scanning, and Mobile Mesh PWA / cross-origin remote pairing.
@@ -6499,6 +6518,7 @@ was written.
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
 [Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.19...HEAD
+[0.6.20]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.19...v0.6.20
 [0.6.19]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.18...v0.6.19
 [0.6.18]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.17...v0.6.18
 [0.6.17]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.16...v0.6.17
