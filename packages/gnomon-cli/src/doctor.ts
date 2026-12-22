@@ -20,6 +20,7 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
+import { connect as netConnect } from "node:net";
 import { join, resolve } from "node:path";
 import {
   isLoopbackUrl,
@@ -166,6 +167,42 @@ function memoryDrift(saw: { kind: string; gib: number; label: string } | undefin
     message: `setup saw ${saw.label}; this machine has ${now.label}`,
     fix: "gnomon setup — proposes a model for this machine, as a diff you accept",
   };
+}
+
+/** Known local Floci cloud emulator ports (never bundled; detected read-only). */
+export const FLOCI_PORTS: ReadonlyArray<{ name: string; port: number }> = [
+  { name: "floci (AWS)", port: 4566 },
+  { name: "floci-az (Azure)", port: 4577 },
+  { name: "floci-gcp (GCP)", port: 4588 },
+  { name: "floci-oci (OCI)", port: 4599 },
+];
+
+function tcpOpen(host: string, port: number, timeoutMs = 150): Promise<boolean> {
+  return new Promise((done) => {
+    const sock = netConnect({ host, port });
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      try {
+        sock.destroy();
+      } catch {
+        /* ignore */
+      }
+      done(ok);
+    };
+    sock.setTimeout(timeoutMs);
+    sock.once("connect", () => finish(true));
+    sock.once("timeout", () => finish(false));
+    sock.once("error", () => finish(false));
+  });
+}
+
+export async function detectFlociEmulators(timeoutMs = 150): Promise<Array<{ name: string; port: number }>> {
+  const checks = await Promise.all(
+    FLOCI_PORTS.map(async (e) => ((await tcpOpen("127.0.0.1", e.port, timeoutMs)) ? e : null))
+  );
+  return checks.filter((x): x is { name: string; port: number } => x !== null);
 }
 
 export async function runDoctor(opts: { dir: string }, deps: DoctorDeps): Promise<{ report: DoctorReport; probe: MachineProbe }> {
@@ -407,6 +444,17 @@ export async function runDoctor(opts: { dir: string }, deps: DoctorDeps): Promis
   if (stale) add({ kind: "catalog", severity: "info", message: stale });
   if (provenance && provenance.catalog !== catalog.label) {
     add({ kind: "catalog", severity: "info", message: `setup used catalog ${provenance.catalog}; this build ships ${catalog.label}` });
+  }
+
+  // Non-blocking detection of opt-in local Floci cloud emulators (never fails doctor).
+  const floci = await detectFlociEmulators(120);
+  if (floci.length > 0) {
+    const summary = floci.map((e) => `${e.name} :${e.port}`).join(", ");
+    add({
+      kind: "facts",
+      severity: "info",
+      message: `local cloud emulators detected: ${summary} (pair with .gnomon/recipes/floci-local.toml)`,
+    });
   }
 
   const problems = findings.filter((f) => f.severity === "problem");

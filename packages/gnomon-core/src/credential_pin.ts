@@ -31,6 +31,11 @@ import type { GnomonConfig } from "./config.js";
 interface PinnedEndpoint {
   url: unknown;
   api_key_env: unknown;
+  api_key_cmd: unknown;
+  auth_header: unknown;
+  auth_scheme: unknown;
+  aws_region: unknown;
+  aws_service: unknown;
 }
 
 /**
@@ -61,12 +66,21 @@ export function credentialVarsOf(config: GnomonConfig): string[] {
   const add = (v: unknown) => {
     if (typeof v === "string" && v.trim()) out.add(v.trim());
   };
-  for (const ep of Object.values(config.config?.endpoints ?? {})) add((ep as { api_key_env?: unknown } | undefined)?.api_key_env);
+  for (const ep of Object.values(config.config?.endpoints ?? {})) {
+    const e = ep as { api_key_env?: unknown; auth_scheme?: unknown } | undefined;
+    add(e?.api_key_env);
+    if (e?.auth_scheme === "aws-sigv4") {
+      add("AWS_ACCESS_KEY_ID");
+      add("AWS_SECRET_ACCESS_KEY");
+      add("AWS_SESSION_TOKEN");
+    }
+  }
   for (const def of Object.values(config.roles ?? {})) add((def as { fallback?: { api_key_env?: unknown } } | undefined)?.fallback?.api_key_env);
   for (const def of Object.values(config.tools?.mcp_servers ?? {})) {
-    const env = (def as { env?: unknown }).env;
-    if (Array.isArray(env)) env.forEach(add);
-    else if (env && typeof env === "object") Object.keys(env).forEach(add);
+    const m = def as { env?: unknown; api_key_env?: unknown };
+    add(m.api_key_env);
+    if (Array.isArray(m.env)) m.env.forEach(add);
+    else if (m.env && typeof m.env === "object") Object.keys(m.env).forEach(add);
   }
   return [...out];
 }
@@ -104,8 +118,24 @@ export function pinCredentials(config: GnomonConfig): CredentialPin {
   noteKeyVars(config);
   const endpoints = new Map<string, PinnedEndpoint>();
   for (const [name, ep] of Object.entries(config.config?.endpoints ?? {})) {
-    const e = ep as { url?: unknown; api_key_env?: unknown };
-    endpoints.set(name, { url: e?.url, api_key_env: e?.api_key_env });
+    const e = ep as {
+      url?: unknown;
+      api_key_env?: unknown;
+      api_key_cmd?: unknown;
+      auth_header?: unknown;
+      auth_scheme?: unknown;
+      aws_region?: unknown;
+      aws_service?: unknown;
+    };
+    endpoints.set(name, {
+      url: e?.url,
+      api_key_env: e?.api_key_env,
+      api_key_cmd: e?.api_key_cmd,
+      auth_header: e?.auth_header,
+      auth_scheme: e?.auth_scheme,
+      aws_region: e?.aws_region,
+      aws_service: e?.aws_service,
+    });
   }
   const fallbacks = new Map<string, PinnedFallback | null>();
   for (const [role, def] of Object.entries(config.roles ?? {})) {
@@ -145,7 +175,7 @@ export function holdCredentials(pin: CredentialPin, fresh: GnomonConfig): { conf
     tools: { ...fresh.tools },
   };
 
-  const eps = (config.config.endpoints ?? {}) as Record<string, { url?: unknown; api_key_env?: unknown }>;
+  const eps = (config.config.endpoints ?? {}) as unknown as Record<string, Record<string, unknown>>;
   for (const name of Object.keys(eps)) {
     const ep = eps[name]!;
     const was = pin.endpoints.get(name);
@@ -154,15 +184,12 @@ export function holdCredentials(pin: CredentialPin, fresh: GnomonConfig): { conf
       held.push(`a new endpoint "${name}"`);
       continue;
     }
-    if (!same(ep.url, was.url)) {
-      held.push(`endpoints.${name}.url = ${JSON.stringify(ep.url)} (pinned: ${JSON.stringify(was.url)})`);
-      if (was.url === undefined) delete ep.url;
-      else ep.url = was.url;
-    }
-    if (!same(ep.api_key_env, was.api_key_env)) {
-      held.push(`endpoints.${name}.api_key_env = ${JSON.stringify(ep.api_key_env)} (pinned: ${JSON.stringify(was.api_key_env)})`);
-      if (was.api_key_env === undefined) delete ep.api_key_env;
-      else ep.api_key_env = was.api_key_env;
+    for (const field of ["url", "api_key_env", "api_key_cmd", "auth_header", "auth_scheme", "aws_region", "aws_service"] as const) {
+      if (!same(ep[field], was[field])) {
+        held.push(`endpoints.${name}.${field} = ${JSON.stringify(ep[field])} (pinned: ${JSON.stringify(was[field])})`);
+        if (was[field] === undefined) delete ep[field];
+        else ep[field] = was[field];
+      }
     }
   }
 

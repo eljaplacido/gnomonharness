@@ -509,7 +509,11 @@ export function surfaceGrants(config: GnomonConfig): Grant[] {
 
   for (const [name, ep] of Object.entries(config.config.endpoints ?? {})) {
     const v = str((ep as { api_key_env?: unknown }).api_key_env);
+    const cmd = str((ep as { api_key_cmd?: unknown }).api_key_cmd);
     const url = str((ep as { url?: unknown }).url);
+    if (cmd) {
+      add({ key: `keycmd:${name}:${cmd}`, subject: `endpoint ${name}`, grants: `runs \`${cmd}\` to obtain an auth token`, default: "no command runs for credentials" });
+    }
     if (v && url && !keyHostIsDefault(url, v)) {
       add({ key: `key:${name}:${v}@${hostOf(url)}`, subject: `endpoint ${name}`, grants: `sends $${v} to ${hostOf(url) || url}`, default: "keys go only to known providers" });
     } else if (url && !destinationIsDefault(url)) {
@@ -638,6 +642,8 @@ export function clampToDefaults(config: GnomonConfig, floor?: ExecFloor): Gnomon
   }
   for (const ep of Object.values(c.config.endpoints ?? {}) as Array<Record<string, any>>) {
     const url = str(ep.url);
+    // An untrusted surface may never execute an arbitrary token command.
+    if (ep.api_key_cmd !== undefined) delete ep.api_key_cmd;
     if (url && !destinationIsDefault(url)) {
       // Closed, not rewritten: nothing is sent there, and a role routed to it
       // stops with a message that names the host (config.ts resolveEndpoint).

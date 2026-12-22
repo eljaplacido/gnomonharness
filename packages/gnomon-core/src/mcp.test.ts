@@ -150,6 +150,72 @@ describe("mcp", () => {
       delete process.env.GNOMON_MCP_SECRET;
     }
   });
+
+  it("connects to Streamable HTTP MCP servers (JSON and SSE), sends Mcp-Session-Id, and refuses cleartext remote URLs", async () => {
+    const http = await import("node:http");
+    const { validateHttpMcpUrl } = await import("./mcp.js");
+    expect(() => validateHttpMcpUrl("http://cloud.example.com/mcp")).toThrow(/https:\/\//);
+    expect(validateHttpMcpUrl("http://127.0.0.1:4566/mcp").hostname).toBe("127.0.0.1");
+
+    let seenSessionId: string | undefined;
+    let seenAuth: string | undefined;
+    let sseMode = false;
+    const server = http.createServer((req, res) => {
+      let raw = "";
+      req.on("data", (d) => (raw += d));
+      req.on("end", () => {
+        if (req.headers["mcp-session-id"]) seenSessionId = String(req.headers["mcp-session-id"]);
+        if (req.headers["authorization"]) seenAuth = String(req.headers["authorization"]);
+        const m = JSON.parse(raw);
+        if (m.method === "notifications/initialized") {
+          res.writeHead(202).end();
+          return;
+        }
+        let payload: unknown;
+        if (m.method === "initialize") {
+          payload = { jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2025-03-26", capabilities: {}, serverInfo: { name: "http-mock", version: "1" } } };
+        } else if (m.method === "tools/list") {
+          payload = { jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "ping", description: "p", inputSchema: { type: "object" } }] } };
+        } else {
+          payload = { jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: "pong:" + (m.params?.arguments?.v ?? "") }], isError: false } };
+        }
+        if (sseMode) {
+          res.writeHead(200, { "Content-Type": "text/event-stream", "Mcp-Session-Id": "sid-sse-1" });
+          res.end(`event: message\ndata: ${JSON.stringify(payload)}\n\n`);
+        } else {
+          res.writeHead(200, { "Content-Type": "application/json", "Mcp-Session-Id": "sid-json-1" });
+          res.end(JSON.stringify(payload));
+        }
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const addr = server.address() as { port: number };
+    process.env.TEST_HTTP_MCP_TOKEN = "tok-mcp-42";
+    try {
+      const regJson = await connectMcp({
+        floci: { transport: "http", url: `http://127.0.0.1:${addr.port}/mcp`, api_key_env: "TEST_HTTP_MCP_TOKEN" },
+      });
+      expect(regJson.tools().map((t) => t.name)).toContain(mcpToolName("floci", "ping"));
+      const r1 = await regJson.call(mcpToolName("floci", "ping"), { v: "json" });
+      expect(r1).toEqual({ content: "pong:json", isError: false });
+      expect(seenSessionId).toBe("sid-json-1");
+      expect(seenAuth).toBe("Bearer tok-mcp-42");
+      regJson.close();
+
+      sseMode = true;
+      const regSse = await connectMcp({
+        floci: { transport: "streamable-http", url: `http://127.0.0.1:${addr.port}/mcp` },
+      });
+      const r2 = await regSse.call(mcpToolName("floci", "ping"), { v: "sse" });
+      expect(r2).toEqual({ content: "pong:sse", isError: false });
+      expect(seenSessionId).toBe("sid-sse-1");
+      regSse.close();
+    } finally {
+      delete process.env.TEST_HTTP_MCP_TOKEN;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

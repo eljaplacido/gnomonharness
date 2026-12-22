@@ -180,6 +180,25 @@ export interface EndpointConfig {
   kind?: EndpointKind;
   api_key_env?: string;
   /**
+   * Optional command run via `execFileSync` (no shell) on **trusted surfaces
+   * only** to obtain a short-lived bearer/SSO token (e.g. `gcloud auth
+   * print-access-token`, `az account get-access-token`, SIWC helper). Cached
+   * in memory (5 min TTL) and stripped by `trust.ts` on untrusted surfaces.
+   */
+  api_key_cmd?: string;
+  /**
+   * Custom auth header name (default `"Authorization"`). When set to a header
+   * other than `"Authorization"` (e.g. `"api-key"` for Azure OpenAI), the
+   * token is sent raw unless `auth_scheme` is explicitly set.
+   */
+  auth_header?: string;
+  /** Auth scheme: `"bearer"` (default) | `"raw"` | `"aws-sigv4"`. */
+  auth_scheme?: "bearer" | "raw" | "aws-sigv4";
+  /** AWS region for `auth_scheme = "aws-sigv4"` (falls back to `AWS_REGION`). */
+  aws_region?: string;
+  /** AWS service name for `auth_scheme = "aws-sigv4"` (default `"bedrock"`). */
+  aws_service?: string;
+  /**
    * Display label for listings — `openrouter`, `copilot`, `azure`, … Inferred
    * from the URL when omitted, and never affects routing (the URL and key do
    * that). Set it to name a custom or gateway endpoint the host can't guess.
@@ -925,16 +944,22 @@ export interface ProfileDef {
  * unpinned server can change its tool set with no surface-hash move.
  */
 export interface McpServerDef {
-  /** Only "stdio" is wired by this build; others are declared-not-connected. */
+  /** `"stdio"` (default), `"http"`, or `"streamable-http"`. */
   transport?: string;
-  /** The executable to spawn, e.g. "npx". */
+  /** The executable to spawn for stdio servers, e.g. "npx". */
   command?: string;
   args?: string[];
   /**
-   * Env var NAMES to forward from the process to the server (for API keys and
-   * the like). Values are never written in the surface, only the names.
+   * Env var NAMES to forward from the process to a stdio server (for API keys
+   * and the like). Values are never written in the surface, only the names.
    */
   env?: string[];
+  /** Remote or loopback URL for Streamable HTTP MCP (`transport = "http"`). */
+  url?: string;
+  /** Optional env var NAME holding a bearer token for HTTP MCP. */
+  api_key_env?: string;
+  /** Optional static non-secret headers for HTTP MCP requests. */
+  headers?: Record<string, string>;
 }
 
 /** Tools.toml: declared tools and MCP servers */
@@ -2368,6 +2393,16 @@ export interface RouteTarget {
   /** Full chat-completions endpoint URL */
   url: string;
   apiKeyEnv?: string;
+  /** Opt-in short-lived token command (trusted surfaces only). */
+  apiKeyCmd?: string;
+  /** Optional custom auth header name (e.g. `"api-key"` for Azure). */
+  authHeader?: string;
+  /** Optional auth scheme: `"bearer"` | `"raw"` | `"aws-sigv4"`. */
+  authScheme?: "bearer" | "raw" | "aws-sigv4";
+  /** AWS region for `authScheme = "aws-sigv4"`. */
+  awsRegion?: string;
+  /** AWS service name for `authScheme = "aws-sigv4"` (default `"bedrock"`). */
+  awsService?: string;
   /** Which named endpoint this came from, for display */
   endpoint?: string;
   kind?: EndpointKind;
@@ -2713,6 +2748,11 @@ const ENDPOINT_KEYS = new Set([
   "url",
   "kind",
   "api_key_env",
+  "api_key_cmd",
+  "auth_header",
+  "auth_scheme",
+  "aws_region",
+  "aws_service",
   "provider",
   "stream",
   "max_tokens",
@@ -5507,13 +5547,21 @@ export async function probeEndpointAuth(
 export function declaredKeyVars(config: GnomonConfig): string[] {
   const out = new Set<string>();
   for (const ep of Object.values(config.config.endpoints ?? {})) {
-    const name = (ep as { api_key_env?: unknown } | undefined)?.api_key_env;
+    const e = ep as { api_key_env?: unknown; auth_scheme?: unknown } | undefined;
+    const name = e?.api_key_env;
     if (typeof name === "string" && name.trim()) out.add(name.trim());
+    if (e?.auth_scheme === "aws-sigv4") {
+      out.add("AWS_ACCESS_KEY_ID");
+      out.add("AWS_SECRET_ACCESS_KEY");
+      out.add("AWS_SESSION_TOKEN");
+    }
   }
-  // MCP servers forward named variables to their child process, and those are
-  // credentials by the same definition.
+  // MCP servers forward named variables to their child process (or use
+  // api_key_env for HTTP MCP), and those are credentials by the same definition.
   for (const def of Object.values(config.tools?.mcp_servers ?? {})) {
-    for (const name of (def as { env?: unknown }).env as string[] | undefined ?? []) {
+    const m = def as { env?: unknown; api_key_env?: unknown };
+    if (typeof m.api_key_env === "string" && m.api_key_env.trim()) out.add(m.api_key_env.trim());
+    for (const name of (m.env as string[] | undefined) ?? []) {
       if (typeof name === "string" && name.trim()) out.add(name.trim());
     }
   }
@@ -5857,6 +5905,11 @@ export function routeRole(
     top_p,
     url,
     apiKeyEnv: endpoint.api_key_env,
+    ...(endpoint.api_key_cmd ? { apiKeyCmd: endpoint.api_key_cmd } : {}),
+    ...(endpoint.auth_header ? { authHeader: endpoint.auth_header } : {}),
+    ...(endpoint.auth_scheme ? { authScheme: endpoint.auth_scheme } : {}),
+    ...(endpoint.aws_region ? { awsRegion: endpoint.aws_region } : {}),
+    ...(endpoint.aws_service ? { awsService: endpoint.aws_service } : {}),
     endpoint: endpointName,
     kind,
     stream: resolveStream(endpoint, "ollama", config.config.defaults?.stream),

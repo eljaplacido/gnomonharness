@@ -17,6 +17,8 @@
  */
 
 export * from "./config.js";
+export * from "./sigv4.js";
+export * from "./endpoint_auth.js";
 export * from "./openai_responses.js";
 export * from "./secrets_in_root.js";
 export * from "./git_safe.js";
