@@ -1,4 +1,6 @@
-# Gnomon Harness 
+# Gnomon Harness x Cross-Agent Governance Layer x Open Benchmarking, Evaluation and Auditing Protocol 
+
+When you want more reliable, efficient and verifiable AI development & governance
 
 <p>
   <a href="https://gnomonharness.com"><b>Website (gnomonharness.com)</b></a> ·
