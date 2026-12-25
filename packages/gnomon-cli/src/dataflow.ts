@@ -17,6 +17,7 @@
 
 import { join } from "node:path";
 import {
+  endpointForwardsOffMachine,
   endpointLocality,
   listRoles,
   loadConfig,
@@ -89,7 +90,9 @@ function hostOf(url: string): string {
 }
 
 function regionOf(url: string, ep: EndpointConfig | undefined): { region: string | null; source: Destination["region_source"] } {
-  if (endpointLocality(url) === "loopback") return { region: null, source: "this_machine" };
+  if (endpointLocality(url) === "loopback" && !endpointForwardsOffMachine(ep)) {
+    return { region: null, source: "this_machine" };
+  }
   const r = typeof ep?.region === "string" && ep.region.trim() ? ep.region.trim().toLowerCase() : null;
   return { region: r, source: r ? "declared" : "undeclared" };
 }
@@ -98,8 +101,8 @@ export function buildDataflowReport(dir: string): DataflowReport {
   const config = loadConfig(dir);
   const allowed = config.residency?.allowed ?? null;
   const byKey = new Map<string, Destination>();
-  const admit = (url: string, region: string | undefined) =>
-    allowed === null ? null : residencyRefusal(config, url, region, "route") === null;
+  const admit = (url: string, region: string | undefined, proxy?: boolean) =>
+    allowed === null ? null : residencyRefusal(config, url, region, "route", proxy) === null;
 
   const addModel = (role: string, as: DataflowUse["as"], epName: string | undefined, rawUrl: string | undefined, admittedOverride?: boolean) => {
     const ep = epName ? endpointAsDeclared(config, epName) : undefined;
@@ -110,7 +113,9 @@ export function buildDataflowReport(dir: string): DataflowReport {
     const own = rawUrl !== undefined && rawUrl !== ep?.url;
     const name = own ? hostOf(url) : epName!;
     const key = `model:${name}:${url}`;
-    const { region, source } = regionOf(url, own ? undefined : ep);
+    const effEp = own ? undefined : ep;
+    const { region, source } = regionOf(url, effEp);
+    const isLoopbackProxy = endpointLocality(url) === "loopback" && endpointForwardsOffMachine(effEp);
     const d: Destination = byKey.get(key) ?? {
       kind: "model",
       name,
@@ -119,10 +124,11 @@ export function buildDataflowReport(dir: string): DataflowReport {
       region,
       region_source: source,
       sends: MODEL_SENDS,
-      key_env: (own ? undefined : ep?.api_key_env) ?? null,
+      key_env: effEp?.api_key_env ?? null,
       used_by: [],
+      ...(isLoopbackProxy ? { note: "loopback proxy forwarding off this machine" } : {}),
     };
-    d.used_by.push({ role, as, admitted: admittedOverride ?? admit(url, own ? undefined : ep?.region) });
+    d.used_by.push({ role, as, admitted: admittedOverride ?? admit(url, effEp?.region, effEp?.proxy === true) });
     byKey.set(key, d);
   };
 

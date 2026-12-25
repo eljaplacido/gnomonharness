@@ -581,6 +581,11 @@ describe("initSurface — --preset thorough (opt-in deep engineering preset)", (
     expect(audit.filter((f) => f.severity === "error")).toEqual([]);
     expect((loaded.config.turn as Record<string, unknown>)?.nudge_after_idle).toBe(0);
     expect((loaded.config.turn as Record<string, unknown>)?.todo_gate).toBe(true);
+    expect((loaded.config.context as Record<string, unknown>)?.mask_observations).toEqual({
+      keep_last: 8,
+      at_fill: 0.45,
+      batch: 5,
+    });
     expect(resolveVerify(loaded)).toMatchObject({ command: "npm test", max_rounds: 2, test_must_fail_first: true });
     expect(resolveVerifyRequireChange(loaded)).toBe(true);
     expect(resolveVerifyRequireExecAfterWrite(loaded)).toBe(true);

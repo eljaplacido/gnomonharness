@@ -126,9 +126,9 @@ export function promptCacheOn(target: RouteTarget): boolean {
   return isAnthropicTarget(target);
 }
 
-/** A 400 body that refuses the markers by name. */
+/** A 400 body that refuses the markers or prompt_cache_key by name. */
 export function readCacheControlRefusal(status: number, detail: string): boolean {
-  return status === 400 && /cache_control/i.test(detail);
+  return status === 400 && /cache_control|prompt_cache_key/i.test(detail);
 }
 
 // ---------------------------------------------------------------------------

@@ -1408,11 +1408,19 @@ export function applyThoroughTurnBlock(config: string): string {
   if (idx < 0) {
     throw new Error("init: the config.toml template's [turn] block changed shape; update applyThoroughTurnBlock");
   }
-  return (
+  const updated =
     config.slice(0, idx) +
     "nudge_after_idle = 0         # --preset thorough: do not nudge early on deep multi-file work\n" +
     "todo_gate = true             # --preset thorough: close open checklist items before finishing\n" +
-    config.slice(idx + THOROUGH_IDLE.length)
+    config.slice(idx + THOROUGH_IDLE.length);
+  if (/^\[context\.mask_observations\]/m.test(updated)) return updated;
+  return (
+    updated.trimEnd() +
+    "\n\n# --preset thorough: cache-safe batch masking for long multi-step runs\n" +
+    "[context.mask_observations]\n" +
+    "keep_last = 8\n" +
+    "at_fill = 0.45\n" +
+    "batch = 5\n"
   );
 }
 

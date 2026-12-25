@@ -948,6 +948,26 @@ api_key_env = "LITELLM_KEY"
 prompt_cache = false
 ```
 
+For a loopback forwarding proxy or gateway that routes off this machine, mark
+it with `proxy = true` (and declare its `region` when using
+`[compliance] allowed_regions`). Optional `session_header` sends gnomon's
+session ID on a custom header for sticky prefix caching, and
+`telemetry_prefixes` captures extra `x-*` response telemetry headers into
+`engine_telemetry` (credential-like headers are always excluded). On OpenAI
+`/v1/responses` endpoints, gnomon sends `prompt_cache_key` from the session ID
+unless `prompt_cache = false`.
+
+```toml
+# Optional loopback forwarding proxy (disclosed in gnomon compliance dataflow)
+[endpoints.gateway]
+url = "http://127.0.0.1:4000/v1/responses"
+kind = "openai"
+proxy = true
+region = "eu"
+session_header = "session-id"
+telemetry_prefixes = ["x-gateway-"]
+```
+
 **llama.cpp needs `--jinja`** for tool calling; the model id is what
 `/v1/models` reports, and `--alias` sets it. Loopback, private-range,
 Tailscale (`100.64–127.x`) and `*.local` addresses are listed as **LOCAL**: no

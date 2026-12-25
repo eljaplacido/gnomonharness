@@ -2040,6 +2040,12 @@ the command as the trail records any command, the tool `code`, `bucket` and
 `[bootstrap.<id>]` block this machine reads (Windows runs the probes in Git
 Bash; every platform that is neither Windows nor macOS reads `linux`).
 
+**Observation preservation.** `maskObservations` skips `task`, `todo` and
+`note` tool results so checklists and scratchpad notes survive batch masking.
+`gnomon init --preset thorough` enables `[context.mask_observations]` with
+`keep_last = 8`, `at_fill = 0.45`, `batch = 5`; `default` and `adaptive`
+scaffolds remain unchanged.
+
 **Fixture**: `conformance/context_hygiene.json` — the keys each table reads,
 the record fields, the four outcomes and the three platforms.
 `packages/gnomon-cli/src/docs.test.ts` holds the outcome union in
@@ -4348,9 +4354,15 @@ while the target gets markers; absent otherwise. `model_calls` (§29) carries
 `cache_write_tokens` beside `cached_tokens`.
 
 **What must not change.** For any target the table above gives "none", every
-request body is master's, byte for byte.
+chat/completions request body is master's, byte for byte. On OpenAI
+`/v1/responses` endpoints (`isResponsesUrl`), requests also send
+`prompt_cache_key` set to the session ID while `store: false` unless
+`prompt_cache = false` is declared or the endpoint returned HTTP 400 naming
+`prompt_cache_key` (recovered via the same `counters.prompt_cache_refused`
+path).
 
-**Tests**: `packages/gnomon-core/src/prompt_cache.test.ts`.
+**Tests**: `packages/gnomon-core/src/prompt_cache.test.ts`,
+`packages/gnomon-core/src/openai_responses.test.ts`.
 
 ## 44. The audit feed — guard records, liveness `gnomon.guard.live/1`, the scorecard `gnomon.scorecard/1`, `v: 1`
 
@@ -4761,6 +4773,23 @@ leaves this machine, or when the rule is declared, and in either case only
 while `residency.outside` is empty: gnomon has no evidence of where another
 harness sends. GDPR Art. 44 maps to it.
 The fact `dataflow_register` backs GDPR Art. 30, Art. 44 and DORA Art. 28.
+
+**Loopback forwarding proxies and gateway seams.** An endpoint declaring
+`proxy = true` (or a `region`) on a loopback URL is treated as forwarding off
+this machine: `gnomon compliance dataflow` sets `region_source` to
+`"declared"` or `"undeclared"` (never `"this_machine"`) and attaches
+`note: "loopback proxy forwarding off this machine"`; `residencyRefusal`
+requires its declared `region` to be listed in `allowed_regions`. Endpoints
+may also declare `session_header` (a safe non-credential RFC 9110 header name
+carrying gnomon's session ID) and `telemetry_prefixes` (safe `x-*` response
+header prefixes captured into `model_calls[].engine_telemetry` alongside the
+built-in `x-augur-*`, `x-engine-*`, `x-kv-cache-*`, `x-proxy-*` and `x-relay-*`
+prefixes; credential-like headers are always excluded). On local endpoints
+only, gnomon also emits `x-gnomon-cache-priority` (`pin` on primary turns,
+`ephemeral` on background compaction) and `x-gnomon-phase` (`explore`, `plan`,
+`edit`, or `verify`), and `spillTailToolOutputsForKv` uses `keep`-scoring to
+protect `task`/`todo`/`note` and failing test traces before compacting large
+passing tail outputs.
 
 **Fixture**: `conformance/dataflow_report.json`. The register is tested in
 `packages/gnomon-cli/src/dataflow.test.ts` and the rule in

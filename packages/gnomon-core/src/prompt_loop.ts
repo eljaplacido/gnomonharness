@@ -209,6 +209,7 @@ import { estimateTokens, messageTokens, messagesTokens, type MessageTokenOptions
 import { writeTamperRecord, compareWithCheckpoint, writeCheckpoint } from "./record_tamper.js";
 import {
   promptCacheOn,
+  promptCacheRefused,
   readCacheControlRefusal,
   refusePromptCache,
   withCacheBreakpoints,
@@ -2228,11 +2229,15 @@ async function callEndpointOnce(
   // clients not to send. Sent to every endpoint, not just opencode's: other
   // providers ignore an unknown header, and gating on the hostname would break
   // the first proxy put in front of it.
+  const localTarget = isLocalEndpoint(target.url);
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "User-Agent": harnessBuild(),
     "x-opencode-session": session ?? PROCESS_SESSION,
-    ...(isLocalEndpoint(target.url) ? { "x-session-id": session ?? PROCESS_SESSION } : {}),
+    ...(localTarget ? { "x-session-id": session ?? PROCESS_SESSION } : {}),
+    ...(localTarget ? { "x-gnomon-cache-priority": target.cachePriority ?? "pin" } : {}),
+    ...(localTarget && target.agentPhase ? { "x-gnomon-phase": target.agentPhase } : {}),
+    ...(target.sessionHeader ? { [target.sessionHeader]: session ?? PROCESS_SESSION } : {}),
     ...(target.engineSessionHeader ? { [target.engineSessionHeader.header]: target.engineSessionHeader.value } : {}),
   };
   const apiKey = target.apiKeyEnv ? process.env[target.apiKeyEnv] : undefined;
@@ -2405,8 +2410,12 @@ async function callEndpointOnce(
   const cacheMarked = !useResponses && promptCacheOn(target) ? withCacheBreakpoints(wireMessages, tools) : undefined;
   const sentMessages = cacheMarked ? cacheMarked.messages : wireMessages;
   const sentTools = cacheMarked ? cacheMarked.tools : tools;
+  const sentResponsesCacheKey =
+    useResponses && target.promptCache !== false && !promptCacheRefused(target)
+      ? (session ?? PROCESS_SESSION)
+      : undefined;
   const payload: Record<string, unknown> = useResponses
-    ? buildResponsesPayload(target, outgoing, tools, streamed, self)
+    ? buildResponsesPayload(target, outgoing, tools, streamed, self, sentResponsesCacheKey)
     : {
         model: target.model,
         messages: sentMessages,
@@ -2563,7 +2572,10 @@ async function callEndpointOnce(
       // a strict gateway ("Extra inputs are not permitted"), or a model behind
       // it that does not cache. Code 10, so the retry wrapper does not resend
       // the identical request; callEndpoint resends it without them.
-      if (cacheMarked && cacheMarked.added > 0 && readCacheControlRefusal(res.status, detail)) {
+      if (
+        ((cacheMarked && cacheMarked.added > 0) || sentResponsesCacheKey !== undefined) &&
+        readCacheControlRefusal(res.status, detail)
+      ) {
         return {
           content: `Model API error: ${res.status} ${res.statusText}` + (detail ? `\n${detail.slice(0, 500)}` : ""),
           code: 10,
@@ -2724,6 +2736,11 @@ async function callEndpointOnce(
           };
         }
         const parsed = parseResponsesObject(rs.response, target, normaliseToolCalls);
+        const engineTelemetry = extractEngineTelemetry(
+          res.headers,
+          rs.response as Record<string, unknown>,
+          telemetryExtraPrefixes(target)
+        );
         trace.detail = parsed.usageDetail;
         trace.reasoningChars = parsed.reasoning?.length ?? 0;
         const streamDecodeMs =
@@ -2742,6 +2759,7 @@ async function callEndpointOnce(
           rawToolCalls: parsed.rawToolCalls,
           usage: parsed.usage,
           finishReason: parsed.finishReason,
+          ...(engineTelemetry ? { engineTelemetry } : {}),
           ...(parsed.reasoning ? { reasoning: parsed.reasoning } : {}),
           ...(parsed.responsesReasoning ? { responsesReasoning: parsed.responsesReasoning, origin: parsed.origin } : {}),
         };
@@ -2763,6 +2781,11 @@ async function callEndpointOnce(
       }
       drained = true;
       const parsed = parseResponsesObject(json, target, normaliseToolCalls);
+      const engineTelemetry = extractEngineTelemetry(
+        res.headers,
+        json as Record<string, unknown>,
+        telemetryExtraPrefixes(target)
+      );
       trace.detail = parsed.usageDetail;
       trace.reasoningChars = parsed.reasoning?.length ?? 0;
       return {
@@ -2772,6 +2795,7 @@ async function callEndpointOnce(
         rawToolCalls: parsed.rawToolCalls,
         usage: parsed.usage,
         finishReason: parsed.finishReason,
+        ...(engineTelemetry ? { engineTelemetry } : {}),
         ...(parsed.reasoning ? { reasoning: parsed.reasoning } : {}),
         ...(parsed.responsesReasoning ? { responsesReasoning: parsed.responsesReasoning, origin: parsed.origin } : {}),
       };
@@ -2841,7 +2865,11 @@ async function callEndpointOnce(
       // reply with no text and no tool call -- the case it exists for.
       const promoted = !(s.content !== "" || raw.length > 0 || isEmptyReasoning(s.reasoning));
       const content = promoted ? s.reasoning : s.content;
-      const engineTelemetry = extractEngineTelemetry(res.headers, s.engineTelemetry);
+      const engineTelemetry = extractEngineTelemetry(
+        res.headers,
+        s.engineTelemetry,
+        telemetryExtraPrefixes(target)
+      );
       const streamDecodeMs =
         trace.firstByteAt !== undefined ? Math.max(0, Date.now() - trace.firstByteAt) : 0;
       const estTokens = Math.max(
@@ -2964,7 +2992,11 @@ async function callEndpointOnce(
       typeof reasoning === "string" && reasoning && !isEmptyReasoning(reasoning) && content !== reasoning
         ? { reasoning }
         : {};
-    const engineTelemetry = extractEngineTelemetry(res.headers, json as Record<string, unknown>);
+    const engineTelemetry = extractEngineTelemetry(
+      res.headers,
+      json as Record<string, unknown>,
+      telemetryExtraPrefixes(target)
+    );
     return {
       content,
       code: 0,
@@ -7899,13 +7931,24 @@ async function agenticTurn(
           ? chooseAdaptiveEffort(withSess.reasoningEffort, lastStepTools)
           : undefined;
       const chosenEffort = stepDownEffort ?? proactive;
-      return chosenEffort && (withSess.kind ?? "ollama") !== "ollama"
-        ? { ...withSess, reasoningEffort: chosenEffort }
-        : withSess;
+      const withEffort =
+        chosenEffort && (withSess.kind ?? "ollama") !== "ollama"
+          ? { ...withSess, reasoningEffort: chosenEffort }
+          : withSess;
+      return isLocalEndpoint(withEffort.url)
+        ? { ...withEffort, agentPhase: inferAgentPhase(role, lastStepTools, false) }
+        : withEffort;
     };
     const recordEngineSignals = (url: string, tele?: Record<string, string | number>): void => {
       if (!tele) return;
-      for (const h of ["x-augur-session-id", "x-session-id"] as const) {
+      const declaredHdr = target.sessionHeader?.toLowerCase();
+      const candidates = [
+        "x-augur-session-id",
+        "x-engine-session-id",
+        "x-session-id",
+        ...(declaredHdr ? [declaredHdr] : []),
+      ];
+      for (const h of candidates) {
         const v = tele[h];
         if (typeof v === "string" && v.trim() !== "") {
           (state.engineSessionIds ??= new Map()).set(url, { header: h, value: v.trim() });
@@ -11580,7 +11623,7 @@ export async function compactSession(
   const structured = ctx.summary_style === "structured";
   const route = routeRole(state.config, role);
   const result = await callEndpoint(
-    adaptOutputLimit(state, route.target),
+    { ...adaptOutputLimit(state, route.target), cachePriority: "ephemeral" },
     [
       { role: "system", content: structured ? STRUCTURED_SUMMARY_INSTRUCTION : SUMMARY_INSTRUCTION },
       { role: "user", content: `${priorSummary}${transcript}` },
@@ -13498,21 +13541,48 @@ export function pointRoleAt(
  * llama.cpp/Basalt timings) when an inference server includes them. Returns
  * undefined when none are present so wire records stay unchanged.
  */
+function telemetryExtraPrefixes(target: Pick<RouteTarget, "telemetryPrefixes" | "sessionHeader">): string[] | undefined {
+  const out: string[] = [];
+  if (Array.isArray(target.telemetryPrefixes)) {
+    for (const p of target.telemetryPrefixes) {
+      if (typeof p === "string" && p.trim()) out.push(p.trim().toLowerCase());
+    }
+  }
+  if (target.sessionHeader && target.sessionHeader.trim().toLowerCase().startsWith("x-")) {
+    out.push(target.sessionHeader.trim().toLowerCase());
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+const TELEMETRY_DENY_RE =
+  /(?:auth|secret|api[-_]?key|token[-_]?key|bearer|cookie|password|credential)/i;
+
 export function extractEngineTelemetry(
   headers?: { forEach?: (cb: (value: string, key: string) => void) => void } | Record<string, string>,
-  json?: Record<string, unknown>
+  json?: Record<string, unknown>,
+  extraPrefixes?: readonly string[]
 ): Record<string, string | number> | undefined {
   const out: Record<string, string | number> = {};
+  let headerCount = 0;
+  const extras = extraPrefixes?.map((p) => p.toLowerCase()).filter((p) => p.startsWith("x-")) ?? [];
   const takeHeader = (key: string, value: string): void => {
+    if (headerCount >= 24) return;
     const k = key.toLowerCase();
-    if (
+    if (TELEMETRY_DENY_RE.test(k)) return;
+    const matched =
       k.startsWith("x-augur-") ||
+      k.startsWith("x-engine-") ||
       k.startsWith("x-kv-cache-") ||
+      k.startsWith("x-proxy-") ||
+      k.startsWith("x-relay-") ||
       k === "x-cache-hit-rate" ||
-      k === "x-session-id"
-    ) {
+      k === "x-session-id" ||
+      k === "x-engine-session-id" ||
+      extras.some((p) => k === p || k.startsWith(p));
+    if (matched) {
       const n = Number(value);
       out[k] = Number.isFinite(n) && value.trim() !== "" ? n : value.slice(0, 120);
+      headerCount++;
     }
   };
   if (headers) {
@@ -13567,6 +13637,7 @@ export function readKvUsedPct(telemetry?: Record<string, string | number>): numb
     "engine_telemetry.kv_used_pct",
     "kv_used_pct",
     "x-augur-kv-used-pct",
+    "x-engine-kv-used-pct",
     "x-kv-cache-used-pct",
   ];
   for (const k of keys) {
@@ -13592,6 +13663,7 @@ export function readQueueDepth(telemetry?: Record<string, string | number>): num
     "engine_telemetry.queue_depth",
     "queue_depth",
     "x-augur-queue-depth",
+    "x-engine-queue-depth",
   ];
   for (const k of keys) {
     const raw = telemetry[k];
@@ -13616,6 +13688,7 @@ export function readQueueMs(telemetry?: Record<string, string | number>): number
     "engine_telemetry.queue_ms",
     "queue_ms",
     "x-augur-queue-ms",
+    "x-engine-queue-ms",
   ];
   for (const k of keys) {
     const raw = telemetry[k];
@@ -13640,6 +13713,7 @@ export function readKvStatus(telemetry?: Record<string, string | number>): "ok" 
     "engine_telemetry.kv_status",
     "kv_status",
     "x-augur-kv-status",
+    "x-engine-kv-status",
   ];
   for (const k of keys) {
     const raw = telemetry[k];
@@ -13657,35 +13731,73 @@ export function readKvStatus(telemetry?: Record<string, string | number>): "ok" 
  * tail half of `working` (leaving the first half byte-for-byte intact so radix
  * prefix caches stay hot, and leaving the very latest message untouched).
  */
+const HIGH_KEEP_TOOL_OUTPUT_RE =
+  /^exit:\s*(?:-[1-9]|[1-9])|\b(?:Traceback \(most recent call last\)|AssertionError|FAILED\b|error\[E\d+\]|error TS\d+|SyntaxError:|ReferenceError:|TypeError:|panic!)/m;
+
+const PROTECTED_KV_TOOLS = new Set(["task", "todo", "note"]);
+
+/**
+ * `keep`-scored prefix-preserving Stage-1 KV relief:
+ * - Never touches the prefix half or the very latest message.
+ * - Never compacts `task`, `todo`, or `note` tool outputs.
+ * - Pass 1 compacts only low-`keep` outputs (passing reads/listings/logs).
+ * - Pass 2 (only if Pass 1 saved < 1024 chars) compacts oversized high-`keep`
+ *   failure logs while keeping a larger tail window so assertions survive.
+ */
 export function spillTailToolOutputsForKv(
   working: ChatMessage[],
   minChars = 1200,
   keepHeadChars = 180,
   keepTailChars = 120
-): { spilled: number; charsSaved: number; firstModifiedIndex: number } {
-  if (working.length < 4) return { spilled: 0, charsSaved: 0, firstModifiedIndex: -1 };
+): { spilled: number; charsSaved: number; firstModifiedIndex: number; protectedFailures: number } {
+  if (working.length < 4) return { spilled: 0, charsSaved: 0, firstModifiedIndex: -1, protectedFailures: 0 };
   const startIdx = Math.max(2, Math.floor(working.length / 2));
   const endIdx = working.length - 2; // never touch the latest message
   let spilled = 0;
   let charsSaved = 0;
   let firstModifiedIndex = -1;
-  for (let i = startIdx; i <= endIdx; i++) {
-    const m = working[i];
-    if (!m || m.role !== "tool" || typeof m.content !== "string") continue;
-    if (m.content.length < minChars) continue;
-    if (m.content.includes("[gnomon: compacted ")) continue;
+  const highKeepCandidates: number[] = [];
+
+  const compactAt = (i: number, headChars: number, tailChars: number): void => {
+    const m = working[i]!;
     const origLen = m.content.length;
-    const head = m.content.slice(0, keepHeadChars).trimEnd();
-    const tail = m.content.slice(origLen - keepTailChars).trimStart();
+    const head = m.content.slice(0, headChars).trimEnd();
+    const tail = m.content.slice(origLen - tailChars).trimStart();
     const replacement = `${head}\n[gnomon: compacted ${origLen} chars on KV pressure — prefix preserved]\n${tail}`;
     if (replacement.length < origLen) {
       working[i] = { ...m, content: replacement };
-      if (firstModifiedIndex === -1) firstModifiedIndex = i;
+      if (firstModifiedIndex === -1 || i < firstModifiedIndex) firstModifiedIndex = i;
       spilled++;
       charsSaved += origLen - replacement.length;
     }
+  };
+
+  for (let i = startIdx; i <= endIdx; i++) {
+    const m = working[i];
+    if (!m || m.role !== "tool" || typeof m.content !== "string") continue;
+    if (m.tool_name && PROTECTED_KV_TOOLS.has(m.tool_name)) continue;
+    if (m.content.length < minChars) continue;
+    if (m.content.includes("[gnomon: compacted ")) continue;
+    if (HIGH_KEEP_TOOL_OUTPUT_RE.test(m.content)) {
+      highKeepCandidates.push(i);
+      continue;
+    }
+    compactAt(i, keepHeadChars, keepTailChars);
   }
-  return { spilled, charsSaved, firstModifiedIndex };
+
+  let protectedFailures = highKeepCandidates.length;
+  if (charsSaved < 1024 && highKeepCandidates.length > 0) {
+    const failMin = Math.max(minChars, 2400);
+    const failHead = keepHeadChars * 2;
+    const failTail = keepTailChars * 8;
+    for (const i of highKeepCandidates) {
+      const m = working[i]!;
+      if (m.content.length < failMin) continue;
+      compactAt(i, failHead, failTail);
+      protectedFailures--;
+    }
+  }
+  return { spilled, charsSaved, firstModifiedIndex, protectedFailures };
 }
 
 /**
@@ -13701,6 +13813,8 @@ export function readSpecAcceptRate(telemetry?: Record<string, string | number>):
     "spec_accept_rate",
     "x-augur-spec-accept",
     "x-augur-spec-accept-rate",
+    "x-engine-spec-accept",
+    "x-engine-spec-accept-rate",
   ];
   for (const k of keys) {
     const raw = telemetry[k];
@@ -13722,6 +13836,7 @@ export function readMeanEntropy(telemetry?: Record<string, string | number>): nu
     "engine_telemetry.mean_entropy",
     "mean_entropy",
     "x-augur-mean-entropy",
+    "x-engine-mean-entropy",
   ];
   for (const k of keys) {
     const raw = telemetry[k];
@@ -13739,6 +13854,96 @@ const READ_ONLY_ADAPTIVE_TOOLS = new Set(["read", "glob", "grep", "ls", "list_di
  * file reads do not burn deep thinking tokens, and restores the declared effort
  * immediately on failures, edits, or shell/test execution.
  */
+export interface EngineSignalFrame {
+  telemetry_level: 0 | 1 | 2;
+  // Level 2 — native engine telemetry
+  kv_used_pct?: number;
+  kv_status?: "ok" | "pressure" | "critical";
+  queue_depth?: number;
+  queue_ms?: number;
+  spec_accept_rate?: number;
+  mean_entropy?: number;
+  // Level 1 — universal wire-derived signals
+  effective_cache_hit?: number;
+  uncached_prefill_tokens?: number;
+  ttft_ms?: number;
+  decode_tps?: number;
+  // Level 0 — harness-intrinsic behavioral signals
+  edit_retries: number;
+  verify_failed: boolean;
+  deadline_share?: number;
+}
+
+/**
+ * Normalize Level 2 (native engine), Level 1 (wire-derived), and Level 0
+ * (harness-intrinsic) signals into one backend-agnostic ETP v1 frame.
+ */
+export function computeEngineSignalFrame(input: {
+  telemetry?: Record<string, string | number>;
+  promptTokens?: number;
+  cachedTokens?: number;
+  ttftMs?: number;
+  decodeTps?: number;
+  editRetries?: number;
+  verifyFailed?: boolean;
+  deadlineShare?: number;
+}): EngineSignalFrame {
+  const kv_used_pct = readKvUsedPct(input.telemetry);
+  const kv_status = readKvStatus(input.telemetry);
+  const queue_depth = readQueueDepth(input.telemetry);
+  const queue_ms = readQueueMs(input.telemetry);
+  const spec_accept_rate = readSpecAcceptRate(input.telemetry);
+  const mean_entropy = readMeanEntropy(input.telemetry);
+  const hasLevel2 =
+    kv_used_pct !== undefined ||
+    kv_status !== undefined ||
+    queue_depth !== undefined ||
+    queue_ms !== undefined ||
+    spec_accept_rate !== undefined ||
+    mean_entropy !== undefined;
+
+  const hasUsage = typeof input.promptTokens === "number" && input.promptTokens > 0;
+  const cached = Math.max(0, input.cachedTokens ?? 0);
+  const effective_cache_hit = hasUsage ? Math.min(1, cached / input.promptTokens!) : undefined;
+  const uncached_prefill_tokens = hasUsage ? Math.max(0, input.promptTokens! - cached) : undefined;
+  const hasLevel1 =
+    hasUsage ||
+    (typeof input.ttftMs === "number" && Number.isFinite(input.ttftMs)) ||
+    (typeof input.decodeTps === "number" && Number.isFinite(input.decodeTps));
+
+  return {
+    telemetry_level: hasLevel2 ? 2 : hasLevel1 ? 1 : 0,
+    ...(kv_used_pct !== undefined ? { kv_used_pct } : {}),
+    ...(kv_status !== undefined ? { kv_status } : {}),
+    ...(queue_depth !== undefined ? { queue_depth } : {}),
+    ...(queue_ms !== undefined ? { queue_ms } : {}),
+    ...(spec_accept_rate !== undefined ? { spec_accept_rate } : {}),
+    ...(mean_entropy !== undefined ? { mean_entropy } : {}),
+    ...(effective_cache_hit !== undefined ? { effective_cache_hit: Math.round(effective_cache_hit * 10000) / 10000 } : {}),
+    ...(uncached_prefill_tokens !== undefined ? { uncached_prefill_tokens } : {}),
+    ...(typeof input.ttftMs === "number" && Number.isFinite(input.ttftMs) ? { ttft_ms: Math.round(input.ttftMs) } : {}),
+    ...(typeof input.decodeTps === "number" && Number.isFinite(input.decodeTps) ? { decode_tps: Math.round(input.decodeTps * 100) / 100 } : {}),
+    edit_retries: Math.max(0, Math.floor(input.editRetries ?? 0)),
+    verify_failed: input.verifyFailed === true,
+    ...(typeof input.deadlineShare === "number" && Number.isFinite(input.deadlineShare)
+      ? { deadline_share: Math.round(Math.min(1, Math.max(0, input.deadlineShare)) * 1000) / 1000 }
+      : {}),
+  };
+}
+
+/** Infer a lightweight phase hint for local inference engines (`x-gnomon-phase`). */
+export function inferAgentPhase(
+  role: string,
+  recentTools: ReadonlyArray<{ name: string; failed: boolean }>,
+  inVerify = false
+): "explore" | "plan" | "edit" | "verify" {
+  if (inVerify || role === "verifier" || role === "critique") return "verify";
+  if (role === "plan" || role === "coordinator") return "plan";
+  if (recentTools.some((t) => t.name === "edit" || t.name === "write")) return "edit";
+  if (recentTools.some((t) => t.name === "bash" && t.failed)) return "verify";
+  return "explore";
+}
+
 export function chooseAdaptiveEffort(
   declared: ReasoningEffort | undefined,
   recentTools: ReadonlyArray<{ name: string; failed: boolean }>

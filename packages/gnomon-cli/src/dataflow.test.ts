@@ -161,4 +161,25 @@ describe("gnomon compliance dataflow: the contract", () => {
     expect(ok.status).toBe(0);
     expect(JSON.parse(ok.stdout).schema).toBe(DATAFLOW_SCHEMA);
   });
+
+  it("a loopback endpoint declaring proxy = true is disclosed as forwarding off this machine and fails local/residency probes until region is admitted", async () => {
+    const dir = await project();
+    appendFileSync(
+      join(dir, ".gnomon/config.toml"),
+      `\n[endpoints.tunnel]\nurl = "http://127.0.0.1:43110/v1/chat/completions"\nkind = "openai"\nproxy = true\n`
+    );
+    appendFileSync(join(dir, ".gnomon/roles.toml"), `\n[roles.proxied]\nmodel = "m"\nendpoint = "tunnel"\ntools = ["read"]\n`);
+    const r = buildDataflowReport(dir);
+    shapeHolds(r);
+    const dest = r.destinations.find((d) => d.name === "tunnel")!;
+    expect(dest).toMatchObject({
+      locality: "loopback",
+      region: null,
+      region_source: "undeclared",
+      note: "loopback proxy forwarding off this machine",
+    });
+    const rep = buildComplianceReport(dir, loadControls(), { frameworks: ["gdpr"], platform: "linux" });
+    expect(rep.controls.find((c) => c.id === "art28")!.probes.find((p) => p.id === "endpoints_local")!.holds).toBe(false);
+    expect(rep.controls.find((c) => c.id === "art44")!.probes.find((p) => p.id === "residency_held")!.holds).toBe(false);
+  });
 });

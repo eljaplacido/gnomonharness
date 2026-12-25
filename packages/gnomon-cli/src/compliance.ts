@@ -132,7 +132,13 @@ export const PROBES: Record<string, ProbeDef> = {
   endpoints_local: {
     holds: "every role's model endpoint is on this machine or a private network",
     fix: "route roles to a local endpoint, or record the remote provider as a recipient of prompts and repository content",
-    check: ({ config }) => roleEndpointUrls(config).every((u) => u !== "" && endpointLocality(u) !== "remote"),
+    check: ({ dataflow }) =>
+      dataflow.destinations.every(
+        (d) =>
+          d.kind !== "model" ||
+          d.used_by.length === 0 ||
+          (d.locality !== "remote" && (d.locality !== "loopback" || d.region_source === "this_machine"))
+      ),
   },
   residency_held: {
     holds:
@@ -140,8 +146,13 @@ export const PROBES: Record<string, ProbeDef> = {
     fix: 'declare region = "<where the provider processes requests>" on each remote endpoint and [compliance] allowed_regions = ["<region>"] in .gnomon/policy.toml (gnomon compliance dataflow lists the routes); a harness governed by gnomon guard sends to its own provider, which gnomon has no evidence of: record where, outside gnomon',
     check: ({ dataflow }) =>
       dataflow.residency.outside.length === 0 &&
-      (dataflow.residency.allowed_regions !== null ||
-        dataflow.destinations.every((d) => (d.kind !== "model" || d.used_by.length === 0 || d.locality === "loopback") && (d.kind !== "shadow" || d.locality === "loopback"))),
+      (dataflow.residency.allowed_regions !== null
+        ? dataflow.residency.refused === 0
+        : dataflow.destinations.every(
+            (d) =>
+              (d.kind !== "model" || d.used_by.length === 0 || d.region_source === "this_machine") &&
+              (d.kind !== "shadow" || d.locality === "loopback")
+          )),
   },
 };
 export const PROBE_IDS = Object.keys(PROBES);

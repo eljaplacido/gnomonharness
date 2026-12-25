@@ -350,4 +350,177 @@ describe("generic engine telemetry & KV-pressure compaction", () => {
     expect(chooseAdaptiveEffort("high", [{ name: "edit", failed: false }])).toBe("high");
     expect(chooseAdaptiveEffort("none", [{ name: "read", failed: false }])).toBe("none");
   });
+
+  it("extractEngineTelemetry supports vendor-neutral engine/proxy/relay prefixes, negative deltas, custom prefixes, and denies credential headers", () => {
+    const t = extractEngineTelemetry(
+      {
+        "x-engine-mode": "radix",
+        "x-proxy-action": "rewritten",
+        "x-proxy-tokens-saved": "-1197",
+        "x-relay-enclave-pcr0": "abc123",
+        "x-gateway-tier": "warm",
+        "x-proxy-api-key": "MUST_NOT_CAPTURE",
+        "x-relay-secret": "MUST_NOT_CAPTURE",
+        authorization: "Bearer MUST_NOT_CAPTURE",
+      },
+      undefined,
+      ["x-gateway-"]
+    );
+    expect(t).toEqual({
+      "x-engine-mode": "radix",
+      "x-proxy-action": "rewritten",
+      "x-proxy-tokens-saved": -1197,
+      "x-relay-enclave-pcr0": "abc123",
+      "x-gateway-tier": "warm",
+    });
+  });
+
+  it("sends configured session_header, echoes server session id, captures custom telemetry_prefixes, and validates endpoint gateway keys", async () => {
+    const seenSessionHdrs: Array<string | undefined> = [];
+    let call = 0;
+    const server = http.createServer((req, res) => {
+      seenSessionHdrs.push(req.headers["session-id"] as string | undefined);
+      req.resume();
+      req.on("end", () => {
+        call++;
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          "x-proxy-tokens-saved": call === 1 ? "-512" : "1024",
+          "x-gateway-cache": "hit",
+          "x-proxy-secret": "nope",
+        });
+        res.end(JSON.stringify({
+          choices: [{ message: { role: "assistant", content: call === 1 ? "" : "done", ...(call === 1 ? { tool_calls: [{ id: "t1", type: "function", function: { name: "read", arguments: '{"path":"a.txt"}' } }] } : {}) }, finish_reason: call === 1 ? "tool_calls" : "stop" }],
+          usage: { prompt_tokens: 100, completion_tokens: 10 },
+        }));
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const port = (server.address() as { port: number }).port;
+
+    const root = mkdtempSync(join(tmpdir(), "gnomon-gw-seam-"));
+    dirs.push(root);
+    writeFileSync(join(root, "a.txt"), "hello\n");
+    mkdirSync(join(root, ".gnomon"), { recursive: true });
+    writeFileSync(
+      join(root, ".gnomon", "config.toml"),
+      `[endpoints.gw]\nurl = "http://127.0.0.1:${port}/v1/chat/completions"\nkind = "openai"\nstream = false\nsession_header = "session-id"\ntelemetry_prefixes = ["x-gateway-"]\n`
+    );
+    writeFileSync(join(root, ".gnomon", "roles.toml"), `[roles.implement]\nendpoint = "gw"\nmodel = "m"\ntools = ["read"]\nmax_steps = 4\n`);
+    writeFileSync(join(root, ".gnomon", "tools.toml"), `[[tools]]\nname = "read"\ndescription = "read"\n`);
+    writeFileSync(join(root, ".gnomon", "policy.toml"), `[approval]\ngate = "never"\n`);
+    writeFileSync(join(root, ".gnomon", "system.md"), "Be brief.\n");
+
+    const cfg = loadConfig(root);
+    expect(auditSurface(cfg).filter((p) => p.fatal)).toEqual([]);
+    const rec = await runTask(cfg, "read a.txt", { role: "implement", trust: true, yes: true });
+    expect(rec.code).toBe(0);
+    expect(seenSessionHdrs).toHaveLength(2);
+    expect(seenSessionHdrs[0]).toBeTruthy();
+    expect(seenSessionHdrs[1]).toBe(seenSessionHdrs[0]);
+    const tele0 = rec.volatile?.model_calls?.calls[0]?.engine_telemetry;
+    expect(tele0?.["x-proxy-tokens-saved"]).toBe(-512);
+    expect(tele0?.["x-gateway-cache"]).toBe("hit");
+    expect(tele0?.["x-proxy-secret"]).toBeUndefined();
+
+    // Malformed / reserved gateway keys are fatal in auditSurface
+    writeFileSync(
+      join(root, ".gnomon", "config.toml"),
+      `[endpoints.bad]\nurl = "http://127.0.0.1:${port}/v1/chat/completions"\nsession_header = "Authorization"\ntelemetry_prefixes = ["x-proxy-secret-"]\nproxy = "yes"\n`
+    );
+    const badProblems = auditSurface(loadConfig(root)).filter((p) => p.fatal && p.where.includes("[endpoints.bad]"));
+    expect(badProblems.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("spillTailToolOutputsForKv uses keep-scoring to preserve failing traces and todo/note/task outputs", async () => {
+    const { spillTailToolOutputsForKv } = await import("./prompt_loop.js");
+    const pad = "ok line output\n".repeat(260);
+    const failTrace = "exit: 1\nstdout:\n" + "noise\n".repeat(220) + "AssertionError: expected 42 got 41\n";
+    const msgs: any[] = [
+      { role: "system", content: "sys" },
+      { role: "user", content: "task" },
+      { role: "assistant", content: "step 1" },
+      { role: "tool", tool_name: "read", content: "EARLY_" + pad },
+      { role: "tool", tool_name: "todo", content: "TODO_" + pad },
+      { role: "tool", tool_name: "read", content: "PASS_READ_" + pad },
+      { role: "tool", tool_name: "bash", content: failTrace },
+      { role: "tool", tool_name: "read", content: "LATEST_" + pad },
+    ];
+    const res = spillTailToolOutputsForKv(msgs);
+    expect(res.spilled).toBe(1);
+    expect(res.protectedFailures).toBe(1);
+    expect(msgs[4].content).toContain("TODO_");
+    expect(msgs[5].content).toContain("[gnomon: compacted ");
+    expect(msgs[6].content).toContain("AssertionError: expected 42 got 41");
+    expect(msgs[7].content).toContain("LATEST_");
+  });
+
+  it("ETP v1 readers accept x-engine-* aliases and computeEngineSignalFrame reports Levels 0/1/2", async () => {
+    const { computeEngineSignalFrame, inferAgentPhase } = await import("./prompt_loop.js");
+    const tele = {
+      "x-engine-kv-used-pct": "84.5",
+      "x-engine-kv-status": "pressure",
+      "x-engine-queue-depth": "2",
+      "x-engine-queue-ms": "140",
+      "x-engine-spec-accept-rate": "0.68",
+      "x-engine-mean-entropy": "0.73",
+    };
+    const f2 = computeEngineSignalFrame({ telemetry: tele, promptTokens: 1000, cachedTokens: 800, editRetries: 1, verifyFailed: true });
+    expect(f2).toMatchObject({
+      telemetry_level: 2,
+      kv_used_pct: 84.5,
+      kv_status: "pressure",
+      queue_depth: 2,
+      queue_ms: 140,
+      spec_accept_rate: 0.68,
+      mean_entropy: 0.73,
+      effective_cache_hit: 0.8,
+      uncached_prefill_tokens: 200,
+      edit_retries: 1,
+      verify_failed: true,
+    });
+    const f1 = computeEngineSignalFrame({ promptTokens: 500, cachedTokens: 250 });
+    expect(f1.telemetry_level).toBe(1);
+    const f0 = computeEngineSignalFrame({ editRetries: 2 });
+    expect(f0.telemetry_level).toBe(0);
+    expect(inferAgentPhase("implement", [])).toBe("explore");
+    expect(inferAgentPhase("implement", [{ name: "edit", failed: false }])).toBe("edit");
+    expect(inferAgentPhase("implement", [{ name: "bash", failed: true }])).toBe("verify");
+    expect(inferAgentPhase("verifier", [])).toBe("verify");
+  });
+
+  it("sends x-gnomon-cache-priority and x-gnomon-phase to local endpoints", async () => {
+    const seen: Array<{ pri?: string; phase?: string }> = [];
+    const server = http.createServer((req, res) => {
+      seen.push({
+        pri: req.headers["x-gnomon-cache-priority"] as string | undefined,
+        phase: req.headers["x-gnomon-phase"] as string | undefined,
+      });
+      req.resume();
+      req.on("end", () => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          choices: [{ message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 50, completion_tokens: 5 },
+        }));
+      });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const port = (server.address() as { port: number }).port;
+
+    const root = mkdtempSync(join(tmpdir(), "gnomon-phase-"));
+    dirs.push(root);
+    mkdirSync(join(root, ".gnomon"), { recursive: true });
+    writeFileSync(join(root, ".gnomon", "config.toml"), `[endpoints.local]\nurl = "http://127.0.0.1:${port}/v1/chat/completions"\nkind = "openai"\nstream = false\n`);
+    writeFileSync(join(root, ".gnomon", "roles.toml"), `[roles.implement]\nendpoint = "local"\nmodel = "m"\ntools = []\nmax_steps = 2\n`);
+    writeFileSync(join(root, ".gnomon", "tools.toml"), "");
+    writeFileSync(join(root, ".gnomon", "policy.toml"), `[approval]\ngate = "never"\n`);
+    writeFileSync(join(root, ".gnomon", "system.md"), "Be brief.\n");
+
+    const rec = await runTask(loadConfig(root), "hi", { role: "implement", trust: true, yes: true });
+    expect(rec.code).toBe(0);
+    expect(seen).toEqual([{ pri: "pin", phase: "explore" }]);
+  });
 });
