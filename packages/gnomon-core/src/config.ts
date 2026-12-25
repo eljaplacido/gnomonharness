@@ -955,6 +955,40 @@ export interface ProfileDef {
   tools?: string[];
 }
 
+export type McpFilesystemMode = "none" | "read_only" | "read_write";
+
+export const MCP_SANDBOX_EXEC_VALUES = ["os", "off"] as const;
+export const MCP_FILESYSTEM_VALUES = ["none", "read_only", "read_write"] as const;
+
+export interface McpSandboxDef {
+  /** "os" runs under gnomon-exec sandbox; "off" spawns directly (legacy default when [mcp_servers.<name>.sandbox] is omitted). */
+  exec?: "os" | "off";
+  /** Project access: "read_only" (default when sandbox is declared), "none", or "read_write". */
+  filesystem?: McpFilesystemMode;
+  /** Network egress: false (default when sandbox is declared) or true. */
+  network?: boolean;
+  /** Loopback under network = false: "allow" (default) or "deny" (--network none). */
+  loopback?: "allow" | "deny";
+  /** Read scope under exec = "os": "scoped" (default when sandbox is declared) or "all". */
+  reads?: "scoped" | "all";
+  /** Additional readable paths under reads = "scoped". */
+  read_roots?: string[];
+  /** Additional writable paths (ignored when filesystem = "none"). */
+  write_roots?: string[];
+}
+
+export interface ResolvedMcpSandbox {
+  exec: "os" | "off";
+  filesystem: McpFilesystemMode;
+  network: boolean;
+  loopback: "allow" | "deny";
+  reads: "scoped" | "all";
+  read_roots: string[];
+  write_roots: string[];
+  /** Set when declared sandbox config has an invalid enum/type so callers fail closed. */
+  invalid?: string;
+}
+
 /**
  * A pinned MCP server, referenced by name in tools.toml. Its tools are
  * discovered at startup and offered as `mcp__<server>__<tool>`, gated per role
@@ -978,6 +1012,84 @@ export interface McpServerDef {
   api_key_env?: string;
   /** Optional static non-secret headers for HTTP MCP requests. */
   headers?: Record<string, string>;
+  /** Either a sub-table [mcp_servers.<name>.sandbox] or shorthand "os" | "off" (stdio servers). */
+  sandbox?: McpSandboxDef | "os" | "off";
+}
+
+/**
+ * Resolve `[mcp_servers.<name>.sandbox]` with default-deny semantics when declared.
+ * Returns `null` when `sandbox` is omitted (preserving legacy unsandboxed spawn).
+ */
+export function resolveMcpSandbox(def: McpServerDef | undefined): ResolvedMcpSandbox | null {
+  if (!def || def.sandbox === undefined) return null;
+  const defaults = (): ResolvedMcpSandbox => ({
+    exec: "os",
+    filesystem: "read_only",
+    network: false,
+    loopback: "allow",
+    reads: "scoped",
+    read_roots: [],
+    write_roots: [],
+  });
+
+  if (typeof def.sandbox === "string") {
+    if (def.sandbox === "os") return defaults();
+    if (def.sandbox === "off") return { ...defaults(), exec: "off" };
+    return { ...defaults(), invalid: `sandbox = ${JSON.stringify(def.sandbox)} is not one of "os" | "off"` };
+  }
+
+  if (typeof def.sandbox !== "object" || def.sandbox === null || Array.isArray(def.sandbox)) {
+    return { ...defaults(), invalid: "sandbox must be a table or \"os\" | \"off\"" };
+  }
+
+  const raw = def.sandbox as Record<string, unknown>;
+  const out = defaults();
+  const errs: string[] = [];
+  const knownKeys = new Set(["exec", "filesystem", "network", "loopback", "reads", "read_roots", "write_roots"]);
+
+  for (const key of Object.keys(raw)) {
+    if (!knownKeys.has(key)) errs.push(`unknown field ${JSON.stringify(key)}`);
+  }
+
+  if (raw.exec !== undefined) {
+    if (raw.exec === "os" || raw.exec === "off") out.exec = raw.exec;
+    else errs.push(`exec = ${JSON.stringify(raw.exec)} is not one of "os" | "off"`);
+  }
+  if (raw.filesystem !== undefined) {
+    if (raw.filesystem === "none" || raw.filesystem === "read_only" || raw.filesystem === "read_write") {
+      out.filesystem = raw.filesystem;
+    } else {
+      errs.push(`filesystem = ${JSON.stringify(raw.filesystem)} is not one of "none" | "read_only" | "read_write"`);
+    }
+  }
+  if (raw.network !== undefined) {
+    if (typeof raw.network === "boolean") out.network = raw.network;
+    else errs.push(`network = ${JSON.stringify(raw.network)} is not a boolean`);
+  }
+  if (raw.loopback !== undefined) {
+    if (raw.loopback === "allow" || raw.loopback === "deny") out.loopback = raw.loopback;
+    else errs.push(`loopback = ${JSON.stringify(raw.loopback)} is not one of "allow" | "deny"`);
+  }
+  if (raw.reads !== undefined) {
+    if (raw.reads === "scoped" || raw.reads === "all") out.reads = raw.reads;
+    else errs.push(`reads = ${JSON.stringify(raw.reads)} is not one of "scoped" | "all"`);
+  }
+  if (raw.read_roots !== undefined) {
+    if (Array.isArray(raw.read_roots) && raw.read_roots.every((x) => typeof x === "string" && x.trim().length > 0)) {
+      out.read_roots = raw.read_roots.map((x) => x.trim());
+    } else {
+      errs.push("read_roots must be a list of non-empty path strings");
+    }
+  }
+  if (raw.write_roots !== undefined) {
+    if (Array.isArray(raw.write_roots) && raw.write_roots.every((x) => typeof x === "string" && x.trim().length > 0)) {
+      out.write_roots = raw.write_roots.map((x) => x.trim());
+    } else {
+      errs.push("write_roots must be a list of non-empty path strings");
+    }
+  }
+  if (errs.length > 0) out.invalid = errs.join("; ");
+  return out;
 }
 
 /** Tools.toml: declared tools and MCP servers */
@@ -4598,6 +4710,141 @@ for (const t of config.tools?.tools ?? []) {
       fix: "max_lines = 200",
       fatal: false,
     });
+  }
+}
+
+// Validate [mcp_servers.<name>] and [mcp_servers.<name>.sandbox] keys/enums.
+// Invalid enum values on sandbox containment fields are fatal so typos never
+// silently weaken containment.
+{
+  const MCP_SERVER_KEYS = new Set(["transport", "command", "args", "env", "url", "api_key_env", "headers", "sandbox"]);
+  const MCP_SANDBOX_KEYS = new Set(["exec", "filesystem", "network", "loopback", "reads", "read_roots", "write_roots"]);
+  for (const [name, rawDef] of Object.entries(config.tools?.mcp_servers ?? {})) {
+    const where = `.gnomon/tools.toml [mcp_servers.${name}]`;
+    if (!rawDef || typeof rawDef !== "object" || Array.isArray(rawDef)) {
+      problems.push({
+        where,
+        problem: `[mcp_servers.${name}] must be a table.`,
+        fix: `Declare [mcp_servers.${name}] with command = "..." or url = "..."`,
+        fatal: true,
+      });
+      continue;
+    }
+    const defObj = rawDef as Record<string, unknown>;
+    for (const key of Object.keys(defObj)) {
+      if (MCP_SERVER_KEYS.has(key)) continue;
+      const near = [...MCP_SERVER_KEYS]
+        .map((k) => [k, editDistance(key, k)] as const)
+        .filter(([, d]) => d <= 2)
+        .sort((a, b) => a[1] - b[1])[0]?.[0];
+      problems.push({
+        where,
+        problem: `unknown field "${key}" in [mcp_servers.${name}]` + (near ? `. Did you mean "${near}"?` : " — it is read by nothing."),
+        fix: `Known fields: ${[...MCP_SERVER_KEYS].join(", ")}.`,
+        fatal: false,
+      });
+    }
+    const rawSbx = defObj.sandbox;
+    if (rawSbx === undefined) continue;
+    const sbxWhere = `.gnomon/tools.toml [mcp_servers.${name}.sandbox]`;
+    if (typeof rawSbx === "string") {
+      if (!(MCP_SANDBOX_EXEC_VALUES as readonly string[]).includes(rawSbx)) {
+        problems.push({
+          where,
+          problem: `sandbox = ${JSON.stringify(rawSbx)} is not one of ${MCP_SANDBOX_EXEC_VALUES.join(" | ")}; it does not fall back to unsandboxed spawn.`,
+          fix: `Use sandbox = "os" or sandbox = "off", or a [mcp_servers.${name}.sandbox] table.`,
+          fatal: true,
+        });
+      }
+      continue;
+    }
+    if (typeof rawSbx !== "object" || rawSbx === null || Array.isArray(rawSbx)) {
+      problems.push({
+        where: sbxWhere,
+        problem: `sandbox must be a [mcp_servers.${name}.sandbox] table or "os" | "off".`,
+        fix: `Declare [mcp_servers.${name}.sandbox] with exec = "os".`,
+        fatal: true,
+      });
+      continue;
+    }
+    const sbxObj = rawSbx as Record<string, unknown>;
+    for (const key of Object.keys(sbxObj)) {
+      if (MCP_SANDBOX_KEYS.has(key)) continue;
+      const near = [...MCP_SANDBOX_KEYS]
+        .map((k) => [k, editDistance(key, k)] as const)
+        .filter(([, d]) => d <= 2)
+        .sort((a, b) => a[1] - b[1])[0]?.[0];
+      problems.push({
+        where: sbxWhere,
+        problem: `unknown field "${key}" in [mcp_servers.${name}.sandbox]` + (near ? `. Did you mean "${near}"?` : "") + " — typos in sandbox keys fail closed.",
+        fix: `Known fields: ${[...MCP_SANDBOX_KEYS].join(", ")}.`,
+        fatal: true,
+      });
+    }
+    if (sbxObj.exec !== undefined && (typeof sbxObj.exec !== "string" || !(MCP_SANDBOX_EXEC_VALUES as readonly string[]).includes(sbxObj.exec))) {
+      problems.push({
+        where: sbxWhere,
+        problem: `exec = ${JSON.stringify(sbxObj.exec)} is not one of ${MCP_SANDBOX_EXEC_VALUES.join(" | ")}; an invalid sandbox mode must not silently fall back to unsandboxed spawn.`,
+        fix: `Set exec = "os" or exec = "off".`,
+        fatal: true,
+      });
+    }
+    if (sbxObj.filesystem !== undefined && (typeof sbxObj.filesystem !== "string" || !(MCP_FILESYSTEM_VALUES as readonly string[]).includes(sbxObj.filesystem))) {
+      problems.push({
+        where: sbxWhere,
+        problem: `filesystem = ${JSON.stringify(sbxObj.filesystem)} is not one of ${MCP_FILESYSTEM_VALUES.join(" | ")}.`,
+        fix: `Set filesystem = "read_only", "none", or "read_write".`,
+        fatal: true,
+      });
+    }
+    if (sbxObj.network !== undefined && typeof sbxObj.network !== "boolean") {
+      problems.push({
+        where: sbxWhere,
+        problem: `network = ${JSON.stringify(sbxObj.network)} must be a boolean (true or false).`,
+        fix: `Set network = false (or true).`,
+        fatal: true,
+      });
+    }
+    if (sbxObj.loopback !== undefined && (typeof sbxObj.loopback !== "string" || !(LOOPBACK_VALUES as readonly string[]).includes(sbxObj.loopback))) {
+      problems.push({
+        where: sbxWhere,
+        problem: `loopback = ${JSON.stringify(sbxObj.loopback)} is not one of ${LOOPBACK_VALUES.join(" | ")}.`,
+        fix: `Set loopback = "allow" or "deny".`,
+        fatal: true,
+      });
+    }
+    if (sbxObj.reads !== undefined && (typeof sbxObj.reads !== "string" || !(READS_VALUES as readonly string[]).includes(sbxObj.reads))) {
+      problems.push({
+        where: sbxWhere,
+        problem: `reads = ${JSON.stringify(sbxObj.reads)} is not one of ${READS_VALUES.join(" | ")}.`,
+        fix: `Set reads = "scoped" or "all".`,
+        fatal: true,
+      });
+    }
+    if (sbxObj.read_roots !== undefined && (!Array.isArray(sbxObj.read_roots) || sbxObj.read_roots.some((x) => typeof x !== "string" || x.trim() === ""))) {
+      problems.push({
+        where: sbxWhere,
+        problem: `read_roots must be a list of non-empty path strings.`,
+        fix: `Write read_roots = ["/path/to/dir"].`,
+        fatal: true,
+      });
+    }
+    if (sbxObj.write_roots !== undefined && (!Array.isArray(sbxObj.write_roots) || sbxObj.write_roots.some((x) => typeof x !== "string" || x.trim() === ""))) {
+      problems.push({
+        where: sbxWhere,
+        problem: `write_roots must be a list of non-empty path strings.`,
+        fix: `Write write_roots = ["/path/to/dir"].`,
+        fatal: true,
+      });
+    }
+    if (sbxObj.loopback === "deny" && sbxObj.network === true) {
+      problems.push({
+        where: sbxWhere,
+        problem: `loopback = "deny" is declared with network = true; loopback = "deny" only closes loopback under network = false.`,
+        fix: `Set network = false or remove loopback = "deny".`,
+        fatal: false,
+      });
+    }
   }
 }
 

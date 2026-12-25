@@ -693,7 +693,10 @@ export async function runAcpServer(opts: AcpServerOptions): Promise<void> {
       );
     }
     if (config.tools.mcp_servers && Object.keys(config.tools.mcp_servers).length > 0) {
-      state.mcp = await connectMcp(config.tools.mcp_servers, (l) => notes.push(l), s.audit, undefined, { cwd: mcpSpawnDir(config) });
+      state.mcp = await connectMcp(config.tools.mcp_servers, (l) => notes.push(l), s.audit, undefined, {
+        cwd: mcpSpawnDir(config),
+        projectRoot: workRootOf(config),
+      });
     }
     // As at the terminal (GV10): what each server offered against its pin, and
     // a clamp for the session when one offers something else.

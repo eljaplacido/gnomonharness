@@ -56,6 +56,7 @@ import {
   resolveShadow,
   resolveBootstrap,
   resolveExec,
+  resolveMcpSandbox,
   resolveReadonlyBash,
   listRoles,
   resolveEndpoint,
@@ -454,7 +455,18 @@ export function surfaceGrants(config: GnomonConfig): Grant[] {
 
   for (const [name, def] of Object.entries(config.tools?.mcp_servers ?? {})) {
     const cmd = mcpCommandLine(def);
-    add({ key: mcpGrantKey(name, def), subject: `mcp ${name}`, grants: `starts \`${cmd}\` when a session opens`, default: "no servers" });
+    const sbx = resolveMcpSandbox(def);
+    const sbxNote = sbx
+      ? sbx.exec === "os"
+        ? ` (sandbox: os, filesystem=${sbx.filesystem}, network=${sbx.network}, loopback=${sbx.loopback}, reads=${sbx.reads})`
+        : ` (sandbox: off)`
+      : "";
+    add({
+      key: mcpGrantKey(name, def),
+      subject: `mcp ${name}`,
+      grants: `starts \`${cmd}\` when a session opens${sbxNote}`,
+      default: "no servers",
+    });
   }
 
   const verify = (config.policy as { verify?: { command?: unknown } } | undefined)?.verify;

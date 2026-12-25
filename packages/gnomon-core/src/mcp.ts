@@ -17,11 +17,19 @@
  */
 
 import { spawn, ChildProcessWithoutNullStreams } from "node:child_process";
-import { existsSync } from "node:fs";
-import { win32 as win32Path } from "node:path";
-import type { McpServerDef } from "./config.js";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute, join, resolve, sep, win32 as win32Path } from "node:path";
+import { resolveMcpSandbox, type McpServerDef } from "./config.js";
 import { recordDegradation, type DegradationSink } from "./degradation.js";
-import { AGENT_SESSION_ENV } from "./tools.js";
+import {
+  AGENT_SESSION_ENV,
+  OS_SANDBOX_SCRUBBED_ENV,
+  gnomonInstallReadRoots,
+  loadOsSandboxProbe,
+  osSandboxForbid,
+  type OsSandboxProbe,
+} from "./tools.js";
 
 /**
  * The revision this client ASKS for. Left pinned at the one these message
@@ -97,9 +105,219 @@ interface RpcMessage {
   error?: { code: number; message: string };
 }
 
+/** Plan for launching one stdio MCP server, either directly, sandboxed, or refused (fail closed). */
+export type McpSandboxPlan =
+  | { kind: "direct" }
+  | { kind: "refusal"; reason: string }
+  | { kind: "sandbox"; file: string; args: string[]; env: Record<string, string>; sandboxRoot: string; tmp: string };
+
+function expandMcpPath(p: string, base: string): string {
+  if (p === "~") return homedir();
+  if (p.startsWith("~/")) return resolve(homedir(), p.slice(2));
+  return isAbsolute(p) ? resolve(p) : resolve(base, p);
+}
+
+/**
+ * Compute the `gnomon-exec sandbox` launch plan for a declared stdio MCP server.
+ *
+ * Fails closed (`kind: "refusal"`) whenever `[mcp_servers.<name>.sandbox]`
+ * requests OS sandboxing that cannot be enforced on this host or is configured
+ * inconsistently — never silently falling back to an unsandboxed spawn.
+ *
+ * Note on env isolation: `opts.env` is already the allowlisted environment built
+ * by `McpConnection.connect()` (minimal runtime vars + declared `def.env`).
+ * We delete only `OS_SANDBOX_SCRUBBED_ENV` keys and set `TMPDIR`/`TMP`/`TEMP`
+ * to `tmp`, rather than calling `osSandboxEnv()` which would strip `def.env`.
+ */
+export function mcpSandboxPlan(
+  name: string,
+  def: McpServerDef,
+  opts: {
+    projectRoot?: string;
+    env: Record<string, string>;
+    probe?: OsSandboxProbe;
+    installRoots?: (bin: string) => string[];
+  }
+): McpSandboxPlan {
+  const sbx = resolveMcpSandbox(def);
+  if (sbx === null) return { kind: "direct" };
+  if (sbx.invalid) {
+    return { kind: "refusal", reason: `[mcp_servers.${name}.sandbox] ${sbx.invalid}` };
+  }
+  if (sbx.exec === "off") return { kind: "direct" };
+
+  if (process.platform === "win32") {
+    return {
+      kind: "refusal",
+      reason: `[mcp_servers.${name}.sandbox] exec = "os" is unsupported on Windows (use WSL2, or set exec = "off")`,
+    };
+  }
+
+  if (sbx.filesystem === "none" && sbx.reads === "all") {
+    return {
+      kind: "refusal",
+      reason: `[mcp_servers.${name}.sandbox] filesystem = "none" requires reads = "scoped" (reads = "all" would leave the project readable)`,
+    };
+  }
+
+  if (sbx.filesystem === "read_write" && (!opts.projectRoot || !existsSync(opts.projectRoot))) {
+    return {
+      kind: "refusal",
+      reason: `[mcp_servers.${name}.sandbox] filesystem = "read_write" requires an existing projectRoot`,
+    };
+  }
+
+  const base = opts.projectRoot ? resolve(opts.projectRoot) : process.cwd();
+  const resolvedReadRoots = sbx.read_roots.map((r) => expandMcpPath(r, base));
+  const resolvedWriteRoots = sbx.filesystem === "none" ? [] : sbx.write_roots.map((r) => expandMcpPath(r, base));
+
+  const tmpBase = (() => {
+    try {
+      return realpathSync(tmpdir());
+    } catch {
+      return resolve(tmpdir());
+    }
+  })();
+
+  const writableCheckRoots = [
+    ...(sbx.filesystem === "read_write" && opts.projectRoot ? [opts.projectRoot] : []),
+    ...resolvedWriteRoots,
+  ];
+  for (const r of writableCheckRoots) {
+    let real: string;
+    try {
+      real = realpathSync(r);
+    } catch {
+      continue;
+    }
+    if (tmpBase === real || tmpBase.startsWith(real.endsWith(sep) ? real : real + sep)) {
+      return {
+        kind: "refusal",
+        reason: `[mcp_servers.${name}.sandbox] writable root ${r} contains the temp directory (${tmpBase})`,
+      };
+    }
+  }
+
+  const denyLoopback = sbx.loopback === "deny";
+  if (denyLoopback && sbx.network) {
+    return {
+      kind: "refusal",
+      reason: `[mcp_servers.${name}.sandbox] loopback = "deny" requires network = false`,
+    };
+  }
+
+  const tmp = mkdtempSync(join(tmpBase, "gnomon-mcp-sbx-"));
+  const sandboxRoot = join(tmp, "root");
+  mkdirSync(sandboxRoot);
+
+  const fail = (reason: string): McpSandboxPlan => {
+    try {
+      rmSync(tmp, { recursive: true, force: true });
+    } catch {
+      /* best-effort cleanup */
+    }
+    return { kind: "refusal", reason };
+  };
+
+  if (!opts.probe) {
+    return fail(`[mcp_servers.${name}.sandbox] gnomon-exec probe was not loaded`);
+  }
+
+  const forbid =
+    sbx.filesystem === "read_write" && opts.projectRoot
+      ? osSandboxForbid(opts.projectRoot, [tmp, ...resolvedWriteRoots])
+      : osSandboxForbid(sandboxRoot, [tmp, ...resolvedWriteRoots]);
+
+  const sb = opts.probe(forbid);
+  if ("error" in sb) {
+    return fail(`[mcp_servers.${name}.sandbox] gnomon-exec unavailable: ${sb.error}`);
+  }
+  if (!sb.probe.supported) {
+    return fail(`[mcp_servers.${name}.sandbox] OS sandbox unsupported: ${sb.probe.reason ?? "unsupported"}`);
+  }
+  if (sbx.reads === "scoped" && sb.probe.reads_scoped_supported !== true) {
+    return fail(
+      sb.probe.reads_scoped_supported === false
+        ? `[mcp_servers.${name}.sandbox] reads = "scoped" is unsupported on ${sb.probe.platform} (Landlock on Linux only)`
+        : `[mcp_servers.${name}.sandbox] ${sb.bin} predates reads = "scoped"`
+    );
+  }
+  if (denyLoopback && (!sb.probe.network_supported || sb.probe.mechanism !== "landlock+seccomp")) {
+    return fail(
+      `[mcp_servers.${name}.sandbox] loopback = "deny" cannot be enforced here (mechanism: ${sb.probe.mechanism ?? "none"})`
+    );
+  }
+  if (!sbx.network && !sb.probe.network_supported) {
+    return fail(
+      `[mcp_servers.${name}.sandbox] network = false cannot be enforced here: ${sb.probe.reason ?? "unsupported"}`
+    );
+  }
+
+  const rootDir = sbx.filesystem === "read_write" ? opts.projectRoot! : sandboxRoot;
+  const writeGrants = resolvedWriteRoots.filter((r) => {
+    try {
+      return statSync(r).isDirectory();
+    } catch {
+      return false;
+    }
+  });
+
+  const installFn = opts.installRoots ?? gnomonInstallReadRoots;
+  const readGrants: string[] = [];
+  if (sbx.reads === "scoped") {
+    if (sbx.filesystem === "read_only" && opts.projectRoot && existsSync(opts.projectRoot)) {
+      readGrants.push(opts.projectRoot);
+    }
+    for (const r of resolvedReadRoots) {
+      if (existsSync(r)) readGrants.push(r);
+    }
+    for (const r of installFn(sb.bin)) {
+      readGrants.push(r);
+    }
+  }
+  const uniqueReadGrants = [...new Set(readGrants)];
+  const readArgs =
+    sbx.reads === "scoped"
+      ? ["--reads", "scoped", ...uniqueReadGrants.flatMap((r) => ["--read", r])]
+      : ["--reads", "all"];
+
+  const readonlyArgs =
+    sbx.filesystem === "read_only" &&
+    sb.probe.readonly_enforced === true &&
+    opts.projectRoot &&
+    existsSync(opts.projectRoot)
+      ? ["--readonly", opts.projectRoot]
+      : [];
+
+  const netFlag = sbx.network ? "on" : denyLoopback ? "none" : "off";
+  const args = [
+    "sandbox",
+    "--root",
+    rootDir,
+    "--write",
+    tmp,
+    ...writeGrants.flatMap((w) => ["--write", w]),
+    "--network",
+    netFlag,
+    ...readArgs,
+    ...readonlyArgs,
+  ];
+
+  const env: Record<string, string> = { ...opts.env };
+  for (const k of OS_SANDBOX_SCRUBBED_ENV) {
+    delete env[k];
+  }
+  env.TMPDIR = tmp;
+  env.TMP = tmp;
+  env.TEMP = tmp;
+
+  return { kind: "sandbox", file: sb.bin, args, env, sandboxRoot, tmp };
+}
+
 /** A single spawned stdio server, mid-protocol. */
 class McpConnection {
   private proc: ChildProcessWithoutNullStreams | null = null;
+  private sandboxTmp: string | null = null;
   private nextId = 1;
   private pending = new Map<number, { resolve: (m: RpcMessage) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   private buf = "";
@@ -116,7 +334,9 @@ class McpConnection {
   constructor(
     public readonly name: string,
     private readonly def: McpServerDef,
-    private readonly cwd?: string
+    private readonly cwd?: string,
+    private readonly projectRoot?: string,
+    private readonly sandboxProbe?: OsSandboxProbe
   ) {}
 
   /** Spawn, initialize, and list tools. Throws on any failure; caller skips. */
@@ -156,11 +376,38 @@ class McpConnection {
       process.platform === "win32"
         ? windowsSpawnPlan(this.def.command, this.def.args ?? [], env, existsSync)
         : { file: this.def.command, args: this.def.args ?? [], verbatim: false };
-    const proc = spawn(plan.file, plan.args, {
-      stdio: ["pipe", "pipe", "pipe"],
+
+    const sbx = mcpSandboxPlan(this.name, this.def, {
+      projectRoot: this.projectRoot,
       env,
-      ...(this.cwd ? { cwd: this.cwd } : {}),
-      windowsVerbatimArguments: plan.verbatim,
+      probe: this.sandboxProbe,
+    });
+    if (sbx.kind === "refusal") {
+      throw new Error(sbx.reason);
+    }
+
+    let spawnFile = plan.file;
+    let spawnArgs = plan.args;
+    let spawnEnv = env;
+    let spawnVerbatim = plan.verbatim;
+    let spawnCwd = this.cwd;
+    if (sbx.kind === "sandbox") {
+      this.sandboxTmp = sbx.tmp;
+      spawnFile = sbx.file;
+      spawnArgs = [...sbx.args, "--", plan.file, ...plan.args];
+      spawnEnv = sbx.env;
+      spawnVerbatim = false;
+      if (!spawnCwd) {
+        const resolved = resolveMcpSandbox(this.def);
+        if (resolved?.filesystem === "none") spawnCwd = sbx.sandboxRoot;
+      }
+    }
+
+    const proc = spawn(spawnFile, spawnArgs, {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: spawnEnv,
+      ...(spawnCwd ? { cwd: spawnCwd } : {}),
+      windowsVerbatimArguments: spawnVerbatim,
     }) as ChildProcessWithoutNullStreams;
     this.proc = proc;
     proc.on("error", (err) => this.failAll(err));
@@ -249,28 +496,38 @@ class McpConnection {
     this.failAll(new Error("closed"));
     const proc = this.proc;
     this.proc = null;
-    if (!proc) return;
-    try {
-      // Killing the child is not enough to let node exit. Its three pipes are
-      // live libuv handles and the stdout listener holds a reference, so the
-      // event loop stays alive with nothing to run. Measured: `gnomon prompt`
-      // on a surface declaring one MCP server never returned from /quit -- the
-      // loop had exited, the terminal was simply hung -- while the same
-      // surface without the server exited immediately.
-      //
-      // This is the same shape as the bash tool's releasePipes(): end stdin so
-      // a well-behaved server can leave on EOF, drop the listeners, destroy
-      // the streams, then signal and unref whatever is left.
-      proc.stdout?.removeAllListeners();
-      proc.stderr?.removeAllListeners();
-      proc.stdin?.end();
-      proc.stdout?.destroy();
-      proc.stderr?.destroy();
-      proc.stdin?.destroy();
-      proc.kill();
-      proc.unref();
-    } catch {
-      /* already gone */
+    if (proc) {
+      try {
+        // Killing the child is not enough to let node exit. Its three pipes are
+        // live libuv handles and the stdout listener holds a reference, so the
+        // event loop stays alive with nothing to run. Measured: `gnomon prompt`
+        // on a surface declaring one MCP server never returned from /quit -- the
+        // loop had exited, the terminal was simply hung -- while the same
+        // surface without the server exited immediately.
+        //
+        // This is the same shape as the bash tool's releasePipes(): end stdin so
+        // a well-behaved server can leave on EOF, drop the listeners, destroy
+        // the streams, then signal and unref whatever is left.
+        proc.stdout?.removeAllListeners();
+        proc.stderr?.removeAllListeners();
+        proc.stdin?.end();
+        proc.stdout?.destroy();
+        proc.stderr?.destroy();
+        proc.stdin?.destroy();
+        proc.kill();
+        proc.unref();
+      } catch {
+        /* already gone */
+      }
+    }
+    const tmp = this.sandboxTmp;
+    this.sandboxTmp = null;
+    if (tmp) {
+      try {
+        rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+      } catch {
+        /* best-effort cleanup */
+      }
     }
   }
 
@@ -539,17 +796,29 @@ export async function connectMcp(
    * cwd on sys.path, so a server started in the root ran code the container
    * wrote, on the host (sixth review).
    */
-  opts: { cwd?: string } = {}
+  opts: { cwd?: string; projectRoot?: string; sandboxProbe?: OsSandboxProbe } = {}
 ): Promise<McpRegistry> {
+  const entries = Object.entries(defs ?? {});
+  let sandboxProbe = opts.sandboxProbe;
+  if (
+    !sandboxProbe &&
+    entries.some(([, def]) => {
+      const tr = (def.transport ?? "stdio").toLowerCase();
+      return tr !== "http" && tr !== "streamable-http" && resolveMcpSandbox(def)?.exec === "os";
+    })
+  ) {
+    sandboxProbe = await loadOsSandboxProbe();
+  }
+
   const conns: AnyMcpConnection[] = [];
   const byTool = new Map<string, AnyMcpConnection>();
 
-  for (const [name, def] of Object.entries(defs ?? {})) {
+  for (const [name, def] of entries) {
     const tr = (def.transport ?? "stdio").toLowerCase();
     const conn: AnyMcpConnection =
       tr === "http" || tr === "streamable-http"
         ? new HttpMcpConnection(name, def)
-        : new McpConnection(name, def, opts.cwd);
+        : new McpConnection(name, def, opts.cwd, opts.projectRoot, sandboxProbe);
     try {
       await conn.connect();
       conns.push(conn);

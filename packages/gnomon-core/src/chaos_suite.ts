@@ -41,6 +41,7 @@ import {
   ChaosEndpoint,
   caseSeed,
   chaosExpected,
+  chaosFault,
   chaosFileValue,
   chaosTaskInput,
   chaosToken,
@@ -513,6 +514,49 @@ export interface ChaosOptions {
   onPhase?: (line: string) => void;
 }
 
+const DEFAULT_KNOWN_SILENT_GUARDS: Readonly<Record<string, string>> = {
+  slow_throttle: "one uniformly paced reply carries no reference to be slow against",
+};
+
+/**
+ * Verify that fault-specific harness guards fired during live chaos runs:
+ * - every fired fault not in `knownSilent` has at least one case with `named === true`
+ *   (and if the fault declares `degradations`, failure to name it either via trace or one of those degradations fails);
+ * - every retryable fault (`error`, `rate_limit`) under `single` or `burst` exercised retry (`requests > 1`).
+ */
+export function assertChaosGuardsFired(
+  cases: ChaosCaseRow[],
+  knownSilent: Readonly<Record<string, string>> = DEFAULT_KNOWN_SILENT_GUARDS
+): string[] {
+  const problems: string[] = [];
+  const byFault = new Map<string, ChaosCaseRow[]>();
+  for (const r of cases) byFault.set(r.fault, [...(byFault.get(r.fault) ?? []), r]);
+  for (const [faultId, rows] of byFault) {
+    const firedRows = rows.filter((r) => r.fired);
+    if (firedRows.length === 0) continue;
+    const isSilentAllowed = Object.prototype.hasOwnProperty.call(knownSilent, faultId);
+    const fault = chaosFault(faultId);
+    if (!isSilentAllowed && !firedRows.some((r) => r.named)) {
+      const channels = [...new Set(firedRows.flatMap((r) => r.channels))].join(", ") || "none";
+      if (fault?.degradations?.length) {
+        problems.push(
+          `${faultId} fired without naming the fault (expected trace or degradation [${fault.degradations.join(", ")}], got channels [${channels}])`
+        );
+      } else {
+        problems.push(`${faultId} fired without any named guard announcement (got channels [${channels}] without named=true)`);
+      }
+    }
+    if (faultId === "error" || faultId === "rate_limit") {
+      for (const r of firedRows) {
+        if ((r.schedule === "single" || r.schedule === "burst") && r.requests <= 1) {
+          problems.push(`${r.id} did not exercise retry logic (requests=${r.requests}, expected > 1)`);
+        }
+      }
+    }
+  }
+  return problems;
+}
+
 /** Run the suite. Never throws for a fault; an apparatus problem is exit 2 on the card. */
 export async function runChaosSuite(opts: ChaosOptions = {}): Promise<ChaosScorecard & { workdir?: string }> {
   const seed = Number.isFinite(opts.seed) ? Math.floor(opts.seed!) : 1;
@@ -703,6 +747,7 @@ export async function runChaosSuite(opts: ChaosOptions = {}): Promise<ChaosScore
       silent_failure_share: failed.length ? round(failed.filter((r) => r.silent).length / failed.length) : 0,
       tokens_wasted: card.cases.reduce((a, r) => a + r.tokens.wasted, 0),
     };
+    problems.push(...assertChaosGuardsFired(card.cases));
     return card;
   } finally {
     card.apparatus.ok = problems.length === 0;
