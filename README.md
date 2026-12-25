@@ -120,8 +120,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5594 TypeScript tests (4561 core, 1007 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5717 total**, verified against the
+> **Status: working, pre-1.0.** 5627 TypeScript tests (4581 core, 1020 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5750 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -2039,7 +2039,7 @@ of HOME credentials that the other two let through
   `"off"`), a container whose seccomp
   profile refuses `pidfd_getfd` under `network = false`, `reads = "scoped"`
   anywhere but Linux — every `bash` call is refused with the reason, and is not
-  run. Startup and `gnomon explain sandbox` say which it is before the first
+  run. Startup and `gnomon security` say which it is before the first
   command.
 
 **How.** Linux: Landlock (kernel 5.13+) for the filesystem. For
