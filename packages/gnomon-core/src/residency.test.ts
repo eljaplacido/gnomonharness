@@ -148,4 +148,19 @@ describe("residency: malformed declarations are fatal", () => {
     surface({ config: `\n[compliance]\nallowed_regions = ["eu"]\n` });
     expect(auditSurface(loadConfig(root)).some((x) => x.fatal && x.where === ".gnomon/config.toml [compliance]")).toBe(true);
   });
+
+  it("a loopback endpoint declaring proxy = true or a region is judged by residency, not assumed local", () => {
+    surface({
+      policy: RULE,
+      endpoints:
+        `\n[endpoints.tun_noregion]\nurl = "http://127.0.0.1:43110/v1"\nkind = "openai"\nproxy = true\n` +
+        `\n[endpoints.tun_us]\nurl = "http://127.0.0.1:43111/v1"\nkind = "openai"\nregion = "us"\n` +
+        `\n[endpoints.tun_eu]\nurl = "http://127.0.0.1:43112/v1"\nkind = "openai"\nproxy = true\nregion = "eu"\n`,
+    });
+    const c = loadConfig(root);
+    expect(() => resolveEndpoint(c, "tun_noregion")).toThrow(/proxy = true with no region/);
+    expect(() => resolveEndpoint(c, "tun_us")).toThrow(/declared region "us"/);
+    expect(resolveEndpoint(c, "tun_eu").url).toBe("http://127.0.0.1:43112/v1");
+    expect(resolveEndpoint(c, "local").url).toMatch(/127\.0\.0\.1/);
+  });
 });

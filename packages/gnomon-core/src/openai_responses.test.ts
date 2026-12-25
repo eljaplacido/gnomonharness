@@ -357,4 +357,72 @@ describe("openai_responses", () => {
     ).toEqual(["gpt-6.3-astra"]);
     expect(parseOpenAiModelIds({ data: [{ id: "gpt-6-luna" }] })).toEqual(["gpt-6-luna"]);
   });
+
+  it("sets prompt_cache_key when supplied and omits it when promptCache is false", () => {
+    const withKey = buildResponsesPayload(
+      { model: "gpt-6-luna", url: "https://api.openai.com/v1/responses", kind: "openai", maxTokens: 4096 } as any,
+      [{ role: "user", content: "hello" }],
+      [],
+      true,
+      "self",
+      "sess_abc123"
+    );
+    expect(withKey.prompt_cache_key).toBe("sess_abc123");
+
+    const disabled = buildResponsesPayload(
+      { model: "gpt-6-luna", url: "https://api.openai.com/v1/responses", kind: "openai", maxTokens: 4096, promptCache: false } as any,
+      [{ role: "user", content: "hello" }],
+      [],
+      true,
+      "self",
+      "sess_abc123"
+    );
+    expect(disabled.prompt_cache_key).toBeUndefined();
+  });
+
+  it("recovers once from HTTP 400 prompt_cache_key refusal and increments counters.prompt_cache_refused", async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const srv = createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
+        seen.push(parsed);
+        if (seen.length === 1) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: { message: "Unknown parameter: 'prompt_cache_key'." } }));
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          id: "resp_ok",
+          output: [{ type: "message", content: [{ type: "output_text", text: "recovered" }] }],
+          usage: { input_tokens: 20, output_tokens: 4 },
+        }));
+      });
+    });
+    servers.push(srv);
+    await new Promise<void>((res) => srv.listen(0, "127.0.0.1", () => res()));
+    const port = (srv.address() as any).port;
+
+    const root = mkdtempSync(join(tmpdir(), "gnomon-resp-pck-"));
+    dirs.push(root);
+    mkdirSync(join(root, ".gnomon"), { recursive: true });
+    writeFileSync(
+      join(root, ".gnomon", "config.toml"),
+      `[endpoints.r]\nurl = "http://127.0.0.1:${port}/v1/responses"\nkind = "openai"\nstream = false\n`
+    );
+    writeFileSync(join(root, ".gnomon", "roles.toml"), `[roles.implement]\nendpoint = "r"\nmodel = "strict-resp-model"\ntools = []\nmax_steps = 2\n`);
+    writeFileSync(join(root, ".gnomon", "tools.toml"), "");
+    writeFileSync(join(root, ".gnomon", "policy.toml"), `[approval]\ngate = "never"\n`);
+    writeFileSync(join(root, ".gnomon", "system.md"), "Be brief.\n");
+
+    const rec = await runTask(loadConfig(root), "hi", { role: "implement", trust: true, yes: true });
+    expect(rec.code).toBe(0);
+    expect(rec.output).toContain("recovered");
+    expect(seen).toHaveLength(2);
+    expect(typeof seen[0]!.prompt_cache_key).toBe("string");
+    expect(seen[1]!.prompt_cache_key).toBeUndefined();
+    expect(rec.counters?.prompt_cache_refused).toBe(1);
+  });
 });

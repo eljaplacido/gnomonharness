@@ -754,3 +754,29 @@ describe("the GUIDE's reference bootstrap", () => {
     expect(snap.text).not.toContain("this exit status is");
   }, process.platform === "win32" ? 120_000 : 30_000);
 });
+
+describe("maskObservations preserves task, todo, and note outputs", () => {
+  it("never masks todo or note tool results even when older than keep_last", () => {
+    const meta = new WeakMap<ChatMessage, ObservationMeta>();
+    const make = (tool: string, content: string, seq: number): ChatMessage => {
+      const m: ChatMessage = { role: "tool", content, tool_call_id: `t${seq}`, tool_name: tool };
+      meta.set(m, observationMeta(tool, {}, `${tool}(${seq})`, { code: 0, content }, seq));
+      return m;
+    };
+    const big = "line of output for masking\n".repeat(40);
+    const msgs: ChatMessage[] = [
+      { role: "system", content: "sys" },
+      { role: "user", content: "work" },
+      make("todo", `CHECKLIST:\n${big}`, 1),
+      make("note", `INVARIANT:\n${big}`, 2),
+      make("read", `FILE_OLD:\n${big}`, 3),
+      make("read", `FILE_NEW:\n${big}`, 4),
+    ];
+    const batch = maskObservations(msgs, meta, { keep_last: 1, at_fill: 0.0, batch: 1 }, 1000, 1);
+    expect(batch?.masked).toBe(1);
+    expect(msgs[2]!.content).toContain("CHECKLIST:");
+    expect(msgs[3]!.content).toContain("INVARIANT:");
+    expect(msgs[4]!.content).toContain("[gnomon masked]");
+    expect(msgs[5]!.content).toContain("FILE_NEW:");
+  });
+});

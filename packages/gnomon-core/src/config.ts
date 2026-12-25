@@ -274,6 +274,24 @@ export interface EndpointConfig {
    * whose model id does not name Claude. prompt_cache.ts, docs/CONTRACTS.md §43.
    */
   prompt_cache?: boolean;
+  /**
+   * Optional HTTP request header name carrying gnomon's session id to a
+   * pluggable gateway, proxy or inference engine (for sticky prefix routing).
+   * Reserved/credential header names are rejected by auditSurface.
+   */
+  session_header?: string;
+  /**
+   * Optional list of `x-*` response header prefixes to capture into
+   * `model_calls[].engine_telemetry`. Credential-like header names are always
+   * excluded.
+   */
+  telemetry_prefixes?: string[];
+  /**
+   * True when a loopback or private-network endpoint forwards requests off
+   * this machine (so compliance/dataflow treats it by its declared `region`,
+   * never as `this_machine`).
+   */
+  proxy?: boolean;
 }
 
 export type EndpointKind = "ollama" | "openai";
@@ -2503,6 +2521,20 @@ export interface RouteTarget {
    * that never asked for it is the object it always was.
    */
   promptCache?: boolean;
+  /** `[endpoints.<name>] session_header`, when declared. */
+  sessionHeader?: string;
+  /** `[endpoints.<name>] telemetry_prefixes`, when declared. */
+  telemetryPrefixes?: string[];
+  /**
+   * Transient per-call cache hint sent only to local endpoints
+   * (`x-gnomon-cache-priority: pin | ephemeral`). Absent on cloud calls.
+   */
+  cachePriority?: "pin" | "ephemeral";
+  /**
+   * Transient per-call agent phase hint sent only to local endpoints
+   * (`x-gnomon-phase: explore | plan | edit | verify`). Absent on cloud calls.
+   */
+  agentPhase?: "explore" | "plan" | "edit" | "verify";
   /**
    * Governed LoRA adapter metadata (CONTRACTS §65). Absent unless `[roles.<r>]`
    * declares `adapter` on a non-Ollama endpoint, so surfaces without LoRAs keep
@@ -2694,7 +2726,7 @@ export function resolveEndpoint(
   }
   const found = declared?.url ? declared : BUILTIN_ENDPOINTS[name];
   if (found) {
-    const refused = residencyRefusal(config, found.url, found.region, `Endpoint "${name}"`);
+    const refused = residencyRefusal(config, found.url, found.region, `Endpoint "${name}"`, found.proxy === true);
     if (refused) throw new Error(refused);
     return found;
   }
@@ -2763,6 +2795,9 @@ const ENDPOINT_KEYS = new Set([
   "reasoning_effort",
   "sampling",
   "prompt_cache",
+  "session_header",
+  "telemetry_prefixes",
+  "proxy",
   "region",
 ]);
 
@@ -2811,6 +2846,70 @@ export function promptCacheFieldsOf(
   endpoint: { prompt_cache?: unknown } | undefined
 ): Pick<RouteTarget, "promptCache"> {
   return typeof endpoint?.prompt_cache === "boolean" ? { promptCache: endpoint.prompt_cache } : {};
+}
+
+const HTTP_HEADER_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const RESERVED_SESSION_HEADERS = new Set([
+  "authorization",
+  "proxy-authorization",
+  "cookie",
+  "set-cookie",
+  "host",
+  "content-length",
+  "content-type",
+  "transfer-encoding",
+  "connection",
+  "user-agent",
+]);
+export const SENSITIVE_TELEMETRY_HEADER_RE =
+  /(?:auth|secret|api[-_]?key|token[-_]?key|bearer|cookie|password|credential)/i;
+
+/** True when a declared session header name is safe and valid per RFC 9110. */
+export function isValidSessionHeader(name: unknown): name is string {
+  if (typeof name !== "string") return false;
+  const trimmed = name.trim();
+  if (!trimmed || !HTTP_HEADER_TOKEN_RE.test(trimmed)) return false;
+  const lower = trimmed.toLowerCase();
+  if (RESERVED_SESSION_HEADERS.has(lower)) return false;
+  if (SENSITIVE_TELEMETRY_HEADER_RE.test(lower)) return false;
+  return true;
+}
+
+/** True when a declared telemetry header prefix is safe and starts with `x-`. */
+export function isValidTelemetryPrefix(prefix: unknown): prefix is string {
+  if (typeof prefix !== "string") return false;
+  const trimmed = prefix.trim();
+  if (trimmed.length < 3 || !HTTP_HEADER_TOKEN_RE.test(trimmed)) return false;
+  const lower = trimmed.toLowerCase();
+  if (!lower.startsWith("x-")) return false;
+  if (SENSITIVE_TELEMETRY_HEADER_RE.test(lower)) return false;
+  return true;
+}
+
+/** True when an endpoint explicitly forwards requests off this machine. */
+export function endpointForwardsOffMachine(
+  endpoint: { proxy?: unknown; region?: unknown } | undefined
+): boolean {
+  if (!endpoint) return false;
+  if (endpoint.proxy === true) return true;
+  return typeof endpoint.region === "string" && endpoint.region.trim() !== "";
+}
+
+/** Optional gateway/proxy seam fields of a route target; omitted unless declared. */
+export function gatewayFieldsOf(
+  endpoint: { session_header?: unknown; telemetry_prefixes?: unknown } | undefined
+): Pick<RouteTarget, "sessionHeader" | "telemetryPrefixes"> {
+  const out: Pick<RouteTarget, "sessionHeader" | "telemetryPrefixes"> = {};
+  if (isValidSessionHeader(endpoint?.session_header)) {
+    out.sessionHeader = endpoint.session_header.trim();
+  }
+  if (Array.isArray(endpoint?.telemetry_prefixes)) {
+    const valid = endpoint.telemetry_prefixes
+      .filter((p): p is string => isValidTelemetryPrefix(p))
+      .map((p) => p.trim().toLowerCase());
+    if (valid.length > 0) out.telemetryPrefixes = valid;
+  }
+  return out;
 }
 
 /** The steering fields of a route target: `steerRole`, only when `user` is declared. */
@@ -4818,6 +4917,39 @@ for (const [roleName, rawRole] of Object.entries(config.roles ?? {})) {
       });
     }
 
+    if (block.session_header !== undefined && !isValidSessionHeader(block.session_header)) {
+      problems.push({
+        where,
+        problem: `session_header = ${JSON.stringify(block.session_header)} is not a valid non-reserved HTTP header name.`,
+        fix: 'Use a non-credential RFC 9110 header token such as "session-id" or "x-gateway-session".',
+        fatal: true,
+      });
+    }
+
+    if (block.telemetry_prefixes !== undefined) {
+      const ok =
+        Array.isArray(block.telemetry_prefixes) &&
+        block.telemetry_prefixes.length > 0 &&
+        block.telemetry_prefixes.every((p) => isValidTelemetryPrefix(p));
+      if (!ok) {
+        problems.push({
+          where,
+          problem: `telemetry_prefixes = ${JSON.stringify(block.telemetry_prefixes)} must be a non-empty list of safe "x-" header prefixes.`,
+          fix: 'Write e.g. telemetry_prefixes = ["x-gateway-"] with no credential-like names.',
+          fatal: true,
+        });
+      }
+    }
+
+    if (block.proxy !== undefined && typeof block.proxy !== "boolean") {
+      problems.push({
+        where,
+        problem: `proxy = ${JSON.stringify(block.proxy)} is not true or false.`,
+        fix: "Set proxy = true when a loopback or private endpoint forwards requests off this machine, or remove the line.",
+        fatal: true,
+      });
+    }
+
     if (block.stream !== undefined && typeof block.stream !== "boolean") {
       problems.push({
         where,
@@ -5643,12 +5775,14 @@ export function residencyRefusal(
   config: Pick<GnomonConfig, "policy">,
   url: string,
   region: string | undefined,
-  what: string
+  what: string,
+  proxy?: boolean
 ): string | null {
   const allowed = resolveAllowedRegions(config);
   if (allowed === null) return null;
-  if (endpointLocality(url) === "loopback") return null;
+  const locality = endpointLocality(url);
   const declared = typeof region === "string" && region.trim() ? region.trim().toLowerCase() : null;
+  if (locality === "loopback" && !proxy && !declared) return null;
   if (declared && allowed.includes(declared)) return null;
   let host = url;
   try {
@@ -5657,11 +5791,21 @@ export function residencyRefusal(
     // keep the url as written
   }
   const rule = `[compliance] allowed_regions = [${allowed.map((r) => `"${r}"`).join(", ")}] in .gnomon/policy.toml`;
-  return declared
-    ? `${what} sends prompts and repository content to ${host}, declared region "${declared}", which ${rule} does not admit.`
-    : `${what} sends prompts and repository content to ${host}, which declares no region, and ${rule} admits only this ` +
-        `machine and the regions it lists. Declare region = "<where its provider processes requests>" on the endpoint ` +
-        `in .gnomon/config.toml, or route the role to an endpoint the rule admits.`;
+  if (declared) {
+    return `${what} sends prompts and repository content to ${host}, declared region "${declared}", which ${rule} does not admit.`;
+  }
+  if (locality === "loopback" && proxy) {
+    return (
+      `${what} (${host}) declares proxy = true with no region, and ${rule} admits only this ` +
+      `machine and the regions it lists. Declare region = "<where its upstream processes requests>" ` +
+      `on the endpoint in .gnomon/config.toml, or route the role to an endpoint the rule admits.`
+    );
+  }
+  return (
+    `${what} sends prompts and repository content to ${host}, which declares no region, and ${rule} admits only this ` +
+    `machine and the regions it lists. Declare region = "<where its provider processes requests>" on the endpoint ` +
+    `in .gnomon/config.toml, or route the role to an endpoint the rule admits.`
+  );
 }
 
 /**
@@ -5688,8 +5832,10 @@ export function applyResidency(config: GnomonConfig): GnomonConfig {
       if (!url) continue;
       // A side's own url is its destination; the endpoint's region describes
       // the endpoint's url only.
-      const region = block.url && block.url !== ep?.url ? undefined : ep?.region;
-      if (residencyRefusal(config, url, region, side) === null) continue;
+      const ownSideUrl = Boolean(block.url && block.url !== ep?.url);
+      const region = ownSideUrl ? undefined : ep?.region;
+      const isProxy = ownSideUrl ? false : ep?.proxy === true;
+      if (residencyRefusal(config, url, region, side, isProxy) === null) continue;
       delete (def as Record<string, unknown>)[side];
       let destination = url;
       try {
@@ -5924,6 +6070,7 @@ export function routeRole(
     ...replayDeclinedOf(endpoint),
     ...steerFieldsOf(endpoint),
     ...promptCacheFieldsOf(endpoint),
+    ...gatewayFieldsOf(endpoint),
     // The sweep knobs (sweep_knobs.ts): each absent unless declared, so an
     // undeclared surface builds the target it always did.
     ...knobsOf(roleDef, endpoint, kind),
@@ -5971,6 +6118,7 @@ export function routeRole(
       ...replayDeclinedOf(fbEndpoint),
       ...steerFieldsOf(fbEndpoint),
       ...promptCacheFieldsOf(fbEndpoint),
+      ...gatewayFieldsOf(fbEndpoint),
       ...knobsOf(roleDef, fbEndpoint, fbKind),
     };
   }
@@ -6010,6 +6158,7 @@ export function routeRole(
       ...replayDeclinedOf(escEndpoint),
       ...steerFieldsOf(escEndpoint),
       ...promptCacheFieldsOf(escEndpoint),
+      ...gatewayFieldsOf(escEndpoint),
       ...knobsOf(roleDef, escEndpoint, escKind),
       on,
       ...(typeof esc.max_steps === "number" && esc.max_steps > 0 ? { max_steps: Math.floor(esc.max_steps) } : {}),

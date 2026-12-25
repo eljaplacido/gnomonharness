@@ -166,7 +166,8 @@ export function buildResponsesPayload(
   outgoing: ChatMessage[],
   tools: unknown[],
   streamed: boolean,
-  self: string
+  self: string,
+  promptCacheKey?: string
 ): Record<string, unknown> {
   const input: Array<Record<string, unknown>> = [];
 
@@ -230,6 +231,9 @@ export function buildResponsesPayload(
     include: ["reasoning.encrypted_content"],
     store: false,
     stream: streamed,
+    ...(typeof promptCacheKey === "string" && promptCacheKey.trim() !== "" && target.promptCache !== false
+      ? { prompt_cache_key: promptCacheKey.trim() }
+      : {}),
   };
 
   const maxTokens = Math.max(0, Math.floor(target.maxTokens ?? 0));

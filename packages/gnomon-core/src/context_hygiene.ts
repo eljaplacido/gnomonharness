@@ -228,7 +228,7 @@ export function maskObservations(
     const m = working[i]!;
     const info = meta.get(m);
     if (!info) continue;
-    if (info.tool === "task") continue;
+    if (info.tool === "task" || info.tool === "todo" || info.tool === "note") continue;
     if (info.failed && info.seq >= lastChangeSeq) continue;
     const placeholder = cacheAware
       ? `${observationPlaceholder(info)} First line: ${JSON.stringify(firstLine(m.content))}`
