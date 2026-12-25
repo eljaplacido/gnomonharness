@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { request as httpRequest } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -9,6 +9,8 @@ import {
   encodeQrMatrix,
   renderTerminalQr,
   pickTailscaleHttpsPorts,
+  classifyTailscaleOutput,
+  defaultCliEntry,
   cmdRemote,
 } from "./remote.js";
 import { startDashboard } from "./dashboard_server.js";
@@ -125,6 +127,19 @@ describe("gnomon remote — one-link remote control", () => {
     expect(pickTailscaleHttpsPorts(true, busy)[0]).toBe(10000);
     expect(pickTailscaleHttpsPorts(false, busy, 9443)).toEqual([9443]);
     expect(pickTailscaleHttpsPorts(false, new Set())[0]).toBe(443);
+  });
+
+  it("classifies Tailscale serve/funnel output and resolves a real CLI entry", () => {
+    expect(
+      classifyTailscaleOutput("Serve is not enabled on your tailnet. To enable, visit: https://login.tailscale.com/f/serve?node=abc")
+    ).toBe("error");
+    expect(classifyTailscaleOutput("Access denied: serve config denied")).toBe("error");
+    expect(classifyTailscaleOutput("Available within your tailnet:\nhttps://rtx5090.ts.net/")).toBe("ready");
+    expect(classifyTailscaleOutput("Available on the internet:\nhttps://rtx5090.ts.net/")).toBe("ready");
+    expect(classifyTailscaleOutput("Starting proxy…")).toBe("pending");
+    const entry = defaultCliEntry();
+    expect(entry).toBeTruthy();
+    expect(existsSync(entry!)).toBe(true);
   });
 
   it("extracts HTTPS tunnel origins from cloudflared and tailscale logs", () => {

@@ -14,6 +14,32 @@ When you want more reliable, efficient and verifiable AI development & governanc
 **A coding agent whose behaviour is fixed by files in your repository, not by
 your machine.**
 
+**1. Download & install**
+
+```bash
+# Linux / macOS — needs Node >= 22 (the installer tells you how if it is missing)
+curl -fsSL https://raw.githubusercontent.com/eljaplacido/gnomonharness/master/scripts/install.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/eljaplacido/gnomonharness/master/scripts/install.ps1 | iex
+```
+
+**2. Set up your project** → **3. Launch**
+
+```bash
+cd my-project
+gnomon setup       # scan the machine, pick a model, write .gnomon/ only on your yes
+gnomon launch      # start working
+# optional: gnomon dashboard   (the same steps and project records in a browser)
+```
+
+The installer installs v0.6.21, the latest release. v0.6.21 is also published
+to npm as `gnomon-harness` (`npm i -g gnomon-harness`). The installer also
+brings the native binaries; see [Install](#install). Update with `gnomon update`;
+`gnomon uninstall` prints how to remove it.
+
 <p align="center">
   <a href="https://gnomonharness.com/#overview-video">
     <img src="site/assets/gnomon-overview-poster.png" alt="Watch the Gnomon Overview Video: Harness × Governance Layer × Open Protocol" width="820">
@@ -29,30 +55,6 @@ Point it at a project, and everything that decides how it acts — which models,
 which roles, which tools each role may touch, when it must ask permission —
 lives in one directory called `.gnomon/`. That directory is hashed. Clone the
 repo on another machine and you get the same agent.
-
-```bash
-# Linux / macOS — needs Node >= 22 (the installer tells you how if it is missing)
-curl -fsSL https://raw.githubusercontent.com/eljaplacido/gnomonharness/master/scripts/install.sh | sh
-```
-
-```powershell
-# Windows (PowerShell)
-irm https://raw.githubusercontent.com/eljaplacido/gnomonharness/master/scripts/install.ps1 | iex
-```
-
-Then, in your project:
-
-```bash
-cd my-project
-gnomon setup       # scan the machine, pick a model, write .gnomon/ only on your yes
-gnomon dashboard   # optional: the same steps and the project's records, in a browser
-gnomon launch      # start working
-```
-
-The installer installs v0.6.21, the latest release. v0.6.21 is also published
-to npm as `gnomon-harness` (`npm i -g gnomon-harness`). The installer also
-brings the native binaries; see [Install](#install). Update with `gnomon update`;
-`gnomon uninstall` prints how to remove it.
 
 ## Get started in 3 steps
 
@@ -118,8 +120,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5579 TypeScript tests (4550 core, 1003 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5702 total**, verified against the
+> **Status: working, pre-1.0.** 5584 TypeScript tests (4552 core, 1006 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5707 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still

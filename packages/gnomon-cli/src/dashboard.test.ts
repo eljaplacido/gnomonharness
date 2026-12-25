@@ -914,6 +914,43 @@ describe("actions: each one is a gnomon command, and one that changes anything a
     expect(last().argv).toEqual(["init", "--dir", realpathSync(target)]);
   });
 
+  it("POST /api/projects/open adds an existing .gnomon/ project read-only and refuses invalid paths", async () => {
+    const existing = homeDir("gnomon-dash-existing-");
+    mkdirSync(join(existing, ".gnomon"));
+    const uninited = homeDir("gnomon-dash-no-gnomon-");
+    const home = realpathSync(homedir());
+    const outside = tmp("gnomon-dash-open-outside-");
+    mkdirSync(join(outside, ".gnomon"));
+    mkdirSync(join(home, ".config"), { recursive: true });
+
+    const open = async (dir: string) => {
+      const r = await httpReq(d.port, "/api/projects/open", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tok}`, Origin: `http://127.0.0.1:${d.port}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ dir }),
+      });
+      return { status: r.status, json: JSON.parse(r.body) };
+    };
+
+    const ok = await open(existing);
+    expect(ok.status).toBe(200);
+    expect(ok.json).toMatchObject({ root: realpathSync(existing), hasSurface: true });
+    expect(ok.json.project).toMatch(/^[0-9a-f]{12}$/);
+    const meta = JSON.parse((await httpReq(d.port, "/api/meta", { headers: { Authorization: `Bearer ${tok}` } })).body);
+    expect(meta.projects.find((x: { id: string }) => x.id === ok.json.project)).toMatchObject({ root: realpathSync(existing), hasSurface: true });
+
+    for (const [dir, why] of [
+      [uninited, /has no \.gnomon\/ yet/],
+      [outside, /outside the home directory/],
+      [home, /home directory itself/],
+      [join(home, ".config"), /hidden configuration directory/],
+    ] as Array<[string, RegExp]>) {
+      const r = await open(dir);
+      expect(r.status, dir).toBe(400);
+      expect(r.json.error, dir).toMatch(why);
+    }
+  });
+
   it("guard.install: a harness from the list only; asks first, names the file it writes, and runs `guard install <h> --write --dir`", async () => {
     const before = count();
     for (const harness of ["vim", "--write", "", undefined]) {

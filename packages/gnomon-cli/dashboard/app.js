@@ -2065,9 +2065,27 @@ function cloudQuick(d) {
 // Add a project: gnomon init in a directory. ────────────────────────────────
 function projectPanel() {
   const u = setupState();
-  if (!u.ip) u.ip = { dir: "", note: "", busy: false };
+  if (!u.ip) u.ip = { dir: "", note: "", busy: false, hasSurface: false, canOpen: false };
   const ip = u.ip;
-  const input = h("input", { class: "field mono", id: "init-dir", value: ip.dir, spellcheck: "false", autocomplete: "off", "aria-label": "Directory to initialise (an absolute path)", placeholder: "/home/me/my-project", onInput: (e) => { ip.dir = e.target.value; } });
+  const input = h("input", { class: "field mono", id: "init-dir", value: ip.dir, spellcheck: "false", autocomplete: "off", "aria-label": "Directory to open or initialise (an absolute path)", placeholder: "/home/me/my-project", onInput: (e) => { ip.dir = e.target.value; ip.hasSurface = false; ip.canOpen = false; } });
+  const openExisting = async () => {
+    const dir = ip.dir.trim();
+    if (!dir) { ip.note = "Type an absolute directory first."; render(); return; }
+    ip.busy = true;
+    ip.note = "";
+    render();
+    try {
+      const r = await api("/api/projects/open", { method: "POST", body: JSON.stringify({ dir }) });
+      S.meta = await api("/api/meta");
+      S.pid = r.project;
+      S.data = {};
+      S.setup = null;
+      go("projects", r.project);
+      await load(true);
+    } catch (e) {
+      ip.note = e.message;
+    } finally { ip.busy = false; if (S.screen === "setup") render(); }
+  };
   const run = async () => {
     const dir = ip.dir.trim();
     if (!dir) { ip.note = "Type an absolute directory first."; render(); return; }
@@ -2085,7 +2103,14 @@ function projectPanel() {
         goSetup(null);
         await load(true);
       } else if (r) {
-        ip.note = (r.failed ? r.error : r.json && r.json.why) || `init exited ${r.exit}: ${(r.stderr || r.output || "").trim().split("\n").pop()}`;
+        const msg = (r.failed ? r.error : r.json && r.json.why) || `init exited ${r.exit}: ${(r.stderr || r.output || "").trim().split("\n").pop()}`;
+        if (/already initialised/i.test(msg)) {
+          ip.canOpen = true;
+          ip.hasSurface = true;
+          ip.note = "This folder already has a .gnomon/. Click “Open project” to open it in the dashboard.";
+        } else {
+          ip.note = msg;
+        }
       }
     } finally { ip.busy = false; if (S.screen === "setup") render(); }
   };
@@ -2102,7 +2127,11 @@ function projectPanel() {
       const data = await res.json();
       if (data && data.path) {
         ip.dir = data.path;
-        ip.note = `Selected ${data.path}. Click Initialise… to create .gnomon/.`;
+        ip.hasSurface = Boolean(data.hasSurface);
+        ip.canOpen = ip.hasSurface;
+        ip.note = ip.hasSurface
+          ? `Selected ${data.path} (already has .gnomon/). Click “Open project” to switch to it.`
+          : `Selected ${data.path}. Click “Initialise…” to create .gnomon/.`;
       } else if (data && data.cancelled) {
         ip.note = "";
       } else {
@@ -2117,11 +2146,16 @@ function projectPanel() {
   };
   return h("section", { class: "panel", "aria-labelledby": "ip-h" },
     h("h2", { id: "ip-h", text: "Add a project" }),
-    h("p", { class: "lede", text: "Pick a project folder (or paste its path) to run `gnomon init`: creates a content-hashed .gnomon/ with the models this machine can run. It refuses where one exists, and asks first." }),
+    h("p", { class: "lede", text: "Pick a project folder (or paste its path) to open an existing .gnomon/ project or run `gnomon init` on a new one. Init refuses where .gnomon/ exists and asks first." }),
     h("div", { class: "row end" },
       h("label", { class: "picker" }, "Project folder", input),
-      h("button", { type: "button", class: "btn", text: "Browse…", disabled: ip.busy ? true : null, title: "Open native folder picker", onClick: browse }),
-      h("button", { type: "button", class: "btn primary", text: "Initialise…", disabled: ip.busy ? true : null, title: "asks you first · gnomon init --dir <directory>", onClick: run })),
+      h("button", { type: "button", class: "btn", text: "Browse folder…", disabled: ip.busy ? true : null, title: "Open native folder picker", onClick: browse }),
+      ip.canOpen
+        ? [
+            h("button", { type: "button", class: "btn primary", text: "Open project", disabled: ip.busy ? true : null, onClick: openExisting }),
+            h("button", { type: "button", class: "btn", text: "Initialise…", disabled: ip.busy ? true : null, title: "asks you first · gnomon init --dir <directory>", onClick: run }),
+          ]
+        : h("button", { type: "button", class: "btn primary", text: "Initialise…", disabled: ip.busy ? true : null, title: "asks you first · gnomon init --dir <directory>", onClick: run })),
     ip.note ? h("p", { class: "muted small", role: "status", text: ip.note }) : null);
 }
 
@@ -2466,7 +2500,7 @@ function checkPanel() {
   return h("section", { class: "panel", "aria-labelledby": "run-h" },
     h("h2", { id: "run-h", text: "Check a change now" }),
     h("p", { class: "muted small", text: "Runs `gnomon check --base REV --json` here: the change from REV to the working tree, judged by the rules at REV. It writes a `check` record, as the command does, and changes nothing else." }),
-    h("div", { class: "row" },
+    h("div", { class: "row end" },
       h("label", { class: "picker" }, "Base revision",
         h("input", { class: "field mono", value: rev, spellcheck: "false", autocomplete: "off", onInput: (e) => { S.checkRev[S.pid] = e.target.value.trim(); } })),
       h("button", { type: "button", class: "btn primary", text: "Run check", onClick: () => runCheck(S.checkRev[S.pid] || rev) })),
@@ -2634,7 +2668,7 @@ function outcomesChart(d) {
           if (!n) continue;
           const w = Math.max(2, (n / total) * plot - gap);
           marks.push(s("rect", { class: `m-${b}`, x, y, width: w, height: 22, rx: 4 }));
-          if (w > 44) marks.push(s("text", { x: x + 8, y: y + 15, class: "", style: { fill: b === "result" ? "#171613" : b === "refusal" ? "#171613" : "#ECE7DC" }, text: fmtN(n) }));
+          if (w > 44) marks.push(s("text", { x: x + 8, y: y + 15, class: "", style: { fill: b === "result" ? "var(--ground)" : b === "refusal" ? "var(--ground)" : "var(--ink)" }, text: fmtN(n) }));
           marks.push(s("rect", { class: "hit", x, y: y - 4, width: w + gap, height: 30, ...hover(`${k}: ${fmtN(n)} ${BUCKET_LABEL[b]} of ${fmtN(total)} turns (${pct(n, total)}%)`) }));
           x += w + gap;
         }

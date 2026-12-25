@@ -79,6 +79,7 @@ import {
   actionNamed,
   argvFor,
   dirProblem,
+  openDirProblem,
   catalogInfo,
   cloudPresets,
   commandText,
@@ -138,6 +139,7 @@ export const DASHBOARD_ROUTES = {
     "POST /api/p/<id>/chat",
     "POST /api/actions/<name>",
     "POST /api/pick-folder",
+    "POST /api/projects/open",
     "GET /api/jobs/<id>",
     "GET /api/broker/pending",
     "POST /api/broker/<id>/decide",
@@ -1129,7 +1131,26 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
     if (req.method === "POST" && path === "/api/pick-folder") {
       if (req.headers.origin === undefined) return fail(res, 403, "must come from this page (no Origin)");
       const picked = await pickFolderNative();
+      if (picked.path) return json(res, 200, { ...picked, hasSurface: existsSync(join(picked.path, ".gnomon")) });
       return json(res, 200, picked);
+    }
+    if (req.method === "POST" && path === "/api/projects/open") {
+      if (!/^application\/json\b/.test(req.headers["content-type"] ?? "")) return fail(res, 415, "send JSON");
+      if (req.headers.origin === undefined) return fail(res, 403, "must come from this page (no Origin)");
+      let body: Record<string, unknown>;
+      try {
+        const b = await readBody(req);
+        if (!b || typeof b !== "object" || Array.isArray(b)) throw new Error("body is not a JSON object");
+        body = b as Record<string, unknown>;
+      } catch (err) {
+        return fail(res, 400, err instanceof Error ? err.message : "bad body");
+      }
+      const dir = typeof body.dir === "string" ? body.dir.trim() : "";
+      if (!dir) return fail(res, 400, '"dir" must be a non-empty string');
+      const bad = openDirProblem(dir);
+      if (bad) return fail(res, 400, bad);
+      const p = refresh(ensureProject(projects, dir));
+      return json(res, 200, { project: p.id, name: p.name, root: p.root, hasSurface: p.hasSurface });
     }
     return fail(res, 404, "not found");
   }

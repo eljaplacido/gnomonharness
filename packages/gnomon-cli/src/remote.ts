@@ -18,8 +18,9 @@ import { createInterface } from "node:readline";
 import { hostname, userInfo } from "node:os";
 import { knownProjects } from "./dashboard_data.js";
 import { normalizeAllowedMobileOrigin, startDashboard } from "./dashboard_server.js";
+import { selfLauncher } from "./self_launcher.js";
+import { cliEntryFor } from "./dashboard.js";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 export type RemoteProvider = "auto" | "tailscale" | "funnel" | "cloudflared" | "ssh";
 
@@ -144,6 +145,7 @@ export function probeTailscaleDns(): string | undefined {
     const raw = execFileSync("tailscale", ["status", "--json"], {
       timeout: 3000,
       stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
     }).toString("utf-8");
     const parsed = JSON.parse(raw) as { Self?: { DNSName?: string; Online?: boolean } };
     const dns = parsed?.Self?.DNSName?.replace(/\.$/, "");
@@ -159,6 +161,7 @@ function hasBinary(name: string): boolean {
     execFileSync(process.platform === "win32" ? "where" : "which", [name], {
       timeout: 2000,
       stdio: ["ignore", "ignore", "ignore"],
+      windowsHide: true,
     });
     return true;
   } catch {
@@ -421,14 +424,25 @@ export function renderTerminalQr(text: string): string {
   return lines.join("\n");
 }
 
-function defaultCliEntry(): string {
-  return resolve(fileURLToPath(import.meta.url), "..", "..", "gnomon.js");
+export function defaultCliEntry(): string | undefined {
+  return selfLauncher(import.meta.url) ?? cliEntryFor(process.argv[1]);
+}
+
+function outputTail(buf: string, maxChars = 300): string {
+  const lines = buf
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return "";
+  const joined = lines.slice(-6).join(" | ");
+  return joined.length > maxChars ? joined.slice(-maxChars) : joined;
 }
 
 async function startCloudflaredTunnel(port: number): Promise<{ child: ChildProcess; origin: string }> {
   return new Promise((ok, bad) => {
     const child = spawn("cloudflared", ["tunnel", "--url", `http://127.0.0.1:${port}`], {
       stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
     });
     let buf = "";
     let settled = false;
@@ -436,7 +450,8 @@ async function startCloudflaredTunnel(port: number): Promise<{ child: ChildProce
       if (!settled) {
         settled = true;
         child.kill("SIGTERM");
-        bad(new Error("cloudflared did not print a tunnel URL within 20 seconds"));
+        const tail = outputTail(buf);
+        bad(new Error(`cloudflared did not print a tunnel URL within 20 seconds${tail ? `: ${tail}` : ""}`));
       }
     }, 20_000);
     const onData = (chunk: Buffer) => {
@@ -461,7 +476,8 @@ async function startCloudflaredTunnel(port: number): Promise<{ child: ChildProce
       if (!settled) {
         settled = true;
         clearTimeout(timer);
-        bad(new Error(`cloudflared exited ${code ?? "unexpectedly"} before printing a URL`));
+        const tail = outputTail(buf);
+        bad(new Error(`cloudflared exited ${code ?? "unexpectedly"} before printing a URL${tail ? `: ${tail}` : ""}`));
       }
     });
   });
@@ -473,6 +489,7 @@ export function probeTailscaleBusyPorts(): Set<number> {
     const raw = execFileSync("tailscale", ["serve", "status", "--json"], {
       timeout: 3000,
       stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
     }).toString("utf-8");
     const parsed = JSON.parse(raw) as {
       TCP?: Record<string, unknown>;
@@ -509,6 +526,21 @@ export function pickTailscaleHttpsPorts(
   return free.length > 0 ? free : [...base];
 }
 
+export function classifyTailscaleOutput(output: string): "ready" | "error" | "pending" {
+  // Check error patterns before URLs: Tailscale prints https://login.tailscale.com/f/serve?... when disabled.
+  if (
+    /(?:not enabled on your tailnet|access denied|permission denied|must be run as root|operator|listener already exists|already in use|port.*already|failed to|error:)/i.test(
+      output
+    )
+  ) {
+    return "error";
+  }
+  if (/(?:Available within your tailnet|Available on the internet)/i.test(output)) {
+    return "ready";
+  }
+  return "pending";
+}
+
 function trySingleTailscalePort(
   port: number,
   dns: string,
@@ -518,18 +550,39 @@ function trySingleTailscalePort(
   const sub = funnel ? "funnel" : "serve";
   const child = spawn("tailscale", [sub, `--https=${httpsPort}`, `http://127.0.0.1:${port}`], {
     stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
   });
   const origin = httpsPort === 443 ? `https://${dns}` : `https://${dns}:${httpsPort}`;
   return new Promise((ok, bad) => {
-    let errBuf = "";
+    let outBuf = "";
     let settled = false;
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
         ok({ child, origin, httpsPort });
       }
-    }, 1500);
-    child.stderr?.on("data", (d: Buffer) => { errBuf += d.toString("utf-8"); });
+    }, 3500);
+    const onData = (d: Buffer) => {
+      outBuf += d.toString("utf-8");
+      if (settled) return;
+      const state = classifyTailscaleOutput(outBuf);
+      if (state === "error") {
+        settled = true;
+        clearTimeout(timer);
+        try {
+          child.kill("SIGTERM");
+        } catch {
+          // ignore
+        }
+        bad(new Error(`tailscale ${sub} (--https=${httpsPort}): ${outBuf.trim().slice(0, 300)}`));
+      } else if (state === "ready") {
+        settled = true;
+        clearTimeout(timer);
+        ok({ child, origin, httpsPort });
+      }
+    };
+    child.stdout?.on("data", onData);
+    child.stderr?.on("data", onData);
     child.once("error", (err) => {
       if (!settled) {
         settled = true;
@@ -541,7 +594,7 @@ function trySingleTailscalePort(
       if (!settled && code !== 0) {
         settled = true;
         clearTimeout(timer);
-        bad(new Error(`tailscale ${sub} (--https=${httpsPort}) exited ${code}: ${errBuf.trim() || "check tailscale permissions"}`));
+        bad(new Error(`tailscale ${sub} (--https=${httpsPort}) exited ${code}: ${outBuf.trim().slice(0, 300) || "check tailscale permissions"}`));
       }
     });
   });
@@ -605,13 +658,24 @@ export async function cmdRemote(argv: string[], cwd = process.cwd()): Promise<nu
   }
 
   const projects = knownProjects({ cwd: parsed.dir, dir: parsed.dir });
-  const srv = await startDashboard({
-    projects,
-    port: parsed.port,
-    cliEntry: defaultCliEntry(),
-    extraHosts: parsed.host ? [parsed.host] : undefined,
-    allowMobileOrigins: parsed.allowMobileOrigins.length > 0 ? parsed.allowMobileOrigins : undefined,
-  });
+  let srv;
+  try {
+    srv = await startDashboard({
+      projects,
+      port: parsed.port,
+      cliEntry: defaultCliEntry(),
+      extraHosts: parsed.host ? [parsed.host] : undefined,
+      allowMobileOrigins: parsed.allowMobileOrigins.length > 0 ? parsed.allowMobileOrigins : undefined,
+    });
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "EADDRINUSE" || code === "EACCES" || code === "EADDRNOTAVAIL") {
+      console.error(`gnomon remote: cannot listen on 127.0.0.1:${parsed.port} (${code}). Leave --port off to pick a free port.`);
+      return 4;
+    }
+    console.error(`gnomon remote: could not start dashboard: ${err instanceof Error ? err.message : String(err)}`);
+    return 10;
+  }
 
   let tunnelChild: ChildProcess | null = null;
   let remoteOrigin: string | null = parsed.host ? `https://${parsed.host}` : null;
