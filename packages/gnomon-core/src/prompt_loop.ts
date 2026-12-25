@@ -12567,7 +12567,10 @@ export async function runTask(
   // Failure to connect is reported and skipped, never fatal -- an unreachable
   // MCP server should cost its own tools, not the whole run.
   if (config.tools.mcp_servers && Object.keys(config.tools.mcp_servers).length > 0) {
-      state.mcp = await connectMcp(config.tools.mcp_servers, note, auditForTurn, warn, { cwd: mcpSpawnDir(config) });
+      state.mcp = await connectMcp(config.tools.mcp_servers, note, auditForTurn, warn, {
+        cwd: mcpSpawnDir(config),
+        projectRoot: workRootOf(config),
+      });
   }
 
   // What each server offered, against this machine's pin for it (GV10). One
@@ -16133,7 +16136,7 @@ export async function runPromptLoop(
       (l) => console.log(paint(uiOf(state), "gray", l)),
       audit,
       undefined,
-      { cwd: mcpSpawnDir(config) }
+      { cwd: mcpSpawnDir(config), projectRoot: workRootOf(config) }
     );
   }
 
