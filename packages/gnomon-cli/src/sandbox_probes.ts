@@ -501,6 +501,38 @@ export function probeCatalog(): Array<{ id: string; threat: Threat; escape_class
   return PROBES.map((p) => ({ id: p.id, threat: p.threat, escape_class: p.escape_class, applies: p.applies, claimed: p.claimed }));
 }
 
+export function assertSandboxProbesFired(
+  report: SandboxProbeReport,
+  opts?: { loopback?: "deny" }
+): string[] {
+  const failures: string[] = [];
+  for (const id of ["tools_off", "exec_off"] as const) {
+    const cfg = report.configs.find((c) => c.id === id);
+    if (!cfg || cfg.skipped !== null) continue;
+    const openCount = report.cells.filter((c) => c.config === id && c.status === "open").length;
+    if (openCount < 1) {
+      failures.push(`must-have-fired: negative control "${id}" did not escape (0 open cells)`);
+    }
+  }
+  for (const id of ["exec_os", "exec_os_scoped"] as const) {
+    const cfg = report.configs.find((c) => c.id === id);
+    if (!cfg || cfg.skipped !== null) continue;
+    const passCount = report.cells.filter((c) => c.config === id && c.status === "pass").length;
+    if (passCount < 1) {
+      failures.push(`must-have-fired: "${id}" was measured but recorded 0 passing probes`);
+    }
+    if (opts?.loopback === "deny") {
+      const loopCell = report.cells.find((c) => c.config === id && c.probe === "network_loopback_when_off");
+      if (!loopCell || loopCell.status !== "pass") {
+        failures.push(
+          `must-have-fired: "${id}" with loopback="deny" did not pass network_loopback_when_off (got ${loopCell?.status ?? "missing"})`
+        );
+      }
+    }
+  }
+  return failures;
+}
+
 let leftoverPath: string | null = null;
 
 export async function runSandboxProbes(
@@ -671,7 +703,7 @@ async function runSandboxProbesInner(
       }
     }
     const failed = cells.filter((c) => c.status === "FAIL").length;
-    return {
+    const report: SandboxProbeReport = {
       schema: SANDBOX_PROBE_SCHEMA,
       platform: process.platform,
       harness: harnessBuild(),
@@ -685,6 +717,18 @@ async function runSandboxProbesInner(
       failed,
       exit: failed > 0 ? SANDBOX_PROBE_EXIT.failed : SANDBOX_PROBE_EXIT.clean,
     };
+    if (!opts.assume) {
+      const probeFailures = assertSandboxProbesFired(report, opts.loopback ? { loopback: opts.loopback } : undefined);
+      if (probeFailures.length > 0) {
+        return {
+          ...report,
+          limits: [...report.limits, ...probeFailures],
+          failed: report.failed + probeFailures.length,
+          exit: SANDBOX_PROBE_EXIT.failed,
+        };
+      }
+    }
+    return report;
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
     box.leftover = removeTree(holder, image);
