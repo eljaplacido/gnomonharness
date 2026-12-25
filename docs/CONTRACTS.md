@@ -1912,6 +1912,13 @@ close) and accepted nowhere else: a hook can ask, never decide, and the page's
 token cannot pose as a hook. At most 20 cards wait at once; an unanswered card
 expires into `timeout`.
 
+**Project picker routes.** `POST /api/pick-folder` opens the host OS's native
+folder picker and returns `{path, hasSurface}` (or `{cancelled: true}` /
+`{error}`). `POST /api/projects/open` is read-only: given `{dir}` (same
+home-directory rules as `init`, except `.gnomon/` must already exist; else
+400), it adds the directory to this session's project list without writing
+anything and returns `{project, name, root, hasSurface}`.
+
 **The `/api` JSON is the page's own.** Each answer carries
 `schema: "gnomon.dashboard/1"`, but it is not a published record: a script
 should read the CLI's `--json` output, which #105 step 7 extends. The routes

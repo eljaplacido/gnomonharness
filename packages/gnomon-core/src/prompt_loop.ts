@@ -13119,6 +13119,39 @@ const QUIT_COMMANDS = new Set(["/quit", "/exit", "/q"]);
  * accident and plausibly meant for the model; a lone `y` is a keystroke
  * aimed at a prompt that was not there.
  */
+export interface RemoteSpawnTarget {
+  cmd: string;
+  argsPrefix: string[];
+  shell: boolean;
+}
+
+export function resolveRemoteSpawn(
+  argv1: string | undefined,
+  execPath: string = process.execPath,
+  platform: NodeJS.Platform = process.platform
+): RemoteSpawnTarget {
+  if (argv1) {
+    let resolved = argv1;
+    try {
+      if (existsSync(argv1)) resolved = realpathSync(argv1);
+    } catch {
+      // keep argv1 as given
+    }
+    const norm = resolved.replace(/\\/g, "/");
+    if (/(?:^|\/)(?:gnomon\.m?js|bin\/gnomon\.mjs|(?:gnomon-cli|gnomon-harness)\/dist\/index\.js)$/i.test(norm)) {
+      return { cmd: execPath, argsPrefix: [resolved], shell: false };
+    }
+    // Under a tsx checkout run, argv1 is .../src/index.ts; prefer sibling ../gnomon.js if present.
+    if (/\/src\/index\.ts$/i.test(norm)) {
+      const launcher = resolve(dirname(resolved), "..", "gnomon.js");
+      if (existsSync(launcher)) return { cmd: execPath, argsPrefix: [launcher], shell: false };
+    }
+  }
+  return platform === "win32"
+    ? { cmd: "gnomon.cmd", argsPrefix: [], shell: true }
+    : { cmd: "gnomon", argsPrefix: [], shell: false };
+}
+
 export function isStrayApprovalKey(line: string): boolean {
   return /^[ynas]$/i.test(line.trim());
 }
@@ -14317,11 +14350,10 @@ export function processCommand(cmd: string, state: PromptState): boolean {
         );
         return true;
       }
-      const entry = process.argv[1];
-      const useNodeEntry = Boolean(entry && /(?:gnomon\.js|gnomon-cli\/dist\/index\.js)$/.test(entry.replace(/\\/g, "/")));
-      const cmdBin = useNodeEntry ? process.execPath : "gnomon";
+      const target = resolveRemoteSpawn(process.argv[1], process.execPath, process.platform);
+      const cmdBin = target.cmd;
       const cmdArgs = [
-        ...(useNodeEntry ? [entry!] : []),
+        ...target.argsPrefix,
         "remote",
         "--dir",
         root,
@@ -14337,6 +14369,8 @@ export function processCommand(cmd: string, state: PromptState): boolean {
         const bridge = !dryRun && state.liveControl ? await state.liveControl.ensureBridge() : undefined;
         const child = spawn(cmdBin, cmdArgs, {
           stdio: ["ignore", "pipe", "pipe"],
+          windowsHide: true,
+          ...(target.shell ? { shell: true } : {}),
           env: {
             ...process.env,
             ...(bridge
@@ -14368,7 +14402,7 @@ export function processCommand(cmd: string, state: PromptState): boolean {
               res();
             }
           };
-          waitTimer = setTimeout(doneWaiting, 8000);
+          waitTimer = setTimeout(doneWaiting, 25_000);
           child.once("error", (err: Error) => {
             if (!dryRun) process.removeListener("exit", cleanup);
             if (state.remoteSession === sess) state.remoteSession = undefined;
@@ -14390,9 +14424,14 @@ export function processCommand(cmd: string, state: PromptState): boolean {
           child.stderr?.on("data", (chunk: Buffer) => {
             process.stderr.write(chunk.toString("utf-8"));
           });
-          child.once("exit", () => {
+          child.once("exit", (code, signal) => {
             if (!dryRun) process.removeListener("exit", cleanup);
             if (state.remoteSession === sess) state.remoteSession = undefined;
+            if (!dryRun && !sess.url && code !== 0) {
+              console.error(
+                `\nRemote control exited before starting (code=${code ?? "null"}${signal ? `, signal=${signal}` : ""}). Try \`/remote cloudflared\` or \`/remote ssh\`.`
+              );
+            }
             doneWaiting();
           });
         });
@@ -15805,7 +15844,11 @@ export async function runPromptLoop(
 
   const store = resolveSessionStore(config);
   const startedAt = new Date().toISOString();
-  let sessionId = `${startedAt.replace(/[:.]/g, "-")}-${process.pid}`;
+  // Each process writes its own sealed audit trail file (`trailId`), even when
+  // resuming an earlier saved conversation (`sessionId`). Appending a new
+  // `session_start` at seq 0 onto the previous sealed trail corrupts the chain.
+  const trailId = `${startedAt.replace(/[:.]/g, "-")}-${process.pid}`;
+  let sessionId = trailId;
   let resumedFrom: SessionSnapshot | null = null;
   state.sessionId = sessionId;
 
@@ -15846,8 +15889,8 @@ export async function runPromptLoop(
 
   // Off unless the surface asks for it.
   const auditSettings = resolveAudit(config);
-  // One id for the session, so a trail and its snapshot name the same run.
-  const audit = new AuditTrail(auditSettings, sessionId);
+  // Unique per process so resuming a session never appends seq 0 onto a sealed trail.
+  const audit = new AuditTrail(auditSettings, trailId);
   const surfaceHash = (() => {
     try {
       return recomputeManifest(config.gnomonDir).surface_hash;

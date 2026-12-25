@@ -195,28 +195,46 @@ const PARAMS: Record<ActionName, readonly (keyof ActionParams | "value")[]> = {
  * or a hidden top-level directory of it, with no `.gnomon/` yet. It is the only path the browser ever names, and the confirmation
  * states it back before anything is written.
  */
-export function dirProblem(v: string): string | null {
-  if (v.length > 500 || /[\u0000-\u001f\u007f]/.test(v)) return '"dir" is not a path';
-  if (!isAbsolute(v)) return '"dir" must be an absolute path';
+function baseDirProblem(v: string): { real: string } | { error: string } {
+  if (v.length > 500 || /[\u0000-\u001f\u007f]/.test(v)) return { error: '"dir" is not a path' };
+  if (!isAbsolute(v)) return { error: '"dir" must be an absolute path' };
   let real: string;
   let home: string;
   try {
     real = realpathSync(v);
-    if (!statSync(real).isDirectory()) return `${v} is not a directory`;
+    if (!statSync(real).isDirectory()) return { error: `${v} is not a directory` };
   } catch {
-    return `${v} does not exist`;
+    return { error: `${v} does not exist` };
   }
   try {
     home = realpathSync(homedir());
   } catch {
-    return "this machine has no home directory to initialise under";
+    return { error: "this machine has no home directory to initialise under" };
   }
   const rel = relative(home, real);
-  if (rel === "") return "that is the home directory itself: pick a project folder inside it";
-  if (rel.startsWith("..") || isAbsolute(rel)) return `${real} is outside the home directory (${home}): init from the dashboard only works inside it`;
+  if (rel === "") return { error: "that is the home directory itself: pick a project folder inside it" };
+  if (rel.startsWith("..") || isAbsolute(rel)) return { error: `${real} is outside the home directory (${home}): init from the dashboard only works inside it` };
   // A dot-directory at the top of home is configuration, keys or state, never a project.
-  if (rel.split(sep)[0]!.startsWith(".")) return `${real} is under a hidden configuration directory (~/${rel.split(sep)[0]}): not a place for a project`;
-  if (existsSync(join(real, ".gnomon"))) return `${real} is already initialised — open it instead`;
+  if (rel.split(sep)[0]!.startsWith(".")) return { error: `${real} is under a hidden configuration directory (~/${rel.split(sep)[0]}): not a place for a project` };
+  return { real };
+}
+
+export function dirProblem(v: string): string | null {
+  const checked = baseDirProblem(v);
+  if ("error" in checked) return checked.error;
+  if (existsSync(join(checked.real, ".gnomon"))) return `${checked.real} is already initialised — open it instead`;
+  return null;
+}
+
+/**
+ * A directory `POST /api/projects/open` may add read-only to this session's
+ * project list: same home-directory boundary as `dirProblem`, except it must
+ * already have a `.gnomon/` directory.
+ */
+export function openDirProblem(v: string): string | null {
+  const checked = baseDirProblem(v);
+  if ("error" in checked) return checked.error;
+  if (!existsSync(join(checked.real, ".gnomon"))) return `${checked.real} has no .gnomon/ yet — initialise it instead`;
   return null;
 }
 

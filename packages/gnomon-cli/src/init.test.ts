@@ -684,7 +684,14 @@ describe("initSurface — --preset thorough (opt-in deep engineering preset)", (
     expect(auditSurface(loaded).filter((f) => f.severity === "error")).toEqual([]);
     const deny = loaded.roles.implement?.bash_deny ?? [];
     expect(deny.some((p) => p.includes("terraform"))).toBe(true);
-    expect(deny.some((p) => p.includes("DROP"))).toBe(true);
+    expect(deny.some((p) => new RegExp(p).test("DROP TABLE users"))).toBe(true);
+    expect(deny.some((p) => new RegExp(p).test("drop database prod"))).toBe(true);
+    // Every bash_deny pattern across every role must compile cleanly in JavaScript RegExp (no inline (?i)).
+    for (const [roleName, role] of Object.entries(loaded.roles)) {
+      for (const pat of role.bash_deny ?? []) {
+        expect(() => new RegExp(pat), `${roleName}: ${pat}`).not.toThrow();
+      }
+    }
     const recipes = listRecipes(join(root, ".gnomon"));
     expect(recipes.some((r) => r.name === "floci-local")).toBe(true);
   });

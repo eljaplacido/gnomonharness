@@ -43,6 +43,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig, recomputeManifest } from "./config.js";
+import { verifyTrail } from "./audit.js";
 import { runPromptLoop } from "./prompt_loop.js";
 import {
   resolveSessionStore,
@@ -426,5 +427,30 @@ describe("resuming a session through the interactive loop", () => {
       expect(bad.exits).toContain(1);
     },
     20000
+  );
+
+  it(
+    "resuming a session with audit enabled keeps every audit trail intact and sealed (no seq 0 after session_end)",
+    async () => {
+      const root = makeSurface();
+      const cfgPath = join(root, ".gnomon", "config.toml");
+      const { readFileSync } = await import("node:fs");
+      writeFileSync(cfgPath, readFileSync(cfgPath, "utf-8") + "\n[audit]\nenabled = true\n");
+
+      await drive(root, ["first turn before resume", "/quit"]);
+      const id = loadSession(storeOf(root)).id;
+      await drive(root, ["second turn after resume", "/quit"], { resume: id });
+
+      const auditDir = join(root, ".gnomon-audit");
+      const trails = readdirSync(auditDir).filter((f) => f.endsWith(".jsonl")).sort();
+      expect(trails.length).toBeGreaterThanOrEqual(2);
+      for (const file of trails) {
+        const res = verifyTrail(join(auditDir, file));
+        expect(res.ok, `${file}: broken=${res.broken}`).toBe(true);
+        expect(res.sealed, `${file}: not sealed`).toBe(true);
+        expect(res.after_seal, `${file}: ${res.after_seal?.detail}`).toBeUndefined();
+      }
+    },
+    30000
   );
 });

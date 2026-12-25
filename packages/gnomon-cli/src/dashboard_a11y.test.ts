@@ -467,6 +467,16 @@ describe("the light theme: the same pairings, at least 4.5:1", () => {
     expect(PALETTE_JS).not.toMatch(/#[0-9A-Fa-f]{6}\b/);
     expect(fn("sundial")).not.toMatch(/#[0-9A-Fa-f]{6}/);
   });
+  it(".card.dashed and non-theme backgrounds use CSS variables, not dark hex literals", () => {
+    expect(APP_CSS).toMatch(/\.card\.dashed\s*\{\s*background:\s*var\(--sunk\)/);
+    expect(APP_CSS).not.toContain("#1B1A17");
+    // Strip the three token blocks (:root, :root[data-theme="light"], @media (prefers-color-scheme: light)).
+    const withoutTokens = APP_CSS
+      .replace(/:root\s*\{[^}]*\}/, "")
+      .replace(/:root\[data-theme="light"\]\s*\{[^}]*\}/, "")
+      .replace(/@media\s*\(prefers-color-scheme:\s*light\)\s*\{\s*:root:not\(\[data-theme="dark"\]\)\s*\{[^}]*\}\s*\}/, "");
+    expect(withoutTokens).not.toMatch(/background:\s*#[0-9A-Fa-f]{3,6}\b/);
+  });
 });
 
 describe("the quick start: ordered recovery, nothing new that writes", () => {

@@ -1163,7 +1163,7 @@ const CLOUD_SAFE_DENY_ENTRIES = [
   "  '\\bgcloud\\s+.*\\bdelete\\b',",
   "  '\\baz\\s+.*\\bdelete\\b',",
   "  '\\boci\\s+.*\\bdelete\\b',",
-  "  '(?i)\\b(DROP\\s+TABLE|DROP\\s+DATABASE|TRUNCATE\\s+TABLE)\\b',",
+  "  '\\b([Dd][Rr][Oo][Pp]\\s+[Tt][Aa][Bb][Ll][Ee]|[Dd][Rr][Oo][Pp]\\s+[Dd][Aa][Tt][Aa][Bb][Aa][Ss][Ee]|[Tt][Rr][Uu][Nn][Cc][Aa][Tt][Ee]\\s+[Tt][Aa][Bb][Ll][Ee])\\b',",
 ].join("\n");
 
 function applyCloudSafeRoles(roles: string): string {
