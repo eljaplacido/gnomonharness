@@ -26,6 +26,28 @@
 
 ## [Unreleased]
 
+## [0.6.22] — 2026-12-25
+
+Active-regime context/cache hygiene, `ETP v1` engine telemetry, sticky `/v1/responses` `prompt_cache_key`, honest loopback-proxy residency, SIM/NOCA hardening, and real-world `--preset cloud-safe` / `--resume` / `/remote` / Dashboard fixes (PRs #410, #413, #414).
+
+- **SIM cross-model ledger & NOCA observation binding (PR #410):**
+  - Adds cross-model escalation tracking, deterministic observation binding, and reconcile-before-replay checkpoint hardening with zero third-party runtime dependencies.
+- **Real-world CLI, `/remote` & Dashboard fixes (`init.ts`, `prompt_loop.ts`, `remote.ts`, `dashboard_server.ts`, `dashboard_actions.ts`, `dashboard/app.{css,js}` — PR #413):**
+  - Replaces invalid inline `(?i)` in `--preset cloud-safe` `bash_deny` rules so JS `RegExp` loads cleanly; prevents `gnomon prompt --continue`/`--resume` from appending `seq 0` after a sealed audit trail (`trailId`); hardens `/remote` launcher resolution (`resolveRemoteSpawn()`, 25s wait, Tailscale stdout/stderr fallback, `windowsHide`); fixes light-theme contrast and adds `POST /api/projects/open` for opening existing `.gnomon/` repositories.
+- **Active-regime KV/cache hygiene, `ETP v1`, sticky `/v1/responses` & gateway residency (`config.ts`, `context_hygiene.ts`, `openai_responses.ts`, `prompt_cache.ts`, `prompt_loop.ts`, `dataflow.ts`, `compliance.ts`, `init.ts` — PR #414):**
+  - Adds `[context.mask_observations]` (`keep_last = 8`, `at_fill = 0.45`, `batch = 5`) to `--preset thorough` and skips `task`/`todo`/`note` outputs (`default` `574087a1acecc40e` and `adaptive` `95897c8463784762` remain byte-identical).
+  - Upgrades `spillTailToolOutputsForKv()` to `keep`-scored two-pass relief protecting `task`/`todo`/`note` and failure traces (`AssertionError`, `Traceback`, `FAILED`, `error[E...]`, `error TS...`).
+  - Generalizes `extractEngineTelemetry()` with `x-engine-*`/`x-proxy-*`/`x-relay-*`/`telemetry_prefixes`, credential denylist, 24-header cap, `/v1/responses` wiring, exported `EngineSignalFrame` / `computeEngineSignalFrame` / `inferAgentPhase`, and local-only `x-gnomon-cache-priority` + `x-gnomon-phase` hints.
+  - Emits sticky `prompt_cache_key` on OpenAI `/v1/responses` (unless `prompt_cache = false`) with automatic one-shot HTTP 400 fallback.
+  - Adds `session_header`, `telemetry_prefixes`, and `proxy` endpoint seams with fatal `auditSurface` validation; loopback `127.0.0.1` endpoints declaring `proxy = true` or `region` now report `region_source: "undeclared"` instead of falsely claiming `this_machine`.
+- **Verified `v0.6.22` 365° audit archive & Monograph IV deck (`benchmarks/results/v0622-context-cache-gateway-2026-12-25/`, `site/whitepaper/gnomon-v0622-benchmarks-and-features.pdf`):**
+  - **Active 6A (KV 86% on both arms, 3 tasks):** calls `22 → 12` (`−45.5%`), prompt tok `67,076 → 39,515` (`−41.1%`), wall `22.5s → 13.4s` (`−40.4%`), marker wipes `1 → 0` (`3/3` solved).
+  - **Active 6B (16k window, 14 reads + `note`):** prompt tok `201,004 → 78,754` (`−60.8%`), peak `22,419 → 14,494` (`−35.3%`), `11` masked, `note` preserved intact. *(Disclosed: `master_mask_obs` exited in `0.2s` on injected `policy.toml`; excluded.)*
+  - **Active 6C (`/v1/responses` 4-shard affinity):** `28.6% → 80.3%` (`+51.7 pp`), `1/4` pinned shard, HTTP `400` fallback recovered (`6×200`).
+  - **Standard non-regression (Suites 3–5):** TB 2.1 `core10` `9/10` tie (Call #1 wire `10,260 B` / `10,866 B` exact), local `:18080` AgentLab `5/5` (`100%`, `$0`) tie, Topi `ambiguity-coding-bench` `11/12` tie. *(Disclosed: `B-AMBIGUITY` `5B` returned empty predicate dicts `{}`; excluded.)*
+
+`.gnomon/ci.sh` gates verified (**5,717 tests**: 5,594 TypeScript + 123 Rust; 5/5 property suites; `gnomon chaos` 20/20 faults / 37/37 cases / 0 silent failures; `gnomon security test` 68/68).
+
 ## [0.6.21] — 2026-12-22
 
 Adaptive finish gate (`finish_gate = "adaptive"`), `gnomon init --preset adaptive`, `/handoff adaptive`, overview video embed, and GitHub/site docs audit (PR #407).
@@ -6533,7 +6555,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.21...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.22...HEAD
+[0.6.22]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.21...v0.6.22
 [0.6.21]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.20...v0.6.21
 [0.6.20]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.19...v0.6.20
 [0.6.19]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.18...v0.6.19

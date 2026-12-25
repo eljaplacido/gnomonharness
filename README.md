@@ -35,7 +35,7 @@ gnomon launch      # start working
 # optional: gnomon dashboard   (the same steps and project records in a browser)
 ```
 
-The installer installs v0.6.21, the latest release. v0.6.21 is also published
+The installer installs v0.6.22, the latest release. v0.6.22 is also published
 to npm as `gnomon-harness` (`npm i -g gnomon-harness`). The installer also
 brings the native binaries; see [Install](#install). Update with `gnomon update`;
 `gnomon uninstall` prints how to remove it.
@@ -439,7 +439,7 @@ implementations agree.
 > in more detail.
 
 Node >= 22 and nothing else. **Use the installer below.** It installs the
-latest release, v0.6.21, together with the native binaries:
+latest release, v0.6.22, together with the native binaries:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/eljaplacido/gnomonharness/master/scripts/install.sh | sh
