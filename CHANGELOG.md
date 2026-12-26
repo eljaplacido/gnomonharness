@@ -26,6 +26,10 @@
 
 ## [Unreleased]
 
+- Add offline `gnomon audit export` for issue #271: deterministic, verified audit records
+  with per-trail selection and exclusive cursors, local head proof status, and
+  a prompt-free OTLP projection. No new runtime dependencies or network transmission.
+
 ## [0.6.22] — 2026-12-25
 
 Active-regime context/cache hygiene, `ETP v1` engine telemetry, sticky `/v1/responses` `prompt_cache_key`, honest loopback-proxy residency, SIM/NOCA hardening, and real-world `--preset cloud-safe` / `--resume` / `/remote` / Dashboard fixes (PRs #410, #413, #414).

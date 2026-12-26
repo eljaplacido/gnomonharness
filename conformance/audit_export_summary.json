@@ -1,0 +1,77 @@
+{
+  "schema": "gnomon.audit_export_summary/1",
+  "success_keys": [
+    "schema",
+    "format",
+    "trails",
+    "exit"
+  ],
+  "error_keys": [
+    "schema",
+    "format",
+    "error",
+    "exit"
+  ],
+  "formats": [
+    "jsonl",
+    "otlp"
+  ],
+  "exit_codes": {
+    "0": "verified export",
+    "2": "invalid request, unavailable or invalid evidence"
+  },
+  "trail_keys": [
+    "session",
+    "cursor",
+    "records",
+    "head",
+    "attestation",
+    "anchor"
+  ],
+  "head_keys": [
+    "seq",
+    "hash"
+  ],
+  "proof_required_keys": [
+    "status",
+    "covered_through",
+    "head_verified"
+  ],
+  "proof_optional_keys": [
+    "source",
+    "detail"
+  ],
+  "jsonl": {
+    "schema": "gnomon.audit_export/1",
+    "envelope_keys": [
+      "schema",
+      "session",
+      "seq",
+      "prev",
+      "hash",
+      "surface_hash",
+      "harness",
+      "record"
+    ],
+    "original_record_unchanged": true,
+    "exclusive_cursor": true
+  },
+  "otlp": {
+    "root": "resourceSpans[].scopeSpans[].spans[]",
+    "model_call_parent": "session root spanId",
+    "model_call_count": "one child per selected model_call record with real or missing duration marked",
+    "content": "metadata-only; no raw prompt/tool/command/free text",
+    "empty_suffix": "no spans"
+  },
+  "selection": {
+    "stem": "audit filename without .jsonl, independent of logical session ID",
+    "whole_trail_flag": "--trail",
+    "exclusive_cursor_flag": "--since",
+    "mutually_exclusive": true
+  },
+  "limits": {
+    "selected_raw_bytes": 33554432,
+    "selected_records": 50000,
+    "local_config_or_proof_file_bytes": 8388608
+  }
+}

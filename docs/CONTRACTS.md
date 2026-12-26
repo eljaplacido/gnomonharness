@@ -6268,3 +6268,95 @@ Report `gnomon.graph/1` (`report.json`, and `--json`): per node `status` (`done`
 declared) on the resolved target record; all three keys are omitted when `adapter` is not active.
 
 **Fixture**: `conformance/lora_adapter.json`; `packages/gnomon-core/src/lora_adapter.test.ts`.
+
+## 66. Incremental audit export — `gnomon audit export` (issue #271)
+
+`gnomon audit export [--trail <trail-stem> | --since <trail-stem>:<seq>] [--format jsonl|otlp] [--dir <project>]`
+reads the configured audit directory without granting trust or running a model.
+With no selection it verifies and exports all top-level trails in lexical trail-stem
+order. `--trail <trail-stem>` selects a whole trail from seq 0, even while other
+trails are live; `--since <trail-stem>:<seq>` selects only records after that
+sequence in that trail. These options are mutually exclusive. The stem is
+the audit filename without `.jsonl`, not a logical session ID: resumed prompt
+processes can have distinct audit trails for the same logical session.
+A cursor identifies an existing record and may be the current head (empty export).
+Each full selected snapshot must be nonempty, fully chained, contiguous from
+seq 0, and sealed at `session_end`. Regular files with one link are required;
+non-native aliases, duplicate JSON object keys, non-finite numeric values, and
+noncanonical timestamps are rejected. The canonical chain binds parsed
+record content, not original JSON whitespace or property order. After a seal only a `session_resume` can
+continue it. An unchained or malformed trail, gap, broken link, invalid cursor,
+or known contradictory local signed/witness evidence stops export with exit 2
+and no payload on stdout. Missing top-level trails named by a local witness
+also stop an all-trails export; unrelated sessions and pruned checkpoints are
+not part of a single-trail selection. There is no implicit remote verification. The exporter preflights the complete
+selected range in memory before writing stdout, with a conservative limit of
+32 MiB raw selected audit data or 50,000 records per invocation. Oversize or
+growing snapshots fail closed; try `--trail` if an all-trails selection is too
+large. A single oversized trail cannot yet be exported, even with a cursor.
+This is a JSONL stream interface, not a constant-memory streaming verifier.
+Local config and proof file reads are separately bounded to 8 MiB per file;
+unavailable proof is reported, not assumed verified.
+
+Default JSONL emits one deterministic envelope per selected record:
+`schema: "gnomon.audit_export/1"`, `session`, `seq`, `prev`, `hash`,
+`surface_hash`, `harness`, and the original parsed `record` (unchanged hash
+fields). Here `session` denotes the audit trail stem, not a logical session. Context comes from the last recorded fields in the trail rather than the current
+workspace. For example, an older guard trail may not record a new harness build
+on each resume; the last recorded build is not proof of the build of every call.
+The original JSONL may contain recorded private content: keep it in an
+appropriately protected ledger; it is not sanitized like the OTLP projection.
+Like `audit show`, export reads the surface’s configured audit directory (which
+may be absolute). Operators must verify that this is the intended trusted
+source before redirecting raw output or ingesting it into a downstream system.
+Verify a resumed suffix against the last persisted cursor and hash in your
+ledger. If a valid trail is rewritten and no independently held proof exists,
+self-consistency alone cannot establish its historical authenticity.
+
+OTLP emits a deterministic OTLP/HTTP JSON traces document, not a network
+request. Session root/child IDs are stable, model calls become child spans
+where present, and other records become metadata events; model/role/endpoint
+and session identifiers are hashed for correlation (not anonymity). No prompt,
+tool arguments, command text, content or other arbitrary free-text fields
+are projected. The original chain is represented by sequence and hash metadata;
+OTLP is a projection, not a substitute for re-verifiable original JSONL.
+Send only OTLP stdout to the telemetry collector; stderr is the operator/ledger
+summary and may reveal raw trail stems or error information.
+Incremental suffixes reuse the root span ID; a receiver may replace or
+deduplicate that span. Merge by original session, sequence and record hash
+rather than treating a trace backend as an append-only ledger.
+
+A single JSON document on stderr uses `gnomon.audit_export_summary/1` (see
+`conformance/audit_export_summary.json`). Successful output lists format,
+sessions, cursor, exported record count, current head sequence/hash, and
+separate attestation and external anchor proof statuses with
+`covered_through` and `head_verified`. A signature or valid receipt that
+covers only a prefix does not attest or anchor the export head. An explicitly
+configured attestation verifier remains authoritative: because export will not
+execute it, its signature status is `unverifiable` and `head_verified` is false. Errors give
+an error string and nonzero exit; stdout remains empty. No configured signer,
+verifier, command witness or network is invoked. Only a public key or local
+receipt is checked in-process when permitted by the declared proof policy; an existing Git witness cache is read offline.
+A matching but mutable local copy is unchecked, not independent proof. A
+verified signature or receipt establishes coverage under its declared local
+key or certificate; it does not establish that the key was independently trusted.
+An unavailable proof is labelled explicitly, not silently reported as verified.
+A structurally contradictory local head or anchor does not become valid just
+because its external authority is unavailable. Byte identity assumes unchanged
+trail and proof inputs. Independently read trails are not a simultaneous
+transactional snapshot of all running agents.
+No project files are written; any proof snapshots use private temporary files.
+
+**Consumer protocol.** Treat a project/source identifier and the trail stem as
+the cursor namespace (guard trail stems can repeat across projects). Discover
+new trails and use `--trail` for a first export; for an existing trail use
+`--since` with its last committed sequence. Require exit 0 and the matching
+summary. The first exported `prev`, when present, must equal the previously
+committed hash; if the suffix is empty, the returned head must still match.
+Atomically commit records and the checkpoint, deduplicating by source, trail,
+sequence and hash. Do not advance on an error, a conflicting cursor, or a
+missing trail.
+
+**Fixture:** `conformance/audit_export_summary.json`; `audit_export_core.test.ts`,
+`audit_export_cmd.test.ts`, `audit_export_otlp.test.ts`, `audit_export_security.test.ts`
+and `audit_export_resume.test.ts` exercise the interface and real CLI resume path.
