@@ -112,6 +112,11 @@ export const DASHBOARD_ACTIONS = [
   { name: "init", argv: ["init", "--dir", "<dir>"], state: "enabled", confirm: "required" },
   // Merges the guard hook into the host harness's own config file.
   { name: "guard.install", argv: ["guard", "install", "<harness>", "--write", "--dir", "<dir>"], state: "enabled", confirm: "required" },
+  // Read-only security, compliance, dataflow and chaos checks.
+  { name: "security.test", argv: ["security", "test", "--json", "--dir", "<dir>"], state: "enabled", confirm: "none" },
+  { name: "chaos.run", argv: ["chaos", "--json"], state: "enabled", confirm: "none" },
+  { name: "compliance.run", argv: ["compliance", "--json", "--dir", "<dir>"], state: "enabled", confirm: "none" },
+  { name: "dataflow.run", argv: ["compliance", "dataflow", "--json", "--dir", "<dir>"], state: "enabled", confirm: "none" },
 ] as const;
 
 export type DashboardAction = (typeof DASHBOARD_ACTIONS)[number];
@@ -154,7 +159,7 @@ export interface ActionParams {
 }
 
 /** The host harnesses `gnomon guard install` knows. */
-export const GUARD_HARNESSES = ["claude-code", "opencode", "cursor"] as const;
+export const GUARD_HARNESSES = ["claude-code", "opencode", "cursor", "codex", "qwen-code", "copilot"] as const;
 export type GuardHarness = (typeof GUARD_HARNESSES)[number];
 
 /** An Ollama tag or a model id: no leading `-`, no whitespace, nothing a shell would read. */
@@ -187,6 +192,10 @@ const PARAMS: Record<ActionName, readonly (keyof ActionParams | "value")[]> = {
   "proposal.reject": ["id", "note"],
   init: ["dir"],
   "guard.install": ["harness"],
+  "security.test": [],
+  "chaos.run": [],
+  "compliance.run": [],
+  "dataflow.run": [],
 };
 
 /**
@@ -213,7 +222,7 @@ function baseDirProblem(v: string): { real: string } | { error: string } {
   }
   const rel = relative(home, real);
   if (rel === "") return { error: "that is the home directory itself: pick a project folder inside it" };
-  if (rel.startsWith("..") || isAbsolute(rel)) return { error: `${real} is outside the home directory (${home}): init from the dashboard only works inside it` };
+  if (rel.startsWith("..") || isAbsolute(rel)) return { error: `${real} is outside the home directory (${home}): dashboard project access only works inside it` };
   // A dot-directory at the top of home is configuration, keys or state, never a project.
   if (rel.split(sep)[0]!.startsWith(".")) return { error: `${real} is under a hidden configuration directory (~/${rel.split(sep)[0]}): not a place for a project` };
   return { real };
@@ -243,6 +252,9 @@ export const GUARD_TARGETS: Record<GuardHarness, { detect: string[]; writes: str
   "claude-code": { detect: [".claude"], writes: ".claude/settings.json" },
   opencode: { detect: [".opencode", "opencode.json", "opencode.jsonc"], writes: ".opencode/plugins/gnomon-guard.js" },
   cursor: { detect: [".cursor"], writes: ".cursor/hooks.json" },
+  codex: { detect: [".codex"], writes: ".codex/hooks.json" },
+  "qwen-code": { detect: [".qwen"], writes: ".qwen/settings.json" },
+  copilot: { detect: [".github/hooks"], writes: ".github/hooks/gnomon.json" },
 };
 
 export function detectHarnesses(root: string): Array<{ harness: GuardHarness; detected: boolean; writes: string; present: boolean }> {
@@ -353,7 +365,7 @@ export function readParams(
 
   // What each action needs.
   if ((name === "setup.pull" || name === "setup.speed_check") && !params.tag) return { error: `${name} needs "tag"` };
-  if (name === "guard.install" && !params.harness) return { error: 'guard.install needs "harness": claude-code, opencode or cursor' };
+  if (name === "guard.install" && !params.harness) return { error: `guard.install needs "harness": ${GUARD_HARNESSES.join(", ")}` };
   if (name === "key.set" && !params.variable) return { error: 'key.set needs "variable"' };
   if (name === "check.run" && !params.rev) return { error: 'check.run needs "rev": the revision the change is judged against' };
   if (name === "endpoint.test") {
@@ -691,6 +703,10 @@ export const TIMEOUT_MS: Record<ActionName, number> = {
   "proposal.reject": 30_000,
   init: 60_000,
   "guard.install": 30_000,
+  "security.test": 60_000,
+  "chaos.run": 120_000,
+  "compliance.run": 60_000,
+  "dataflow.run": 60_000,
 };
 
 // ---------------------------------------------------------------------------

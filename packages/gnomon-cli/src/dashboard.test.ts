@@ -140,7 +140,7 @@ const FAKE_DIGEST = "d".repeat(64);
  * runs the way their --json contracts say, and leaves a `marker` for anything
  * else, which the tests assert never appears.
  */
-function writeFakeCli(dir: string, help = ["setup", "doctor", "key", "endpoint", "trust", "check", "dashboard", "launch", "init", "guard"]) {
+function writeFakeCli(dir: string, help = ["setup", "doctor", "key", "endpoint", "trust", "check", "dashboard", "launch", "init", "guard", "security", "chaos", "compliance"]) {
   const entry = join(dir, "fake-gnomon.mjs");
   const log = join(dir, "spawns.jsonl");
   const marker = join(dir, "spawned-something-else");
@@ -158,6 +158,9 @@ let stdin = null;
 if (a[0] === "key") { try { stdin = readFileSync(0, "utf-8"); } catch { stdin = ""; } }
 appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: a, cwd: process.cwd(), stdin, stdin_in_env: stdin ? Object.values(process.env).some((v) => v && v.includes(stdin.trim())) : false }) + "\\n");
 if (a[0] === "doctor") { out({ schema: "gnomon.doctor/1", os: "testos", cwd: process.cwd(), exit: 0 }); process.exit(0); }
+if (a[0] === "security") { out({ schema: "gnomon.security_test/1", passed: 68, total: 68, not_covered: [], exit: 0 }); process.exit(0); }
+if (a[0] === "chaos") { out({ schema: "gnomon.chaos/1", faults: 20, faults_announced: 20, cases: 37, cases_fired: 37, silent_failures: 0, exit: 0 }); process.exit(0); }
+if (a[0] === "compliance") { out(a[1] === "dataflow" ? { schema: "gnomon.dataflow/2", destinations: [], exit: 0 } : { schema: "gnomon.compliance/1", controls: [], exit: 0 }); process.exit(0); }
 if (a[0] === "setup") {
   const tag = flag("--pull") || flag("--model");
   const r = { schema: "gnomon.setup/1", dir: flag("--dir"), catalog: { as_of: "2026-11", label: "test" }, local: tag ? { tag, runtime: "ollama", installed: true, small: tag } : null,
@@ -969,18 +972,59 @@ describe("actions: each one is a gnomon command, and one that changes anything a
     const ran = await post("guard.install", { project: P, harness: "opencode", confirm: again.json.confirm.nonce });
     expect(ran.json.exit).toBe(0);
     expect(last().argv).toEqual(["guard", "install", "opencode", "--write", "--dir", root]);
+    for (const [harness, writes] of [
+      ["codex", ".codex/hooks.json"],
+      ["qwen-code", ".qwen/settings.json"],
+      ["copilot", ".github/hooks/gnomon.json"],
+    ] as const) {
+      const hAsk = await post("guard.install", { project: P, harness });
+      expect(hAsk.status, harness).toBe(428);
+      expect(hAsk.json.writes, harness).toBe(writes);
+      expect(hAsk.json.confirm.command, harness).toBe(`gnomon guard install ${harness} --write --dir ${root}`);
+      const hRan = await post("guard.install", { project: P, harness, confirm: hAsk.json.confirm.nonce });
+      expect(hRan.json.exit, harness).toBe(0);
+      expect(last().argv, harness).toEqual(["guard", "install", harness, "--write", "--dir", root]);
+    }
   });
 
-  it("/api/setup lists the harnesses detected in the project: .claude/ is claude-code, opencode.json or .opencode/ is opencode, .cursor/ is cursor", async () => {
+  it("read-only posture actions run without confirmation and reject extra parameters", async () => {
+    for (const [name, argv] of [
+      ["security.test", ["security", "test", "--json", "--dir", root]],
+      ["chaos.run", ["chaos", "--json"]],
+      ["compliance.run", ["compliance", "--json", "--dir", root]],
+      ["dataflow.run", ["compliance", "dataflow", "--json", "--dir", root]],
+    ] as Array<[string, string[]]>) {
+      expect((await post(name, { project: P, rev: "HEAD" })).status, name).toBe(400);
+      const r = await post(name, { project: P });
+      expect(r.status, `${name}: ${r.raw}`).toBe(200);
+      expect(last().argv, name).toEqual(argv);
+    }
+  });
+
+  it("/api/p/<id>/governance includes declared mcp_servers and proxy_endpoints", async () => {
+    const res = await httpReq(d.port, `/api/p/${P}/governance`, { headers: { Authorization: `Bearer ${tok}` } });
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(Array.isArray(body.mcp_servers)).toBe(true);
+    expect(Array.isArray(body.proxy_endpoints)).toBe(true);
+  });
+
+  it("/api/setup lists the harnesses detected in the project across all 6 supported hosts", async () => {
     const setup = async () => JSON.parse((await httpReq(d.port, `/api/setup?project=${P}`, { headers: { Authorization: `Bearer ${tok}` } })).body).harnesses as Array<{ harness: string; detected: boolean }>;
     const none = await setup();
-    expect(none.map((h) => h.harness)).toEqual(["claude-code", "opencode", "cursor"]);
+    expect(none.map((h) => h.harness)).toEqual(["claude-code", "opencode", "cursor", "codex", "qwen-code", "copilot"]);
     expect(none.every((h) => !h.detected)).toBe(true);
     mkdirSync(join(root, ".claude"));
     writeFileSync(join(root, "opencode.json"), "{}");
-    expect((await setup()).filter((h) => h.detected).map((h) => h.harness)).toEqual(["claude-code", "opencode"]);
+    mkdirSync(join(root, ".codex"));
+    mkdirSync(join(root, ".qwen"));
+    mkdirSync(join(root, ".github", "hooks"), { recursive: true });
+    expect((await setup()).filter((h) => h.detected).map((h) => h.harness)).toEqual(["claude-code", "opencode", "codex", "qwen-code", "copilot"]);
     rmSync(join(root, ".claude"), { recursive: true });
     rmSync(join(root, "opencode.json"));
+    rmSync(join(root, ".codex"), { recursive: true });
+    rmSync(join(root, ".qwen"), { recursive: true });
+    rmSync(join(root, ".github"), { recursive: true });
   });
 
   it("/api/network returns the live gnomon.network/1 snapshot across known projects", async () => {
@@ -1044,7 +1088,7 @@ describe("the dashboard contract (CONTRACTS §17, conformance/dashboard.json)", 
 
   it("an action that writes, downloads or may spend asks first; only reads and runs-with-no-effect do not", () => {
     const unconfirmed = DASHBOARD_ACTIONS.filter((a) => a.state === "enabled" && a.confirm === "none").map((a) => a.name);
-    expect(unconfirmed).toEqual(["audit.verify", "doctor.scan", "setup.plan", "setup.speed_check", "check.run"]);
+    expect(unconfirmed).toEqual(["audit.verify", "doctor.scan", "setup.plan", "setup.speed_check", "check.run", "security.test", "chaos.run", "compliance.run", "dataflow.run"]);
     // None of those carries --yes, a download, a key or a trust change.
     for (const a of DASHBOARD_ACTIONS.filter((x) => x.confirm === "none")) {
       expect(a.argv, a.name).not.toContain("--yes");
