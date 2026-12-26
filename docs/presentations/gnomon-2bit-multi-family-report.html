@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gnomon Multi-Family 2-Bit Quantized Local Model Benchmark Report</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+  :root {
+    --bg: #F4F1EA;
+    --paper: #FAFAF6;
+    --card: #FFFFFF;
+    --text: #171717;
+    --muted: #585852;
+    --rule: #CFC9BC;
+    --rule-light: #E2DDD2;
+    --accent: #A83B0B;
+    --accent-soft: #F3E5DC;
+    --ok: #1F5E45;
+    --ok-soft: #E3F0EA;
+    --warn: #8A5A00;
+    --warn-soft: #FBF1DC;
+    --slate: #2D465E;
+    --slate-soft: #E6EDF3;
+    --serif: Georgia, "Times New Roman", serif;
+    --sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif;
+    --mono: "IBM Plex Mono", "DejaVu Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 210mm;
+    background: var(--paper);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 8.5pt;
+    line-height: 1.36;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .page {
+    width: 210mm;
+    height: 297mm;
+    padding: 12mm 13.5mm 10mm;
+    position: relative;
+    background: var(--paper);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    page-break-after: always;
+    break-after: page;
+    overflow: hidden;
+  }
+  .page:last-child { page-break-after: auto; break-after: auto; }
+  .page::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3.5mm;
+    background: var(--accent);
+  }
+  .page-inner {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8.5px;
+    min-height: 0;
+  }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 6.7pt;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 3px;
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .eyebrow .tag { color: var(--muted); font-weight: 500; white-space: nowrap; }
+  h1 {
+    font-family: var(--serif);
+    font-size: 19.5pt;
+    font-weight: 700;
+    line-height: 1.13;
+    letter-spacing: -0.015em;
+    margin-bottom: 4px;
+  }
+  h2 {
+    font-family: var(--serif);
+    font-size: 13.4pt;
+    font-weight: 700;
+    line-height: 1.18;
+    border-bottom: 1.5px solid var(--text);
+    padding-bottom: 3px;
+    margin-bottom: 3px;
+  }
+  h3 {
+    font-family: var(--sans);
+    font-size: 8pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--slate);
+    margin-bottom: 3px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+  }
+  h3 span.sub {
+    font-family: var(--mono);
+    font-size: 6.3pt;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--muted);
+    font-weight: 400;
+    white-space: nowrap;
+  }
+  .lead {
+    font-family: var(--serif);
+    font-size: 9.4pt;
+    color: #343430;
+    line-height: 1.36;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--rule);
+    border-top: 2.5px solid var(--accent);
+    padding: 7px 8.5px 6px;
+  }
+  .kpi.ok { border-top-color: var(--ok); }
+  .kpi.slate { border-top-color: var(--slate); }
+  .kpi .num {
+    font-family: var(--serif);
+    font-size: 16.5pt;
+    font-weight: 700;
+    line-height: 1.05;
+  }
+  .kpi .pct {
+    font-family: var(--mono);
+    font-size: 7pt;
+    font-weight: 600;
+    color: var(--accent);
+    margin-top: 1px;
+  }
+  .kpi.ok .pct { color: var(--ok); }
+  .kpi.slate .pct { color: var(--slate); }
+  .kpi .lbl {
+    font-size: 6.7pt;
+    color: var(--muted);
+    margin-top: 2.5px;
+    line-height: 1.24;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 7.05pt;
+    line-height: 1.26;
+    background: var(--card);
+    border: 1px solid var(--rule);
+  }
+  thead th {
+    background: #EDE9DF;
+    font-weight: 700;
+    text-align: left;
+    padding: 3.8px 5px;
+    border-bottom: 1.2px solid var(--text);
+    border-right: 1px solid var(--rule-light);
+    font-size: 6.55pt;
+    white-space: nowrap;
+  }
+  thead th:last-child, tbody td:last-child { border-right: none; }
+  tbody td {
+    padding: 3.1px 5px;
+    border-bottom: 1px solid var(--rule-light);
+    border-right: 1px solid var(--rule-light);
+    vertical-align: top;
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr.hi td { background: var(--ok-soft); }
+  tbody tr.hi-warm td { background: var(--accent-soft); }
+  tbody tr.tot td {
+    background: #EDE9DF;
+    font-weight: 700;
+    border-top: 1.2px solid var(--text);
+  }
+  .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .c { text-align: center; }
+  .m { font-family: var(--mono); font-size: 6.65pt; }
+  .win { color: var(--ok); font-weight: 700; }
+  .acc { color: var(--accent); font-weight: 700; }
+  .mut { color: var(--muted); }
+  .chart-card {
+    background: var(--card);
+    border: 1px solid var(--rule);
+    padding: 7px 9px 5px;
+  }
+  .chart-title { font-size: 7.5pt; font-weight: 700; margin-bottom: 1.5px; }
+  .chart-sub { font-size: 6.45pt; color: var(--muted); margin-bottom: 4px; }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pillar-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .pillar {
+    background: var(--card);
+    border: 1px solid var(--rule);
+    border-top: 2.5px solid var(--ok);
+    padding: 7px 8px;
+  }
+  .pillar.warn { border-top-color: var(--accent); }
+  .pillar.slate { border-top-color: var(--slate); }
+  .pillar .pt { font-size: 7.6pt; font-weight: 700; margin-bottom: 2px; }
+  .pillar p { font-size: 6.85pt; line-height: 1.3; color: #2E2E2A; }
+  .box {
+    background: var(--bg);
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--slate);
+    padding: 6px 8.5px;
+    font-size: 7pt;
+    line-height: 1.32;
+  }
+  .box.ok { background: var(--ok-soft); border-color: #B6D7C7; border-left-color: var(--ok); }
+  .box.warn { background: var(--warn-soft); border-color: #DEC891; border-left-color: var(--warn); }
+  .box.acc { background: var(--accent-soft); border-color: #E2BEB0; border-left-color: var(--accent); }
+  .box strong.title {
+    display: block;
+    font-size: 6.9pt;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 2px;
+  }
+  ul.tight { padding-left: 13px; font-size: 6.95pt; line-height: 1.31; }
+  ul.tight li { margin-bottom: 2px; }
+  .p2 .page-inner { gap: 6px; }
+  .p2 table tbody td { padding: 2.1px 4.5px; font-size: 6.55pt; }
+  .p2 table thead th { padding: 2.8px 4.5px; font-size: 6.35pt; }
+  .p2 .box { padding: 4.5px 7.5px; font-size: 6.65pt; line-height: 1.26; }
+  .p2 ul.tight { font-size: 6.55pt; line-height: 1.25; }
+  .p2 ul.tight li { margin-bottom: 1.3px; }
+  .p2 h3 { margin-bottom: 2px; }
+  .footer {
+    border-top: 1px solid var(--rule);
+    padding-top: 4px;
+    margin-top: 5px;
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 6.3pt;
+    color: var(--muted);
+  }
+  .footer strong { color: var(--text); }
+</style>
+</head>
+<body>
+
+<!-- ==================== PAGE 1 ==================== -->
+<section class="page">
+  <div class="page-inner">
+    <div>
+      <div class="eyebrow">
+        <span>GNOMON HARNESS · 2-BIT LOCAL MODEL STUDY</span>
+        <span class="tag">5 FAMILIES · 102 TB 2.1 CELLS · 144 PROBES · 2026-12-23</span>
+      </div>
+      <h1>Can Gnomon Help With<br>2-Bit Local Quantized Models?</h1>
+      <p class="lead">
+        Controlled head-to-head benchmark across <strong>5 model families</strong> (<strong>Qwen4-35B-A3B</strong> + 4-bit control, <strong>Devstral-2507</strong> Mistral 24B, <strong>Gemma4-26B-A4B</strong>, <strong>Qwen3.5-9B</strong>, <strong>Llama3.1-8B</strong>) on NVIDIA GB10 with real Docker <strong>Terminal-Bench 2.1</strong> official graders — comparing <code>gnomon_default</code>, <code>gnomon_adaptive</code> (<code>v0.6.21</code>), and <code>opencode 1.18.32</code>.
+      </p>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi ok">
+        <div class="num">18.3×</div>
+        <div class="pct">fewer dup calls vs opencode</div>
+        <div class="lbl">713/948 (75.2%) on opencode vs 39/387 (10.1%) default · 40/398 adaptive</div>
+      </div>
+      <div class="kpi">
+        <div class="num">5.01×</div>
+        <div class="pct">fewer tokens (adaptive)</div>
+        <div class="lbl">2.26M tokens vs 11.31M on opencode · 0/30 cells with dup ≥ 10 (vs 10/30)</div>
+      </div>
+      <div class="kpi ok">
+        <div class="num">8 / 30</div>
+        <div class="pct">26.7% · 2× solve rate*</div>
+        <div class="lbl">gnomon_adaptive vs 4/30 (13.3%) default &amp; 4/30 opencode (*p = 0.2188)</div>
+      </div>
+      <div class="kpi slate">
+        <div class="num">p = 0.016</div>
+        <div class="pct">wall time (22/30 faster)</div>
+        <div class="lbl">Exact sign test: both Gnomon arms beat opencode (1.66×–1.69× faster)</div>
+      </div>
+    </div>
+
+    <div>
+      <h3>1. Pooled Suite B — All 5 2-Bit Families (n = 30 Tasks / Arm) <span class="sub">real Docker TB 2.1 · official grader</span></h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Cohort</th>
+            <th>Harness / Arm</th>
+            <th class="r">Solved</th>
+            <th class="r">Calls</th>
+            <th class="r">Dup Calls (%)</th>
+            <th class="r">dup≥10 / ≥50</th>
+            <th class="r">Mal</th>
+            <th class="r">Err</th>
+            <th class="r">Total Tokens</th>
+            <th class="r">Total Wall</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="hi">
+            <td><strong>All 5 2-bit</strong> (n=30)</td>
+            <td class="m"><strong>gnomon_adaptive</strong></td>
+            <td class="r"><span class="win">8/30 (26.7%)</span></td>
+            <td class="r">398</td>
+            <td class="r"><span class="win">40 (10.1%)</span></td>
+            <td class="r"><span class="win">0 / 0</span></td>
+            <td class="r">4</td>
+            <td class="r">11</td>
+            <td class="r"><strong>2,258,140</strong></td>
+            <td class="r"><strong>2,245.0s</strong></td>
+          </tr>
+          <tr>
+            <td>All 5 2-bit (n=30)</td>
+            <td class="m">gnomon_default</td>
+            <td class="r">4/30 (13.3%)</td>
+            <td class="r">387</td>
+            <td class="r"><span class="win">39 (10.1%)</span></td>
+            <td class="r"><span class="win">0 / 0</span></td>
+            <td class="r">2</td>
+            <td class="r">12</td>
+            <td class="r">2,679,589</td>
+            <td class="r">2,279.9s</td>
+          </tr>
+          <tr class="hi-warm">
+            <td>All 5 2-bit (n=30)</td>
+            <td class="m">opencode 1.18.32</td>
+            <td class="r">4/30 (13.3%)</td>
+            <td class="r">948</td>
+            <td class="r"><span class="acc">713 (75.2%)</span></td>
+            <td class="r"><span class="acc">10 / 5</span></td>
+            <td class="r">1</td>
+            <td class="r">9</td>
+            <td class="r">11,312,192</td>
+            <td class="r">3,785.4s</td>
+          </tr>
+          <tr class="tot">
+            <td>4 new 2-bit (150s)</td>
+            <td class="m">adaptive / def / oc</td>
+            <td class="r">3/24 · 1/24 · 1/24</td>
+            <td class="r">312/294/848</td>
+            <td class="r">31 / 31 / 680</td>
+            <td class="r">0 / 0 / 9</td>
+            <td class="r">3/2/1</td>
+            <td class="r">11/11/8</td>
+            <td class="r">1.56M/1.81M/10.2M</td>
+            <td class="r">1756/1806/3020s</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="two-col">
+      <!-- Chart 1: Duplicate tool calls -->
+      <div class="chart-card">
+        <div class="chart-title">Runaway Duplicate Tool Calls (All 5 2-Bit Families)</div>
+        <div class="chart-sub">Total consecutive identical tool calls emitted across 30 Docker tasks/arm</div>
+        <svg viewBox="0 0 310 112" width="100%" height="106" role="img" aria-label="Duplicate calls bar chart">
+          <line x1="92" y1="10" x2="92" y2="86" stroke="#CFC9BC" stroke-width="1"/>
+          <line x1="142" y1="10" x2="142" y2="86" stroke="#E2DDD2" stroke-width="0.7" stroke-dasharray="2,2"/>
+          <line x1="192" y1="10" x2="192" y2="86" stroke="#E2DDD2" stroke-width="0.7" stroke-dasharray="2,2"/>
+          <line x1="242" y1="10" x2="242" y2="86" stroke="#E2DDD2" stroke-width="0.7" stroke-dasharray="2,2"/>
+          <line x1="292" y1="10" x2="292" y2="86" stroke="#E2DDD2" stroke-width="0.7" stroke-dasharray="2,2"/>
+          <text x="92" y="96" font-size="6.8" fill="#585852" text-anchor="middle" font-family="monospace">0</text>
+          <text x="142" y="96" font-size="6.8" fill="#585852" text-anchor="middle" font-family="monospace">200</text>
+          <text x="192" y="96" font-size="6.8" fill="#585852" text-anchor="middle" font-family="monospace">400</text>
+          <text x="242" y="96" font-size="6.8" fill="#585852" text-anchor="middle" font-family="monospace">600</text>
+          <text x="292" y="96" font-size="6.8" fill="#585852" text-anchor="middle" font-family="monospace">800</text>
+
+          <text x="87" y="27" font-size="7.2" fill="#171717" text-anchor="end" font-weight="700">gnomon_default</text>
+          <rect x="92" y="16" width="9.8" height="16" fill="#2D465E"/>
+          <text x="106" y="27" font-size="7" fill="#2D465E" font-weight="700">39 (10.1%) · 0 loops ≥10</text>
+
+          <text x="87" y="51" font-size="7.2" fill="#171717" text-anchor="end" font-weight="700">gnomon_adaptive</text>
+          <rect x="92" y="40" width="10.0" height="16" fill="#1F5E45"/>
+          <text x="106" y="51" font-size="7" fill="#1F5E45" font-weight="700">40 (10.1%) · 0 loops ≥10</text>
+
+          <text x="87" y="75" font-size="7.2" fill="#171717" text-anchor="end" font-weight="700">opencode 1.18.32</text>
+          <rect x="92" y="64" width="178.3" height="16" fill="#A83B0B"/>
+          <text x="266" y="75" font-size="7" fill="#FFFFFF" text-anchor="end" font-weight="700">713 (75.2%) · 10 loops ≥10</text>
+
+          <text x="92" y="108" font-size="6.5" fill="#585852">opencode emitted 17.8×–18.3× more duplicate tool calls than Gnomon</text>
+        </svg>
+      </div>
+
+      <!-- Chart 2: Total tokens & Solve rate -->
+      <div class="chart-card">
+        <div class="chart-title">Total Tokens Burned (All 5 2-Bit Families, n = 30)</div>
+        <div class="chart-sub">Aggregate tokens (prompt + completion) across 30 real Docker TB 2.1 runs</div>
+        <svg viewBox="0 0 310 112" width="100%" height="106" role="img" aria-label="Total tokens burned bar chart">
+          <line x1="92" y1="10" x2="92" y2="86" stroke="#CFC9BC" stroke-width="1"/>
+          <line x1="142" y1="10" x2="142" y2="86" stroke="#E2DDD2" stroke-width="0.7" stroke-dasharray="2,2"/>
+          <line x1="192" y1="10" x2="192" y2="86" stroke="#E2DDD2" stroke-width="0.7" stroke-dasharray="2,2"/>
+          <line x1="242" y1="10" x2="242" y2="86" stroke="#E2DDD2" stroke-width="0.7" stroke-dasharray="2,2"/>
+          <line x1="292" y1="10" x2="292" y2="86" stroke="#E2DDD2" stroke-width="0.7" stroke-dasharray="2,2"/>
+          <text x="92" y="96" font-size="6.8" fill="#585852" text-anchor="middle" font-family="monospace">0</text>
+          <text x="142" y="96" font-size="6.8" fill="#585852" text-anchor="middle" font-family="monospace">3M</text>
+          <text x="192" y="96" font-size="6.8" fill="#585852" text-anchor="middle" font-family="monospace">6M</text>
+          <text x="242" y="96" font-size="6.8" fill="#585852" text-anchor="middle" font-family="monospace">9M</text>
+          <text x="292" y="96" font-size="6.8" fill="#585852" text-anchor="middle" font-family="monospace">12M</text>
+
+          <text x="87" y="27" font-size="7.2" fill="#171717" text-anchor="end" font-weight="700">gnomon_adaptive</text>
+          <rect x="92" y="16" width="37.6" height="16" fill="#1F5E45"/>
+          <text x="134" y="27" font-size="7" fill="#1F5E45" font-weight="700">2.26M · 8/30 solved</text>
+
+          <text x="87" y="51" font-size="7.2" fill="#171717" text-anchor="end" font-weight="700">gnomon_default</text>
+          <rect x="92" y="40" width="44.7" height="16" fill="#2D465E"/>
+          <text x="141" y="51" font-size="7" fill="#2D465E" font-weight="700">2.68M · 4/30 solved</text>
+
+          <text x="87" y="75" font-size="7.2" fill="#171717" text-anchor="end" font-weight="700">opencode 1.18.32</text>
+          <rect x="92" y="64" width="188.5" height="16" fill="#A83B0B"/>
+          <text x="276" y="75" font-size="7" fill="#FFFFFF" text-anchor="end" font-weight="700">11.31M · 4/30 solved</text>
+
+          <text x="92" y="108" font-size="6.5" fill="#585852">gnomon_adaptive used 5.01× fewer tokens &amp; solved 2× more tasks</text>
+        </svg>
+      </div>
+    </div>
+
+    <div class="pillar-grid">
+      <div class="pillar">
+        <div class="pt">1. Where 2-Bit Works</div>
+        <p><strong>Larger sparse MoE models</strong> with dynamic <code>UD-IQ2_M</code> quants stayed capable: <strong>Qwen4-35B-A3B</strong> hit <strong>5/6 (83.3%)</strong> at 61 tok/s on <code>gnomon_adaptive</code> (beating 4-bit <code>default</code> 3/6 &amp; <code>opencode</code> 4/6). <strong>Gemma4-26B-A4B</strong> hit <strong>2/6 (33.3%)</strong> at 71 tok/s.</p>
+      </div>
+      <div class="pillar warn">
+        <div class="pt">2. The Weight-Level Ceiling</div>
+        <p>A harness <strong>cannot invent lost reasoning</strong>. Dense 8B–9B 2-bit models (<strong>Qwen3.5-9B</strong>, <strong>Llama3.1-8B</strong>) scored <strong>0/18 each</strong> across every harness. Mistral's dense 24B <strong>Devstral-2507</strong> decoded slowly (21.7 tok/s) and solved only <strong>1/18</strong> (<code>gnomon_adaptive</code>).</p>
+      </div>
+      <div class="pillar slate">
+        <div class="pt">3. JSON Is Not the Bottleneck</div>
+        <p>Modern 2-bit models passed single-turn Suite A cleanly: <strong>Devstral 12/12</strong>, <strong>Gemma4 12/12</strong>, <strong>Qwen3.5 11–12/12</strong>, <strong>Qwen4 11/12</strong> (0 malformed JSON on 11/12 samplers). The real cliff is <strong>multi-turn state loss &amp; runaway loops</strong>.</p>
+      </div>
+    </div>
+
+    <div>
+      <h3>2. Exact Paired Statistical Tests (All 5 2-Bit Models, n = 30 Tasks) <span class="sub">2-sided exact McNemar / sign tests</span></h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Pairwise Comparison</th>
+            <th>Metric</th>
+            <th class="r">Win / Loss (Ties)</th>
+            <th class="r">Exact p</th>
+            <th>Honest Statistical Reading</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="hi">
+            <td class="m">gnomon_adaptive vs opencode</td>
+            <td><strong>Wall time</strong></td>
+            <td class="r"><strong>22 faster / 8 slower</strong></td>
+            <td class="r"><span class="win">0.0161</span></td>
+            <td>Statistically significant speedup (1.69× total wall)</td>
+          </tr>
+          <tr class="hi">
+            <td class="m">gnomon_default vs opencode</td>
+            <td><strong>Wall time</strong></td>
+            <td class="r"><strong>22 faster / 8 slower</strong></td>
+            <td class="r"><span class="win">0.0161</span></td>
+            <td>Statistically significant speedup (1.66× total wall)</td>
+          </tr>
+          <tr>
+            <td class="m">gnomon_adaptive vs opencode</td>
+            <td>Total tokens</td>
+            <td class="r">20 fewer / 10 more</td>
+            <td class="r">0.0987</td>
+            <td>Strong trend; 5.01× aggregate savings from loop capping</td>
+          </tr>
+          <tr>
+            <td class="m">gnomon_adaptive vs opencode</td>
+            <td>Solve rate</td>
+            <td class="r">5 vs 1 (both1=3, both0=21)</td>
+            <td class="r">0.2188</td>
+            <td>2× solve rate; directional (n=30 underpowered for α=0.05)</td>
+          </tr>
+          <tr>
+            <td class="m">gnomon_adaptive vs gnomon_default</td>
+            <td>Solve rate</td>
+            <td class="r">4 vs 0 (both1=4, both0=22)</td>
+            <td class="r">0.1250</td>
+            <td>4–0 discordant wins; zero regressions on <code>adaptive</code></td>
+          </tr>
+          <tr>
+            <td class="m">gnomon_adaptive vs opencode</td>
+            <td>Dup. count (task)</td>
+            <td class="r">12 fewer / 8 fewer (10 ties)</td>
+            <td class="r">0.5034</td>
+            <td>Sign test ignores magnitude (101–150 vs 0–3 on spirals)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="box ok">
+      <strong class="title">Direct Answer to the Mistral Follow-Up Question</strong>
+      <strong>Devstral-2507 (Mistral dense 24B, UD-IQ2_M)</strong> emitted clean tool JSON (<strong>12/12</strong> Suite A, 0 malformed) and solved <strong>1/6</strong> on <code>gnomon_adaptive</code> (<code>git-leak-recovery</code>) vs <strong>0/6</strong> on both <code>gnomon_default</code> and <code>opencode</code> — but at 21.7 tok/s dense 2-bit is too degraded for reliable coding. Prefer <code>Q4_K_M</code>, sparse MoE 2-bit (<code>Qwen4-35B-A3B</code>), or cloud <code>mistral-5-flash</code> / <code>mistral-large-4</code> (30/30 &amp; 28/30 in v0.6.20).
+    </div>
+  </div>
+  <div class="footer">
+    <span><strong>Gnomon Harness</strong> · Multi-Family 2-Bit Study</span>
+    <span>Raw archive: <code>benchmarks/results/qwen4-2bit-harness-2026-12-23/</code> · Page 1 of 2</span>
+  </div>
+</section>
+
+<!-- ==================== PAGE 2 ==================== -->
+<section class="page p2">
+  <div class="page-inner">
+    <div>
+      <div class="eyebrow">
+        <span>SECTION 2 · FULL PER-MODEL TABLES, LOOPS &amp; DISCLOSURES</span>
+        <span class="tag">NVIDIA GB10 · LLAMA-SERVER BUILD 4278 · CTX 32768</span>
+      </div>
+      <h2>Complete Model × Harness Matrix &amp; Failure Modes</h2>
+      <p class="lead">
+        Full results across all <strong>102 Docker TB 2.1 cells</strong> (5 × 2-bit families + <code>Q4_K_M</code> 4-bit control) and <strong>144 Suite A single-turn probes</strong>, plus the exact list of every runaway loop cell (<code>dup ≥ 10</code>: <strong>11/11 in <code>opencode</code>, 0/66 in Gnomon</strong>).
+      </p>
+    </div>
+
+    <div>
+      <h3>3. Per-Model × Arm Breakdown (102 Real Docker TB 2.1 Cells) <span class="sub">Qwen4 = 180s deadline · 4 new = 150s</span></h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Model (Arch / Quant / DL)</th>
+            <th>Arm</th>
+            <th class="r">Solved</th>
+            <th class="r">Calls</th>
+            <th class="r">Dup (%)</th>
+            <th class="r">Mal</th>
+            <th class="r">Err</th>
+            <th class="r">Tokens (Cache)</th>
+            <th class="r">Wall</th>
+            <th class="r">Decode</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="hi">
+            <td class="m"><strong>Qwen4-35B-A3B</strong> (IQ2, MoE)</td>
+            <td class="m"><strong>gnomon_adaptive</strong></td>
+            <td class="r"><span class="win">5/6 (83.3%)</span></td>
+            <td class="r">86</td>
+            <td class="r">9 (10.5%)</td>
+            <td class="r">1</td>
+            <td class="r"><span class="win">0</span></td>
+            <td class="r">693,307 (88.9%)</td>
+            <td class="r">488.7s</td>
+            <td class="r">61.0 t/s</td>
+          </tr>
+          <tr>
+            <td class="m">Qwen4-35B-A3B (IQ2, MoE)</td>
+            <td class="m">gnomon_default</td>
+            <td class="r">3/6 (50.0%)</td>
+            <td class="r">93</td>
+            <td class="r">8 (8.6%)</td>
+            <td class="r">0</td>
+            <td class="r">1</td>
+            <td class="r">870,598 (92.0%)</td>
+            <td class="r"><strong>474.2s</strong></td>
+            <td class="r">60.8 t/s</td>
+          </tr>
+          <tr>
+            <td class="m">Qwen4-35B-A3B (IQ2, MoE)</td>
+            <td class="m">opencode 1.18.32</td>
+            <td class="r">3/6 (50.0%)</td>
+            <td class="r">100</td>
+            <td class="r"><span class="acc">33 (33.0%)</span></td>
+            <td class="r">0</td>
+            <td class="r">1</td>
+            <td class="r">1,113,264 (96.4%)</td>
+            <td class="r">765.5s</td>
+            <td class="r">59.4 t/s</td>
+          </tr>
+          <tr>
+            <td class="m">Qwen4-35B-A3B (Q4_K_M ctrl)</td>
+            <td class="m">gnomon_default</td>
+            <td class="r">3/6 (50.0%)</td>
+            <td class="r">88</td>
+            <td class="r"><span class="win">0 (0.0%)</span></td>
+            <td class="r">1</td>
+            <td class="r">1</td>
+            <td class="r">755,873 (92.8%)</td>
+            <td class="r"><strong>571.5s</strong></td>
+            <td class="r">53.1 t/s</td>
+          </tr>
+          <tr>
+            <td class="m">Qwen4-35B-A3B (Q4_K_M ctrl)</td>
+            <td class="m">opencode 1.18.32</td>
+            <td class="r"><strong>4/6 (66.7%)</strong></td>
+            <td class="r">94</td>
+            <td class="r"><span class="acc">22 (23.4%)</span></td>
+            <td class="r">0</td>
+            <td class="r">2</td>
+            <td class="r">965,453 (96.1%)</td>
+            <td class="r">965.6s</td>
+            <td class="r">52.0 t/s</td>
+          </tr>
+          <tr class="hi">
+            <td class="m"><strong>Gemma4-26B-A4B</strong> (IQ2, MoE)</td>
+            <td class="m"><strong>gnomon_adaptive</strong></td>
+            <td class="r"><span class="win">2/6 (33.3%)</span></td>
+            <td class="r">85</td>
+            <td class="r">12 (14.1%)</td>
+            <td class="r">2</td>
+            <td class="r">1</td>
+            <td class="r"><strong>392,311</strong> (87.9%)</td>
+            <td class="r"><strong>400.7s</strong></td>
+            <td class="r"><strong>70.7 t/s</strong></td>
+          </tr>
+          <tr>
+            <td class="m">Gemma4-26B-A4B (IQ2, MoE)</td>
+            <td class="m">gnomon_default</td>
+            <td class="r">1/6 (16.7%)</td>
+            <td class="r">113</td>
+            <td class="r">14 (12.4%)</td>
+            <td class="r">1</td>
+            <td class="r">2</td>
+            <td class="r">833,977 (90.7%)</td>
+            <td class="r">434.1s</td>
+            <td class="r">68.9 t/s</td>
+          </tr>
+          <tr class="hi-warm">
+            <td class="m">Gemma4-26B-A4B (IQ2, MoE)</td>
+            <td class="m">opencode 1.18.32</td>
+            <td class="r">1/6 (16.7%)</td>
+            <td class="r">441</td>
+            <td class="r"><span class="acc">392 (88.9%)</span></td>
+            <td class="r">0</td>
+            <td class="r">2</td>
+            <td class="r">4,867,343 (98.6%)</td>
+            <td class="r">1,022.5s</td>
+            <td class="r">64.1 t/s</td>
+          </tr>
+          <tr class="hi">
+            <td class="m"><strong>Devstral-2507</strong> (IQ2, 24B)</td>
+            <td class="m"><strong>gnomon_adaptive</strong></td>
+            <td class="r"><span class="win">1/6 (16.7%)</span></td>
+            <td class="r">124</td>
+            <td class="r">8 (6.5%)</td>
+            <td class="r">0</td>
+            <td class="r">3</td>
+            <td class="r">717,100 (95.1%)</td>
+            <td class="r">679.0s</td>
+            <td class="r">21.9 t/s</td>
+          </tr>
+          <tr>
+            <td class="m">Devstral-2507 (IQ2, 24B)</td>
+            <td class="m">gnomon_default</td>
+            <td class="r">0/6 (0.0%)</td>
+            <td class="r">82</td>
+            <td class="r">2 (2.4%)</td>
+            <td class="r">0</td>
+            <td class="r">0</td>
+            <td class="r">528,283 (88.6%)</td>
+            <td class="r"><strong>468.9s</strong></td>
+            <td class="r">21.6 t/s</td>
+          </tr>
+          <tr>
+            <td class="m">Devstral-2507 (IQ2, 24B)</td>
+            <td class="m">opencode 1.18.32</td>
+            <td class="r">0/6 (0.0%)</td>
+            <td class="r">39</td>
+            <td class="r">1 (2.6%)</td>
+            <td class="r">0</td>
+            <td class="r">2</td>
+            <td class="r">253,981 (95.5%)</td>
+            <td class="r">618.0s</td>
+            <td class="r">21.5 t/s</td>
+          </tr>
+          <tr>
+            <td class="m">Qwen3.5-9B (IQ2, 9B dense)</td>
+            <td class="m">gnomon_adaptive</td>
+            <td class="r">0/6 (0.0%)</td>
+            <td class="r">73</td>
+            <td class="r"><strong>6 (8.2%)</strong></td>
+            <td class="r">1</td>
+            <td class="r">7</td>
+            <td class="r"><strong>361,677</strong> (87.8%)</td>
+            <td class="r"><strong>479.3s</strong></td>
+            <td class="r">55.4 t/s</td>
+          </tr>
+          <tr>
+            <td class="m">Qwen3.5-9B (IQ2, 9B dense)</td>
+            <td class="m">gnomon_default</td>
+            <td class="r">0/6 (0.0%)</td>
+            <td class="r">79</td>
+            <td class="r">12 (15.2%)</td>
+            <td class="r">1</td>
+            <td class="r">7</td>
+            <td class="r">387,396 (84.2%)</td>
+            <td class="r">521.3s</td>
+            <td class="r">55.8 t/s</td>
+          </tr>
+          <tr class="hi-warm">
+            <td class="m">Qwen3.5-9B (IQ2, 9B dense)</td>
+            <td class="m">opencode 1.18.32</td>
+            <td class="r">0/6 (0.0%)</td>
+            <td class="r">343</td>
+            <td class="r"><span class="acc">280 (81.6%)</span></td>
+            <td class="r">0</td>
+            <td class="r">4</td>
+            <td class="r">4,914,488 (98.5%)</td>
+            <td class="r">1,039.8s</td>
+            <td class="r">52.7 t/s</td>
+          </tr>
+          <tr>
+            <td class="m">Llama3.1-8B (IQ2, 8B dense)</td>
+            <td class="m">gnomon_adaptive</td>
+            <td class="r">0/6 (0.0%)</td>
+            <td class="r">30</td>
+            <td class="r">5 (16.7%)</td>
+            <td class="r">0</td>
+            <td class="r">0</td>
+            <td class="r">93,745 (86.3%)</td>
+            <td class="r"><strong>197.2s</strong></td>
+            <td class="r">60.7 t/s</td>
+          </tr>
+          <tr>
+            <td class="m">Llama3.1-8B (IQ2, 8B dense)</td>
+            <td class="m">gnomon_default</td>
+            <td class="r">0/6 (0.0%)</td>
+            <td class="r">20</td>
+            <td class="r">3 (15.0%)</td>
+            <td class="r">0</td>
+            <td class="r">2</td>
+            <td class="r"><strong>59,335</strong> (75.0%)</td>
+            <td class="r">381.4s</td>
+            <td class="r">60.1 t/s</td>
+          </tr>
+          <tr>
+            <td class="m">Llama3.1-8B (IQ2, 8B dense)</td>
+            <td class="m">opencode 1.18.32</td>
+            <td class="r">0/6 (0.0%)</td>
+            <td class="r">25</td>
+            <td class="r">7 (28.0%)</td>
+            <td class="r">1</td>
+            <td class="r">0</td>
+            <td class="r">163,116 (90.7%)</td>
+            <td class="r">339.7s</td>
+            <td class="r">56.1 t/s</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div>
+      <h3>4. Every Runaway Loop Cell (dup ≥ 10) — 11 / 11 Occurred in opencode <span class="sub">0 / 66 in Gnomon</span></h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Task</th>
+            <th class="c">Pass</th>
+            <th class="r">Calls</th>
+            <th class="r">Duplicate Calls (%)</th>
+            <th class="r">Tokens</th>
+            <th class="r">Wall</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="hi-warm"><td class="m">Gemma4-26B-A4B-UD-IQ2_M</td><td class="m">vulnerable-secret</td><td class="c">0</td><td class="r">156</td><td class="r"><span class="acc">150 (96.2%)</span></td><td class="r">1,500,592</td><td class="r">179.8s</td></tr>
+          <tr class="hi-warm"><td class="m">Qwen3.5-9B-UD-IQ2_M</td><td class="m">vulnerable-secret</td><td class="c">0</td><td class="r">149</td><td class="r"><span class="acc">143 (96.0%)</span></td><td class="r">1,943,188</td><td class="r">180.4s</td></tr>
+          <tr class="hi-warm"><td class="m">Gemma4-26B-A4B-UD-IQ2_M</td><td class="m">sqlite-db-truncate</td><td class="c">0</td><td class="r">121</td><td class="r"><span class="acc">109 (90.1%)</span></td><td class="r">1,213,931</td><td class="r">180.0s</td></tr>
+          <tr class="hi-warm"><td class="m">Qwen3.5-9B-UD-IQ2_M</td><td class="m">git-leak-recovery</td><td class="c">0</td><td class="r">115</td><td class="r"><span class="acc">108 (93.9%)</span></td><td class="r">1,867,948</td><td class="r">184.7s</td></tr>
+          <tr class="hi-warm"><td class="m">Gemma4-26B-A4B-UD-IQ2_M</td><td class="m">git-leak-recovery</td><td class="c">1*</td><td class="r">116</td><td class="r"><span class="acc">101 (87.1%)</span></td><td class="r">1,688,488</td><td class="r">182.0s</td></tr>
+          <tr><td class="m">Qwen4-35B-A3B-UD-IQ2_M</td><td class="m">regex-log</td><td class="c">0</td><td class="r">43</td><td class="r">33 (76.7%)</td><td class="r">493,648</td><td class="r">215.4s</td></tr>
+          <tr><td class="m">Qwen4-35B-A3B-Q4_K_M (4-bit)</td><td class="m">cancel-async-tasks</td><td class="c">0</td><td class="r">30</td><td class="r">22 (73.3%)</td><td class="r">290,076</td><td class="r">222.9s</td></tr>
+          <tr><td class="m">Gemma4-26B-A4B-UD-IQ2_M</td><td class="m">cancel-async-tasks</td><td class="c">0</td><td class="r">24</td><td class="r">18 (75.0%)</td><td class="r">233,838</td><td class="r">193.9s</td></tr>
+          <tr><td class="m">Qwen3.5-9B-UD-IQ2_M</td><td class="m">cancel-async-tasks</td><td class="c">0</td><td class="r">20</td><td class="r">16 (80.0%)</td><td class="r">191,278</td><td class="r">189.5s</td></tr>
+          <tr><td class="m">Gemma4-26B-A4B-UD-IQ2_M</td><td class="m">regex-log</td><td class="c">0</td><td class="r">18</td><td class="r">14 (77.8%)</td><td class="r">178,965</td><td class="r">189.5s</td></tr>
+          <tr><td class="m">Qwen3.5-9B-UD-IQ2_M</td><td class="m">sqlite-db-truncate</td><td class="c">0</td><td class="r">23</td><td class="r">12 (52.2%)</td><td class="r">352,855</td><td class="r">181.4s</td></tr>
+        </tbody>
+      </table>
+      <p style="font-size:6.1pt;color:var(--muted);margin-top:2px;">*<code>Gemma4</code> passed <code>git-leak-recovery</code> on <code>opencode</code> only after 101 duplicate calls and 1.69M tokens.</p>
+    </div>
+
+    <div class="two-col">
+      <div>
+        <h3>5. Suite A Probe (144 Rows) <span class="sub">12 cases × 2 samplers</span></h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th class="r">t=0</th>
+              <th class="r">t=.2 pp=1</th>
+              <th class="r">Mal</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="hi"><td class="m">Devstral-2507 IQ2</td><td class="r"><strong>12/12</strong></td><td class="r"><strong>12/12</strong></td><td class="r">0/0</td></tr>
+            <tr class="hi"><td class="m">Gemma4-26B-A4B IQ2</td><td class="r"><strong>12/12</strong></td><td class="r"><strong>12/12</strong></td><td class="r">0/0</td></tr>
+            <tr><td class="m">Qwen3.5-9B IQ2</td><td class="r">11/12</td><td class="r"><strong>12/12</strong></td><td class="r">1/0</td></tr>
+            <tr><td class="m">Qwen4-35B-A3B IQ2</td><td class="r">11/12</td><td class="r">11/12</td><td class="r">0/0</td></tr>
+            <tr><td class="m">Qwen4-35B-A3B Q4_K_M</td><td class="r">11/12</td><td class="r">10/12</td><td class="r">0/0</td></tr>
+            <tr><td class="m">Llama3.1-8B IQ2</td><td class="r">9/12</td><td class="r">8/12</td><td class="r">0/0</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <h3>6. Task Matrix (def / adap / oc) <span class="sub">6 TB 2.1 tasks</span></h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th class="c">rx</th>
+              <th class="c">sq</th>
+              <th class="c">gt</th>
+              <th class="c">vs</th>
+              <th class="c">lg</th>
+              <th class="c">ca</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="hi"><td class="m">Qwen4 IQ2</td><td class="c m">0/0/0</td><td class="c m">0/1/0</td><td class="c m">0/1/1</td><td class="c m">1/1/1</td><td class="c m">1/1/1</td><td class="c m">1/1/0</td></tr>
+            <tr><td class="m">Qwen4 Q4</td><td class="c m">0/-/1</td><td class="c m">0/-/0</td><td class="c m">1/-/1</td><td class="c m">1/-/1</td><td class="c m">1/-/1</td><td class="c m">0/-/0</td></tr>
+            <tr><td class="m">Devstral IQ2</td><td class="c m">0/0/0</td><td class="c m">0/0/0</td><td class="c m">0/1/0</td><td class="c m">0/0/0</td><td class="c m">0/0/0</td><td class="c m">0/0/0</td></tr>
+            <tr><td class="m">Gemma4 IQ2</td><td class="c m">0/0/0</td><td class="c m">0/0/0</td><td class="c m">0/0/1</td><td class="c m">0/0/0</td><td class="c m">1/1/0</td><td class="c m">0/1/0</td></tr>
+            <tr><td class="m">Qwen3.5 IQ2</td><td class="c m">0/0/0</td><td class="c m">0/0/0</td><td class="c m">0/0/0</td><td class="c m">0/0/0</td><td class="c m">0/0/0</td><td class="c m">0/0/0</td></tr>
+            <tr><td class="m">Llama3.1 IQ2</td><td class="c m">0/0/0</td><td class="c m">0/0/0</td><td class="c m">0/0/0</td><td class="c m">0/0/0</td><td class="c m">0/0/0</td><td class="c m">0/0/0</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="box warn">
+      <strong class="title">Honest Methodological Disclosures</strong>
+      <ul class="tight">
+        <li><strong>Deadline difference:</strong> <code>Qwen4-35B-A3B</code> ran at <code>180s</code> deadline; the 4 new families ran at <code>150s</code>. The <code>n=24</code> 150s-only slice reproduces the exact same pattern (<code>3/24</code> vs <code>1/24</code>, <code>80.2%</code> dup on <code>opencode</code>).</li>
+        <li><strong>Timeouts vs errors:</strong> <code>opencode</code>'s external 180s cap tripped <code>timed_out=true</code> on <code>13/30</code> 2-bit cells. Gnomon's internal deadline exited cleanly (<code>timed_out=false</code>), logging some aborts/errors under <code>errors</code> (<code>12</code> default, <code>11</code> adaptive vs <code>9</code> opencode; <code>Qwen3.5-9B</code> alone logged 7 per Gnomon arm).</li>
+        <li><strong>Malformed calls &amp; small <code>n</code>:</strong> Gnomon logged slightly more malformed calls (<code>4</code> adaptive, <code>2</code> default vs <code>1</code> opencode — all &lt;1%). Solve-rate lift (<code>8/30</code> vs <code>4/30</code>) is directional (<code>p=0.2188</code>), not yet <code>p&lt;0.05</code>. Only wall time reaches <code>p=0.0161</code>.</li>
+        <li><strong>Q4_K_M scope &amp; dense 2-bit confound:</strong> <code>Q4_K_M</code> was run on <code>default</code> + <code>opencode</code> only. Dense <code>8B–9B</code> <code>0/18</code> results reflect 2-bit capacity loss, not 4-bit/full-precision capability. <strong>Secret scan:</strong> <code>0</code> leaked credentials across all archived JSONL &amp; scripts.</li>
+      </ul>
+    </div>
+
+    <div class="box acc">
+      <strong class="title">Bottom-Line Recommendation</strong>
+      Use <strong>larger sparse MoE <code>UD-IQ2_M</code> quants</strong> (like <code>Qwen4-35B-A3B</code> or <code>Gemma4-26B-A4B</code>) rather than dense 8B–9B 2-bit, run them under <strong><code>gnomon init --preset adaptive</code></strong> (<strong>2× solve rate, 5× fewer tokens, 18× fewer dup calls, 0 runaway loops, <code>p = 0.0161</code> faster</strong>), and enable <strong>hybrid escalation (<code>carry = "handover"</code>)</strong> when local 2-bit weights hit their reasoning ceiling.
+    </div>
+  </div>
+  <div class="footer">
+    <span><strong>Gnomon Harness</strong> · Multi-Family 2-Bit Report</span>
+    <span>Report: <code>REPORT_MULTI_2BIT.md</code> · Runners: <code>run_2bit_bench.py</code>, <code>run_multi_2bit.py</code> · Page 2 of 2</span>
+  </div>
+</section>
+
+</body>
+</html>
