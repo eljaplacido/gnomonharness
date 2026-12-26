@@ -27,6 +27,7 @@ const S = {
   setup: null,
   checks: {},
   checkRev: {},
+  posture: {},
   tables: {},
   loading: false,
   live: { attached: false, status: null, events: [], connected: false, draft: "", sending: false, error: "", abortCtrl: null },
@@ -507,6 +508,10 @@ function doneNote(d) {
     case "endpoint.test": return `${exit}: ${d.exit === 0 ? "it answered" : d.exit === 10 ? "not tested" : "it did not answer"}.`;
     case "init": return d.exit === 0 ? `${exit}: .gnomon/ created. The project is on the list.` : `${exit}: nothing was created.`;
     case "guard.install": return d.exit === 0 ? `${exit}: the hook was written. Commit it, or run \`gnomon guard install ${d.command.split(" ")[3] || "<harness>"} --write --local\` in a terminal to keep it out of git.` : `${exit}: the hook was not written.`;
+    case "security.test": return d.json && typeof d.json.passed === "number" ? `${exit}: ${d.json.passed}/${d.json.total} security checks passed.` : exit;
+    case "chaos.run": return d.json && typeof d.json.faults_announced === "number" ? `${exit}: ${d.json.faults_announced}/${d.json.faults} faults announced, ${d.json.silent_failures ?? 0} silent failures.` : exit;
+    case "compliance.run": return `${exit}: compliance report ready.`;
+    case "dataflow.run": return `${exit}: dataflow report ready.`;
     case "proposal.accept": return d.exit === 0 ? `${exit}: written. The surface hash changed; it applies from the next session. Decided in-process by the function \`gnomon proposals accept\` uses.` : `${exit}: nothing was written.`;
     case "proposal.reject": return d.exit === 0 ? `${exit}: rejected; .gnomon/ is untouched.` : `${exit}: not rejected.`;
     case "setup.pull": return d.job ? "Downloading: progress is on the Setup screen." : exit;
@@ -2164,7 +2169,7 @@ function harnessPanel(d) {
   const rows = d.harnesses || [];
   const p = P();
   if (!p || !p.hasSurface) return null;
-  const HNAME = { "claude-code": "Claude Code", opencode: "opencode", cursor: "Cursor" };
+  const HNAME = { "claude-code": "Claude Code", opencode: "opencode", cursor: "Cursor", codex: "Codex", "qwen-code": "Qwen Code", copilot: "Copilot" };
   return h("section", { class: "panel", "aria-labelledby": "gh-h" },
     h("h2", { id: "gh-h", text: "Govern other coding agents here" }),
     h("p", { class: "lede", text: "gnomon guard puts this project's rules in front of another harness's tool calls. It writes that harness's own hook file, names the file before it does, and asks first." }),
@@ -2422,9 +2427,10 @@ function governanceScreen(d) {
   const a = d.audit;
   return [
     header("Governance", "What the policy allowed, and what it stopped",
-      "gnomon's tools check every call against the rules in .gnomon/ before it runs, `gnomon guard` asks the same of another harness, and `gnomon check` judges a change afterwards. All three write to the hash-chained trail this page reads.",
+      "gnomon's tools check every call against the rules in .gnomon/ before it runs, gnomon guard asks the same of another harness, and gnomon check judges a change afterwards. All three write to the hash-chained trail this page reads.",
       h("a", { class: "btn big primary", href: "#run-h", text: "Check a change" })),
     checkPanel(),
+    posturePanel(d),
     h("section", { "aria-labelledby": "map-h" },
       h("div", { class: "sechead" }, h("h2", { id: "map-h", text: "The policy, and what each rule stopped" }),
         h("span", { class: "muted small", text: `${fmtN(totalRefused)} refused by a named rule · ${fmtN(d.unnamed.count)} with none named · ${fmtN(d.approvals.approved)} approved, ${fmtN(d.approvals.declined)} declined at the gate` })),
@@ -2459,10 +2465,98 @@ function governanceScreen(d) {
         : h("p", { class: "empty", text: "No `gnomon check` verdicts recorded in this project." })),
     h("section", { "aria-labelledby": "guard-h" },
       h("h2", { id: "guard-h", text: "Guard another coding agent" }),
-      h("p", { class: "lede", text: "`gnomon guard` decides another harness's tool calls against this same policy, before they run. Each button is the command that prints its hook; add --write to install it." }),
+      h("p", { class: "lede", text: "gnomon guard decides another harness's tool calls against this same policy, before they run. Each button asks first and writes that harness's hook file." }),
       h("div", { class: "row" },
-        ["claude-code", "opencode", "cursor"].map((x) => actionButton("guard.install", { "claude-code": "Claude Code", opencode: "OpenCode", cursor: "Cursor" }[x], { fill: { harness: x } })))),
+        ["claude-code", "opencode", "cursor", "codex", "qwen-code", "copilot"].map((x) =>
+          actionButton("guard.install", { "claude-code": "Claude Code", opencode: "OpenCode", cursor: "Cursor", codex: "Codex", "qwen-code": "Qwen Code", copilot: "Copilot" }[x], { fill: { harness: x } })))),
   ];
+}
+function posturePanel(d) {
+  const pid = S.pid;
+  const bag = S.posture[pid] || {};
+  const mcp = d.mcp_servers || [];
+  const proxies = d.proxy_endpoints || [];
+  const runBtn = (action, label) => h("button", {
+    type: "button",
+    class: "btn",
+    text: label,
+    onClick: () => runPosture(action, pid),
+  });
+  return h("section", { class: "panel", "aria-labelledby": "posture-h" },
+    h("h2", { id: "posture-h", text: "Security, compliance & posture" }),
+    h("p", { class: "muted small", text: "Read-only checks run against this project (chaos runs in an isolated scratch directory). Declared MCP servers and loopback proxy endpoints are read straight from .gnomon/." }),
+    h("div", { class: "twocol" },
+      h("div", null,
+        h("h3", { text: "Declared MCP servers" }),
+        mcp.length
+          ? h("div", { class: "tablebox" }, h("table", null,
+            h("thead", null, h("tr", null, ["Server", "Transport", "Target"].map((x) => h("th", { scope: "col", text: x })))),
+            h("tbody", null, mcp.map((m) => h("tr", null,
+              h("th", { scope: "row", text: m.name }),
+              h("td", { text: m.transport }),
+              h("td", { class: "mono small", text: m.url || m.command || "–" }))))))
+          : h("p", { class: "muted small", text: "No MCP servers declared in tools.toml." })),
+      h("div", null,
+        h("h3", { text: "Loopback proxy endpoints" }),
+        proxies.length
+          ? h("div", { class: "tablebox" }, h("table", null,
+            h("thead", null, h("tr", null, ["Endpoint", "URL", "Region"].map((x) => h("th", { scope: "col", text: x })))),
+            h("tbody", null, proxies.map((ep) => h("tr", null,
+              h("th", { scope: "row", text: ep.name }),
+              h("td", { class: "mono small", text: ep.url }),
+              h("td", { text: ep.region || "undeclared" }))))))
+          : h("p", { class: "muted small", text: "No endpoints declare proxy = true." }))),
+    h("div", { class: "row" },
+      runBtn("security.test", "Run security tests"),
+      runBtn("compliance.run", "Run compliance"),
+      runBtn("dataflow.run", "Inspect dataflow"),
+      runBtn("chaos.run", "Run chaos suite")),
+    ["security.test", "compliance.run", "dataflow.run", "chaos.run"].map((k) => (bag[k] ? postureResult(k, bag[k]) : null)));
+}
+async function runPosture(name, pid = S.pid) {
+  const r = await perform(name, {}, { pid });
+  if (!r) return;
+  S.posture[pid] = { ...(S.posture[pid] || {}), [name]: r };
+  render();
+}
+function postureResult(name, r) {
+  if (r.failed) return h("p", { class: "problem", text: `${name}: ${r.error}` });
+  const j = r.json;
+  if (!j) return h("div", { class: "panel sunk" }, h("p", { class: "status" }, mark(r.exit === 0), h("strong", { text: `${name} · exit ${r.exit}` })), h("pre", { class: "well", text: r.output || r.stderr || "" }));
+  if (name === "security.test") {
+    const nc = Array.isArray(j.not_covered) ? j.not_covered.length : 0;
+    return h("div", { class: "panel sunk" },
+      h("p", { class: "status" }, mark(r.exit === 0),
+        h("span", null, h("strong", { text: "Security tests" }), ` · exit ${r.exit} · ${fmtN(j.passed)}/${fmtN(j.total)} passed${nc ? ` · ${nc} not covered` : ""}`)));
+  }
+  if (name === "chaos.run") {
+    const sf = j.silent_failures ?? 0;
+    return h("div", { class: "panel sunk" },
+      h("p", { class: "status" }, mark(r.exit === 0 && sf === 0),
+        h("span", null, h("strong", { text: "Chaos suite" }), ` · exit ${r.exit} · ${fmtN(j.faults_announced)}/${fmtN(j.faults)} faults announced · ${fmtN(j.cases_fired)}/${fmtN(j.cases)} cases fired · ${fmtN(sf)} silent failures`)));
+  }
+  if (name === "compliance.run") {
+    const controls = Array.isArray(j.controls) ? j.controls : [];
+    const counts = controls.reduce((acc, c) => {
+      const k = c.status || c.state || "other";
+      acc[k] = (acc[k] || 0) + 1;
+      return acc;
+    }, {});
+    const summary = Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(" · ") || `${controls.length} controls`;
+    return h("div", { class: "panel sunk" },
+      h("p", { class: "status" }, mark(r.exit === 0),
+        h("span", null, h("strong", { text: "Compliance" }), ` · exit ${r.exit} · ${summary}`)));
+  }
+  const dests = Array.isArray(j.destinations) ? j.destinations : [];
+  return h("div", { class: "panel sunk" },
+    h("p", { class: "status" }, mark(r.exit === 0),
+      h("span", null, h("strong", { text: "Dataflow" }), ` · exit ${r.exit} · ${plural(dests.length, "destination")}`)),
+    dests.length
+      ? h("ul", { class: "clauses" }, dests.map((x) => h("li", null,
+        h("span", { class: "c" },
+          h("span", null, h("strong", { text: x.name || x.endpoint || x.kind || "destination" }), x.region_source ? ` · region: ${x.region_source}` : ""),
+          x.note ? h("span", { class: "muted small", text: x.note }) : null))))
+      : null);
 }
 function trustPanel(tr) {
   const status = { default: "Grants nothing beyond gnomon's defaults: never asks", trusted: `Trusted (${tr.via === "store:covered" ? "no looser than a surface trusted here" : tr.via})`, untrusted: "Not trusted: a terminal session asks; a headless run is clamped to the defaults" }[tr.status];
