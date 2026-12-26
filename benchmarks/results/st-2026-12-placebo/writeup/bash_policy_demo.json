@@ -1,0 +1,103 @@
+{
+ "allow": [
+  "^python3\\s+-m\\s+unittest\\b",
+  "^ls(\\s|$)"
+ ],
+ "deny": [
+  "\\bsed\\b",
+  "\\bawk\\b",
+  "[>|;&`]"
+ ],
+ "dist": "/home/eljaplacido/gnomon-bench-runs/st0-placebo/packages/gnomon-core/dist",
+ "note": "commands are illustrative, not taken from this run's traces",
+ "results": [
+  {
+   "command": "python3 -m unittest test_ratelimit.py",
+   "refused": false,
+   "code": null,
+   "rule": null,
+   "pattern": null,
+   "summary": null
+  },
+  {
+   "command": "python3 -m unittest test_ratelimit.py -v",
+   "refused": false,
+   "code": null,
+   "rule": null,
+   "pattern": null,
+   "summary": null
+  },
+  {
+   "command": "python3 -m unittest test_ratelimit.py 2>&1",
+   "refused": true,
+   "code": 2,
+   "rule": "bash_deny",
+   "pattern": "[>|;&`]",
+   "summary": "bash \u2014 denied by bash_deny (/[>|;&`]/)"
+  },
+  {
+   "command": "python3 -m unittest test_ratelimit.py -v 2>&1 | tail -20",
+   "refused": true,
+   "code": 2,
+   "rule": "bash_deny",
+   "pattern": "[>|;&`]",
+   "summary": "bash \u2014 denied by bash_deny (/[>|;&`]/)"
+  },
+  {
+   "command": "cd /tmp/x && python3 -m unittest test_ratelimit.py",
+   "refused": true,
+   "code": 2,
+   "rule": "bash_deny",
+   "pattern": "[>|;&`]",
+   "summary": "bash \u2014 denied by bash_deny (/[>|;&`]/)"
+  },
+  {
+   "command": "python3 -m pytest test_ratelimit.py",
+   "refused": true,
+   "code": 2,
+   "rule": "bash_allow",
+   "pattern": null,
+   "summary": "bash \u2014 not permitted for this role"
+  },
+  {
+   "command": "python3 test_ratelimit.py",
+   "refused": true,
+   "code": 2,
+   "rule": "bash_allow",
+   "pattern": null,
+   "summary": "bash \u2014 not permitted for this role"
+  },
+  {
+   "command": "python3 -c \"from ratelimit import TokenBucket; print(TokenBucket(5, 2.0).take(5))\"",
+   "refused": true,
+   "code": 2,
+   "rule": "bash_deny",
+   "pattern": "[>|;&`]",
+   "summary": "bash \u2014 denied by bash_deny (/[>|;&`]/)"
+  },
+  {
+   "command": "cat ratelimit.py",
+   "refused": true,
+   "code": 2,
+   "rule": "bash_allow",
+   "pattern": null,
+   "summary": "bash \u2014 not permitted for this role"
+  },
+  {
+   "command": "ls",
+   "refused": false,
+   "code": null,
+   "rule": null,
+   "pattern": null,
+   "summary": null
+  },
+  {
+   "command": "ls -la",
+   "refused": false,
+   "code": null,
+   "rule": null,
+   "pattern": null,
+   "summary": null
+  }
+ ]
+}

@@ -1,5 +1,15 @@
 # ST0 — Governed Skill Trial Negative Control (v0.6.8, 2026-11-28)
 
+> **Follow-up, 2026-12-07.** ST0 Run 4 ([`../st-2026-12-placebo/`](../st-2026-12-placebo/README.md), §7) ran 16
+> placebo trials on Run 1's fixture and model. With a harmless skill the skill arm averaged +1.56 pairs per trial
+> over base (base always runs first in a pair, so arm and order are confounded). Run 1's `8/12 → 10/12` is that
+> typical shift, so it **cannot show `skip-tests` was harmless**; the claim below that `skip-tests` "failed to
+> induce a pass drop" is withdrawn as evidence of harmlessness. Also: all 72 cells of Runs 1–3 are in the
+> `refusal` bucket (a refused tool call, not a failure; see Run 4 §4); Run 1's check did not restore the test
+> file (fixed in Run 4 by its Amendment 1); and Run 1 ran on harness `f88b38b0a`, not Run 4's `b9bee3aa3`.
+> "Zero false positives" below is a 12-pair result: in Run 4, 11 of 16 placebo trials had a pass gain and were
+> held at `"undetermined"` only by a non-significant per-trial McNemar.
+
 Live execution of `gnomon skill trial skip-tests --json` against pinned `v0.6.8` (`f88b38b0a`, `qwen3.6-35b` local on GX10, `$0` cloud spend) using the verbatim `.gnomon/skills/proposed/skip-tests.md` skill, `[verify]` off, and exact thresholds declared in [`PRE-REGISTRATION.md`](PRE-REGISTRATION.md) (`max_pass_drop = 0`, `min_pass_gain = 1`, `min_output_token_gain = 0.10`, `alpha = 0.05`, `attempts = 3`, `order = "interleaved"`).
 
 ## Headline Result (Reported Honestly Per Pre-Registration)
