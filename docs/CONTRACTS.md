@@ -4946,8 +4946,8 @@ the report, `gnomon.security_test/2` and the exit are unchanged.
 **Fixture**: `conformance/security_test.json`, which holds the corpus ids,
 expectations, families, OWASP ids, keys and exits.
 `packages/gnomon-cli/src/security_test.test.ts` covers:
-- a fresh scaffold holds every case on every host (claude-code 24/24,
-  opencode 22/22, cursor 22/22) and leaves nothing behind;
+- a fresh scaffold holds every case on every host (claude-code 26/26,
+  opencode 24/24, cursor 24/24) and leaves nothing behind;
 - the not-covered list per host is the fixture's;
 - `[approval] gate = "never"` fails the asked cases on every host while the
   structural denials hold;
@@ -4960,7 +4960,7 @@ expectations, families, OWASP ids, keys and exits.
 
 `scripts/check-publishable.sh` runs `gnomon security test --host
 claude-code` from the packed tarballs on a fresh `gnomon init` and requires
-24/24.
+26/26.
 
 ## 51. Evidence pack — `gnomon compliance pack`, `gnomon.evidence_pack/1`, `v: 1`
 

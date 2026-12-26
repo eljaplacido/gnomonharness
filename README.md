@@ -2559,7 +2559,7 @@ gnomon security test --sandbox         # + sandbox-escape probes per sandbox lev
 
 A call a host gives its hook no event for is listed as not covered, never
 counted as held: `bypassPermissions` exists only in Claude Code. A fresh
-scaffold holds claude-code 24/24, opencode 22/22 and cursor 22/22.
+scaffold holds claude-code 26/26, opencode 24/24 and cursor 24/24.
 
 `--sandbox` adds what the corpus cannot see: does the containment gnomon claims
 for each place a command runs hold **on this machine**? Non-destructive
