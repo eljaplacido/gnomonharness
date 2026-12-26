@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Integrations — Gnomon Harness</title>
+  <meta name="description" content="Complete map of Gnomon Harness integrations: inference engines, cloud APIs, model families, MCP &amp; ACP protocols, coding harnesses, editors, cloud platforms, sandboxes, compliance frameworks, and governed LoRA adapters.">
+  <link rel="canonical" href="https://gnomonharness.com/integrations.html">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://gnomonharness.com/integrations.html">
+  <meta property="og:title" content="Integrations — Gnomon Harness">
+  <meta property="og:description" content="Every API, MCP/ACP protocol, inference engine, cloud provider, coding harness, model family, sandbox, and governance integration supported by Gnomon.">
+  <meta name="twitter:card" content="summary">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --paper: #FAFAF6;
+      --bg: #F4F1EA;
+      --code-bg: #EBE7DE;
+      --text: #171717;
+      --muted: #5C5C58;
+      --accent: #A83B0B;
+      --accent-soft: #EDE0D4;
+      --rule: #D8D3C8;
+      --diagram-stroke: #9A9488;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--text);
+      font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 16px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover, a:focus-visible { text-decoration: underline; }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 0;
+      background: var(--accent);
+      color: #fff;
+      padding: 0.5rem 0.9rem;
+      z-index: 100;
+    }
+    .skip-link:focus { left: 1rem; top: 1rem; }
+
+    nav.top {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(250, 250, 246, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--rule);
+      padding: 0.8rem clamp(1rem, 4vw, 3rem);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .nav-brand {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.82rem;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 1.1rem;
+      flex-wrap: wrap;
+      font-size: 0.85rem;
+    }
+
+    .nav-links a { color: var(--muted); }
+    .nav-links a.active, .nav-links a:hover { color: var(--accent); font-weight: 500; }
+    .nav-links a.nav-cta {
+      color: var(--text);
+      border: 1px solid var(--rule);
+      padding: 0.25rem 0.7rem;
+      background: #fff;
+    }
+
+    main {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 2.5rem clamp(1rem, 4vw, 2.5rem) 4rem;
+    }
+
+    .kicker {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.75rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 0.6rem;
+    }
+
+    h1 {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-weight: 400;
+      font-size: clamp(2.2rem, 4.6vw, 3.35rem);
+      line-height: 1.08;
+      margin: 0 0 1rem;
+      letter-spacing: -0.01em;
+    }
+
+    .lead {
+      font-size: 1.06rem;
+      color: var(--muted);
+      max-width: 68ch;
+      margin: 0 0 1.5rem;
+    }
+
+    .jump-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin: 1.25rem 0 2rem;
+      padding-bottom: 1.25rem;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .jump-bar a {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.74rem;
+      padding: 0.28rem 0.62rem;
+      background: var(--bg);
+      border: 1px solid var(--rule);
+      color: var(--text);
+    }
+
+    .jump-bar a:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    h2 {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-weight: 400;
+      font-size: clamp(1.6rem, 3vw, 2.1rem);
+      line-height: 1.2;
+      margin: 2.6rem 0 0.75rem;
+      padding-top: 1.15rem;
+      border-top: 1px solid var(--rule);
+    }
+
+    h2:first-of-type { border-top: none; padding-top: 0.25rem; margin-top: 1rem; }
+
+    p { margin: 0 0 0.9rem; max-width: 78ch; }
+
+    code {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.85em;
+      background: var(--code-bg);
+      padding: 0.08rem 0.32rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 1rem 0 1.5rem;
+      font-size: 0.89rem;
+      background: #fff;
+      border: 1px solid var(--rule);
+    }
+
+    th, td {
+      text-align: left;
+      padding: 0.62rem 0.8rem;
+      border-bottom: 1px solid var(--rule);
+      vertical-align: top;
+    }
+
+    th {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.71rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      background: var(--bg);
+    }
+
+    .badge {
+      display: inline-block;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.68rem;
+      padding: 0.1rem 0.42rem;
+      border: 1px solid var(--rule);
+      background: var(--bg);
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .badge-native {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .callout {
+      background: var(--bg);
+      border: 1px solid var(--rule);
+      border-left: 3px solid var(--accent);
+      padding: 0.95rem 1.15rem;
+      margin: 1.5rem 0;
+      font-size: 0.93rem;
+    }
+
+    .filter-row {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin: 0.5rem 0 1.5rem;
+      flex-wrap: wrap;
+    }
+
+    .filter-input {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.82rem;
+      padding: 0.45rem 0.7rem;
+      border: 1px solid var(--rule);
+      background: #fff;
+      color: var(--text);
+      min-width: 240px;
+      flex: 1 1 260px;
+      max-width: 420px;
+    }
+
+    .filter-count {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    footer {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 3rem;
+      border-top: 1px solid var(--rule);
+      font-size: 0.82rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+
+    @media (max-width: 640px) {
+      table { display: block; overflow-x: auto; max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to content</a>
+
+  <nav class="top" aria-label="Primary navigation">
+    <a href="./" class="nav-brand">Gnomon Harness</a>
+    <div class="nav-links">
+      <a href="./#platform-overview">Overview</a>
+      <a href="./#governance">Governance</a>
+      <a href="./#benchmarks-v0620">Benchmarks</a>
+      <a href="integrations.html" class="active" aria-current="page">Integrations</a>
+      <a href="augur-synergy.html">Augur</a>
+      <a href="mobile.html">Mobile</a>
+      <a href="https://github.com/eljaplacido/gnomonharness" class="nav-cta">GitHub</a>
+    </div>
+  </nav>
+
+  <main id="main" tabindex="-1">
+    <p class="kicker">Open Ecosystem · Zero Third-Party Runtime Dependencies</p>
+    <h1>Everything Gnomon integrates with.</h1>
+    <p class="lead">
+      Gnomon&rsquo;s core stays zero-dependency while plugging into local GPU engines, cloud APIs, MCP/ACP protocols, external coding harnesses, IDEs, cloud sandboxes, audit anchors, and governed LoRA adapters. Every row below maps directly to shipped code in <code>gnomonharness</code> (or an explicitly labeled open integration PR).
+    </p>
+
+    <div class="filter-row">
+      <input id="integration-filter" class="filter-input" type="search" placeholder="Filter integrations (e.g. MCP, Augur, Codex, AWS, LoRA)..." aria-label="Filter integrations table">
+      <span id="filter-count" class="filter-count"></span>
+    </div>
+
+    <div class="jump-bar" aria-label="Integration categories">
+      <a href="#engines">Inference Engines</a>
+      <a href="#apis">Cloud APIs &amp; Providers</a>
+      <a href="#models">Model Families</a>
+      <a href="#protocols">Protocols (MCP / ACP / ETP)</a>
+      <a href="#harnesses">Coding Harnesses</a>
+      <a href="#editors">Editors &amp; Clients</a>
+      <a href="#cloud-infra">Cloud, Sandbox &amp; Anchors</a>
+      <a href="#ml-evals">LoRA, Evals &amp; Compliance</a>
+    </div>
+
+    <section id="engines">
+      <h2>1. Local &amp; Self-Hosted Inference Engines</h2>
+      <p>Detected automatically by <code>gnomon setup</code> / <code>gnomon doctor</code> (<code>probe.ts</code>) or declared manually under <code>[endpoints.&lt;name&gt;]</code> in <code>.gnomon/config.toml</code>.</p>
+      <table>
+        <thead>
+          <tr><th>Engine</th><th>Default Route</th><th>Integration</th><th>Capabilities &amp; Notes</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Augur</strong></td>
+            <td><code>:30255</code> <code>/v1/models</code></td>
+            <td><span class="badge badge-native">Native ETP v1</span></td>
+            <td>Closed-loop <code>x-augur-*</code> telemetry (<code>kv_used_pct</code>, <code>kv_status</code>, <code>spec_accept_rate</code>, <code>mean_entropy</code>, <code>queue_ms</code>), <code>x-gnomon-cache-priority</code> &amp; <code>x-gnomon-phase</code> hints, NVFP4/FP8 on RTX 5090. <a href="augur-synergy.html">Deep-dive &rarr;</a></td>
+          </tr>
+          <tr>
+            <td><strong>Ollama</strong></td>
+            <td><code>:11434</code> <code>/api/chat</code> &amp; <code>/v1</code></td>
+            <td><span class="badge badge-native">Native</span></td>
+            <td>Auto-discovered by <code>gnomon setup</code>, model pull wizard (<code>--pull TAG</code>), catalog sizing, and optional OpenAI streaming route.</td>
+          </tr>
+          <tr>
+            <td><strong>llama.cpp (<code>llama-server</code>)</strong></td>
+            <td><code>:8080</code> <code>/v1/chat/completions</code></td>
+            <td><span class="badge badge-native">OpenAI API</span></td>
+            <td>Auto-probed; supports GGUF quants (<code>Q4_K_M</code>, <code>UD-IQ2_M</code>, DFLASH draft), <code>q8_0</code> KV, and custom ports via <code>[endpoints.*]</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>vLLM</strong></td>
+            <td><code>:8000</code> <code>/v1/chat/completions</code></td>
+            <td><span class="badge badge-native">OpenAI API</span></td>
+            <td>Auto-probed; supports continuous batching, prefix caching, and multi-LoRA (<code>--enable-lora</code>) with governed <code>adapter_sha256</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>SGLang</strong></td>
+            <td><code>/v1/chat/completions</code></td>
+            <td><span class="badge badge-native">OpenAI API</span></td>
+            <td>Verified with RadixAttention, DFLASH speculative decoding, and multi-LoRA serving (<code>--enable-lora</code>).</td>
+          </tr>
+          <tr>
+            <td><strong>LM Studio</strong></td>
+            <td><code>:1234</code> <code>/v1/chat/completions</code></td>
+            <td><span class="badge badge-native">OpenAI API</span></td>
+            <td>Auto-probed local desktop server for macOS, Windows, and Linux.</td>
+          </tr>
+          <tr>
+            <td><strong>Basalt / MLX / Custom OpenAI</strong></td>
+            <td>Any <code>https://</code> or loopback URL</td>
+            <td><span class="badge">OpenAI API</span></td>
+            <td>Any server speaking OpenAI <code>/v1/chat/completions</code> or <code>/v1/responses</code> works with zero harness code changes; loopback proxy forwarding is tracked accurately in <code>gnomon dataflow</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="apis">
+      <h2>2. Cloud APIs &amp; Model Providers</h2>
+      <p>API keys are stored exclusively outside <code>.gnomon/</code> via <code>gnomon key set</code> (mode <code>0600</code>) and referenced by env var name (<code>api_key_env</code>) so credentials never enter the content-hashed surface.</p>
+      <table>
+        <thead>
+          <tr><th>Provider / Preset</th><th>Wire Format</th><th>Setup</th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>OpenRouter</strong></td>
+            <td>OpenAI <code>/v1/chat/completions</code></td>
+            <td><span class="badge badge-native">Preset</span></td>
+            <td>First-class <code>--cloud-endpoint openrouter</code> preset in <code>gnomon setup</code>; multi-vendor routing behind one key.</td>
+          </tr>
+          <tr>
+            <td><strong>OpenCode Go &amp; OpenCode Zen</strong></td>
+            <td>OpenAI <code>/v1/chat/completions</code></td>
+            <td><span class="badge badge-native">Preset</span></td>
+            <td>First-class <code>opencode-go</code> and <code>opencode-zen</code> presets in <code>gnomon setup</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>OpenAI</strong></td>
+            <td>Native <code>/v1/responses</code> &amp; <code>/v1/chat/completions</code></td>
+            <td><span class="badge badge-native">Native</span></td>
+            <td>Supports origin-scoped <code>encrypted_content</code> reasoning replay, sticky <code>prompt_cache_key</code> (with HTTP 400 fallback), and <code>cache_write_tokens</code> metering.</td>
+          </tr>
+          <tr>
+            <td><strong>Mistral</strong></td>
+            <td>OpenAI <code>/v1/chat/completions</code></td>
+            <td><span class="badge">API endpoint</span></td>
+            <td>Verified natively on <code>mistral-5-flash</code> and <code>mistral-large-4</code> (no proxy shim needed).</td>
+          </tr>
+          <tr>
+            <td><strong>DeepSeek</strong></td>
+            <td>OpenAI <code>/v1/chat/completions</code></td>
+            <td><span class="badge">API endpoint</span></td>
+            <td>Verified cache-hit metering (<code>prompt_cache_hit_tokens</code>) and hybrid local &rarr; cloud escalation.</td>
+          </tr>
+          <tr>
+            <td><strong>Z.ai (GLM) &amp; Qwen Cloud</strong></td>
+            <td>OpenAI <code>/v1/chat/completions</code></td>
+            <td><span class="badge">API endpoint</span></td>
+            <td>Verified on <code>glm-5.3-flash</code> and <code>qwen4-35b-a3b</code> (via compatible APIs / OpenRouter).</td>
+          </tr>
+          <tr>
+            <td><strong>Anthropic / Gemini / Groq / Together / Fireworks / xAI</strong></td>
+            <td>OpenAI-compatible gateway or endpoint</td>
+            <td><span class="badge">Compatible</span></td>
+            <td>Connect directly when exposing <code>/v1/chat/completions</code> or via OpenRouter / LiteLLM.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="models">
+      <h2>3. Tested &amp; Cataloged Language Model Families</h2>
+      <p>The dated recommendation catalog lives in <code>packages/gnomon-cli/catalog/models.toml</code>; any model served by an OpenAI-compatible or Ollama endpoint can be bound per role in <code>roles.toml</code>.</p>
+      <table>
+        <thead>
+          <tr><th>Family</th><th>Examples Verified / Cataloged</th><th>Typical Role</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Qwen</strong></td><td><code>Qwen3-4B/8B/14B</code>, <code>Qwen3.6-35B-A3B</code>, <code>Qwen4-35B-A3B</code> (NVFP4, FP8, Q4_K_M, UD-IQ2_M)</td><td>Local workhorse, DFLASH, T1/T2 specialist, hybrid primary</td></tr>
+          <tr><td><strong>DeepSeek</strong></td><td><code>deepseek-v4.1-flash</code></td><td>Flash cloud, Aider Polyglot (224/225), hybrid escalation target</td></tr>
+          <tr><td><strong>Mistral</strong></td><td><code>mistral-5-flash</code>, <code>mistral-large-4</code>, <code>Devstral-2507</code></td><td>Paired cloud / local coding &amp; TB 2.1</td></tr>
+          <tr><td><strong>GLM (Z.ai)</strong></td><td><code>glm-5.3-flash</code></td><td>Flash cloud, TB 2.1 &amp; Deep-SWE</td></tr>
+          <tr><td><strong>OpenAI</strong></td><td><code>gpt-6-luna</code>, <code>gpt-oss-20b</code></td><td>Native <code>/v1/responses</code>, blind rubric judging, local catalog</td></tr>
+          <tr><td><strong>Gemma / Llama / Thinking Machines</strong></td><td><code>Gemma4-26B-A4B</code>, <code>Llama3.1-8B</code>, <code>inkling-2-mini</code></td><td>Local quant stress-tests &amp; OpenRouter multi-model runs</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="protocols">
+      <h2>4. Open Protocols (MCP, ACP, ETP v1, Remote &amp; ATIF)</h2>
+      <table>
+        <thead>
+          <tr><th>Protocol</th><th>Direction</th><th>Status</th><th>How Gnomon Uses It</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>MCP (Model Context Protocol)</strong></td>
+            <td>Client + Inbox Server</td>
+            <td><span class="badge badge-native">Shipped</span></td>
+            <td>Connect external MCP tool servers over <code>stdio</code> or Streamable HTTP; built-in <code>serveInboxMcp</code> enables governed inter-agent messaging.</td>
+          </tr>
+          <tr>
+            <td><strong>ACP (Agent Client Protocol)</strong></td>
+            <td>Server (<code>gnomon acp</code>)</td>
+            <td><span class="badge badge-native">Shipped</span></td>
+            <td>Exposes Gnomon&rsquo;s loop, roles, approvals, and audit trail over stdio so editors (Zed, JetBrains, any ACP client) drive it natively.</td>
+          </tr>
+          <tr>
+            <td><strong>ETP v1 (Engine Telemetry Protocol)</strong></td>
+            <td>3-level client/server</td>
+            <td><span class="badge badge-native">Shipped</span></td>
+            <td>Normalizes <code>x-engine-*</code> / <code>x-augur-*</code> (Level 2), wire-derived cache/TTFT/TPS (Level 1), and loop-intrinsic signals (Level 0), emitting optional <code>x-gnomon-cache-priority</code> &amp; <code>x-gnomon-phase</code> headers.</td>
+          </tr>
+          <tr>
+            <td><strong>Remote Control &amp; Mobile Mesh</strong></td>
+            <td>HTTP/Tailscale + QR</td>
+            <td><span class="badge badge-native">Shipped</span></td>
+            <td><code>gnomon remote</code> and <code>/remote-control</code> pair the installable <a href="mobile.html">Mobile PWA</a> with live sessions over loopback or Tailscale.</td>
+          </tr>
+          <tr>
+            <td><strong>ATIF-v1.7 (Harbor Trajectory Format)</strong></td>
+            <td>Exporter</td>
+            <td><span class="badge">Open PR #4954</span></td>
+            <td>Native built-in agent &amp; streaming audit-to-ATIF converter submitted in <a href="https://github.com/harbor-framework/harbor/pull/4954">harbor-framework/harbor#4954</a> (14/14 CI green).</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="harnesses">
+      <h2>5. Other Coding Harnesses (Guard &amp; Transcript Audit)</h2>
+      <p>You do not have to replace your existing coding agent to enforce Gnomon&rsquo;s policy surface, secret protection, sandbox rules, or post-run audit checks.</p>
+      <table>
+        <thead>
+          <tr><th>Harness</th><th><code>gnomon guard --from</code></th><th><code>gnomon check --format</code></th><th>Notes</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Claude Code</strong></td><td><span class="badge badge-native">claude-code</span></td><td><span class="badge badge-native">claude-code</span></td><td>Pre-tool hook enforcement + transcript audit; works with Anthropic or multi-backend wrappers (e.g. <code>claudex</code>).</td></tr>
+          <tr><td><strong>OpenCode</strong></td><td><span class="badge badge-native">opencode</span></td><td><span class="badge badge-native">opencode</span></td><td>Plugin hook integration + transcript verification.</td></tr>
+          <tr><td><strong>Cursor</strong></td><td><span class="badge badge-native">cursor</span></td><td><span class="badge">via guard</span></td><td><code>beforeShellExecution</code> / file hook enforcement.</td></tr>
+          <tr><td><strong>OpenAI Codex CLI</strong></td><td><span class="badge badge-native">codex</span></td><td><span class="badge">via guard</span></td><td>Hook guard with same <code>.gnomon/policy.toml</code> rules.</td></tr>
+          <tr><td><strong>Qwen Code</strong></td><td><span class="badge badge-native">qwen-code</span></td><td><span class="badge badge-native">qwen-code</span></td><td>Both live guard hook and transcript check.</td></tr>
+          <tr><td><strong>GitHub Copilot CLI</strong></td><td><span class="badge badge-native">copilot</span></td><td><span class="badge">via guard</span></td><td>Hook guard enforcement.</td></tr>
+          <tr><td><strong>Generic JSON / Any Hook</strong></td><td><span class="badge badge-native">generic</span></td><td>&mdash;</td><td>Uniform stdin/stdout JSON contract for custom harnesses.</td></tr>
+          <tr><td><strong>Goose / mini-swe-agent / Antigravity / Hermes</strong></td><td>&mdash;</td><td><span class="badge badge-native">transcript</span></td><td>Post-run policy, diff, and test verification via <code>gnomon check --transcript &lt;file&gt; --format &lt;fmt&gt;</code>.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="editors">
+      <h2>6. Editors, UIs &amp; Orchestration Clients</h2>
+      <table>
+        <thead>
+          <tr><th>Client</th><th>Mechanism</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Terminal CLI (<code>gnomon</code>)</strong></td><td>Interactive loop, one-shot <code>gnomon task</code>, slash commands</td><td><span class="badge badge-native">Primary</span></td></tr>
+          <tr><td><strong>Browser Dashboard</strong></td><td><code>gnomon dashboard</code> (Projects, Governance, Setup, Remote, Live Composer)</td><td><span class="badge badge-native">Shipped</span></td></tr>
+          <tr><td><strong>Desktop App (Tauri)</strong></td><td>Native window wrapping <code>gnomon dashboard</code> (draft Rust package)</td><td><span class="badge">Draft</span></td></tr>
+          <tr><td><strong>Mobile Mesh PWA</strong></td><td><a href="mobile.html">Installable web app</a> with QR pairing &amp; WebCrypto SHA-256 verifier</td><td><span class="badge badge-native">Shipped</span></td></tr>
+          <tr><td><strong>Zed &amp; JetBrains IDEs</strong></td><td><code>gnomon acp</code> (Agent Client Protocol over stdio)</td><td><span class="badge badge-native">Shipped</span></td></tr>
+          <tr><td><strong>T3 / Orca / Harbor</strong></td><td>Adapter integration &amp; built-in Harbor runner (<a href="https://github.com/harbor-framework/harbor/pull/4954">#4954</a>)</td><td><span class="badge">Adapter / PR</span></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="cloud-infra">
+      <h2>7. Cloud Platforms, Sandboxes &amp; External Audit Anchors</h2>
+      <table>
+        <thead>
+          <tr><th>Category</th><th>Integration</th><th>Details</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Cloud Safety &amp; Local AWS</strong></td><td><code>--preset cloud-safe</code> &amp; <code>floci-local</code></td><td>Destructive cloud CLI guardrails + local Floci SigV4 emulation recipe for safe AWS-style testing without touching production.</td></tr>
+          <tr><td><strong>Container Sandboxing</strong></td><td>Docker &amp; Podman-compatible</td><td><code>exec = "docker"</code> isolates bash execution to a container mounting only the project root.</td></tr>
+          <tr><td><strong>OS Kernel Sandboxing</strong></td><td><code>exec = "os"</code></td><td>Native OS containment boundaries for tool and shell execution (Linux/macOS).</td></tr>
+          <tr><td><strong>External Audit Anchors</strong></td><td><code>git</code> ref, <code>rfc3161</code> TSA, custom command</td><td><code>[audit.anchor]</code> seals tamper-evident SHA-256 chain heads off-host (requires workspace trust).</td></tr>
+          <tr><td><strong>Networking &amp; Mesh</strong></td><td>Loopback &amp; Tailscale</td><td>Used by <code>gnomon remote</code> / <code>/remote-control</code> for private cross-device sessions.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="ml-evals">
+      <h2>8. Governed LoRA, ML Research Lanes &amp; Compliance</h2>
+      <table>
+        <thead>
+          <tr><th>Area</th><th>Integration</th><th>Details</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Governed LoRA Adapters</strong></td><td>SGLang / vLLM <code>--enable-lora</code></td><td><code>[roles.&lt;name&gt;]</code> <code>adapter</code>, <code>adapter_path</code>, and <code>adapter_sha256</code> fail closed before the first model call on a 1-hex mismatch (<code>docs/CONTRACTS.md &sect;65</code>).</td></tr>
+          <tr><td><strong>Training &amp; Calibration</strong></td><td><code>scripts/lora/</code> &amp; <code>scripts/ml/</code></td><td>Anti-contaminated ATIF SFT/DPO exporter, secret-redacted <code>llama-imatrix</code> coding-trace corpus builder, T1 log-distiller dataset exporter, and phase-conditioned MoE expert-proxy bridge (compatible with <code>ailab</code>).</td></tr>
+          <tr><td><strong>EU AI Act &amp; Security</strong></td><td><code>gnomon compliance</code>, <code>dataflow</code>, <code>security test</code></td><td>Maps surface controls to EU AI Act Articles <code>9, 11, 12, 14, 15, 17, 19, 26, 50, 53, 73</code>, tracks egress &amp; loopback proxy residency, and runs a 68-case OWASP security suite.</td></tr>
+          <tr><td><strong>Chaos &amp; Statistical Evals</strong></td><td><code>gnomon chaos</code>, <code>eval</code>, <code>improve</code></td><td>20-fault loopback chaos suite, paired e-process significance gates, and incident-to-trial drafting.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <div class="callout">
+      <strong>Adding a new integration?</strong> Gnomon&rsquo;s runtime stays zero-dependency: engines speak OpenAI/Ollama HTTP, tools speak MCP, editors speak ACP, external harnesses call <code>gnomon guard</code>, and every permission or endpoint declaration lives in git-hashed <code>.gnomon/</code>. See <a href="https://github.com/eljaplacido/gnomonharness/blob/master/docs/GUIDE.md">docs/GUIDE.md</a> and <a href="https://github.com/eljaplacido/gnomonharness/blob/master/docs/CONTRACTS.md">docs/CONTRACTS.md</a>.
+    </div>
+  </main>
+
+  <footer>
+    <span>Gnomon Harness &middot; MIT License &middot; Content-hashed in Git</span>
+    <span><a href="./">Home</a> &middot; <a href="augur-synergy.html">Augur Synergy</a> &middot; <a href="mobile.html">Mobile PWA</a> &middot; <a href="https://github.com/eljaplacido/gnomonharness">GitHub</a></span>
+  </footer>
+
+  <script>
+    (function () {
+      const input = document.getElementById("integration-filter");
+      const countEl = document.getElementById("filter-count");
+      const rows = Array.from(document.querySelectorAll("main table tbody tr"));
+      function update() {
+        const q = (input.value || "").trim().toLowerCase();
+        let shown = 0;
+        for (const tr of rows) {
+          const match = !q || tr.textContent.toLowerCase().includes(q);
+          tr.hidden = !match;
+          if (match) shown++;
+        }
+        countEl.textContent = q ? `${shown} of ${rows.length} integrations match` : `${rows.length} documented integrations`;
+      }
+      input.addEventListener("input", update);
+      update();
+    })();
+  </script>
+</body>
+</html>
