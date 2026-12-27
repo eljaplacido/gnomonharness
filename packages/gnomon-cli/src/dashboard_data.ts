@@ -34,6 +34,8 @@ import {
   loadTrust,
   harnessBuild,
   isLocalEndpoint,
+  listEndpoints,
+  resolveEndpoint,
   endpointClass,
   classifyRefusal,
   verifyTrail,
@@ -892,6 +894,28 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
     tail = records.slice(-6).map((r) => ({ seq: r.seq, kind: str(r.kind), hash: typeof r.hash === "string" ? r.hash : null }));
   }
   const checks = trails.flatMap((t) => t.checks).reverse().slice(0, 50);
+  const mcp_servers = Object.entries(config.tools?.mcp_servers ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, def]) => {
+      const transport = (def.transport ?? "stdio").toLowerCase();
+      return {
+        name,
+        transport,
+        ...(def.command ? { command: def.command } : {}),
+        ...(Array.isArray(def.args) ? { args_count: def.args.length } : {}),
+        ...(def.url ? { url: def.url } : {}),
+        ...(def.api_key_env ? { api_key_env: def.api_key_env } : {}),
+        ...(Array.isArray(def.env) ? { env_count: def.env.length } : {}),
+      };
+    });
+  const proxy_endpoints = listEndpoints(config)
+    .map((name) => ({ name, ep: resolveEndpoint(config, name) }))
+    .filter(({ ep }) => ep.proxy === true)
+    .map(({ name, ep }) => ({
+      name,
+      url: ep.url,
+      region: typeof ep.region === "string" && ep.region.trim() ? ep.region.trim() : null,
+    }));
   return {
     rules,
     unnamed: { count: unnamed.length, examples: unnamed.slice(-5).reverse().map(example) },
@@ -901,6 +925,8 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
     ),
     guard_allowed: trails.reduce((n, t) => n + t.guard_allowed, 0),
     checks,
+    mcp_servers,
+    proxy_endpoints,
     audit: {
       enabled: settings.enabled,
       dir: relativeTo(p.root, dir),

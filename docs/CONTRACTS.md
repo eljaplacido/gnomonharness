@@ -1867,7 +1867,11 @@ text only in `raw`.
 | `proposal.accept` | `proposals accept <id> --dir <dir>` (shown; run IN-PROCESS, §58) | `enabled`: applies a proposal's diff to `.gnomon/`; the confirmation shows the exact diff and the paths | `required` |
 | `proposal.reject` | `proposals reject <id> <inbox> --dir <dir>` (shown; run IN-PROCESS, §58) | `enabled`: marks a proposal rejected; `.gnomon/` untouched | `required` |
 | `init` | `init --dir <dir>` | `enabled`: never `--force`; 409 where a `.gnomon/` exists; may name a directory not on the list with `dir` (the only path the page sends): an absolute path whose real path is a directory inside the home directory, not home itself, not under a hidden top-level directory of it (`~/.config`, `~/.ssh`, `~/.local`), with no `.gnomon/` (400 otherwise); the confirmation shows the real path, and the directory joins the list for this run | `required` |
-| `guard.install` | `guard install <harness> --write --dir <dir>` | `enabled`: `<harness>` is `claude-code`, `opencode` or `cursor`; the confirmation names the file written | `required` |
+| `guard.install` | `guard install <harness> --write --dir <dir>` | `enabled`: `<harness>` is `claude-code`, `opencode`, `cursor`, `codex`, `qwen-code` or `copilot`; the confirmation names the file written | `required` |
+| `security.test` | `security test --json --dir <dir>` | `enabled`: read-only policy/guard security test suite | `none` |
+| `chaos.run` | `chaos --json` | `enabled`: isolated scratch-directory fault-injection suite | `none` |
+| `compliance.run` | `compliance --json --dir <dir>` | `enabled`: read-only compliance control report | `none` |
+| `dataflow.run` | `compliance dataflow --json --dir <dir>` | `enabled`: read-only destination & residency report (including `proxy = true` disclosure) | `none` |
 
 A state is `enabled` (runs now) or `planned` (shown, disabled, with the
 command it will run). Any action other than `audit.verify` and `doctor.scan`

@@ -101,7 +101,7 @@ async function extras() {
   extraCache.set(pid, { at: Date.now(), out });
   return out;
 }
-const HNAME = { "claude-code": "Claude Code", opencode: "opencode", cursor: "Cursor" };
+const HNAME = { "claude-code": "Claude Code", opencode: "opencode", cursor: "Cursor", codex: "Codex", "qwen-code": "Qwen Code", copilot: "Copilot" };
 const when = (ts) => (ts ? String(ts).replace("T", " ").slice(0, 16) : "");
 
 /** Every entry the palette can run. An action is perform(): a write opens the server's confirmation. */
@@ -128,6 +128,10 @@ function buildItems(ex) {
   items.push({ group: "Actions", label: "Add a project (gnomon init)…", keys: "init add project directory", hint: "asks first", title: "gnomon init --dir <directory>", run: () => go("setup", S.pid, "init") });
   act("Actions", "Scan this machine", "doctor.scan", {});
   act("Actions", "Verify the audit trail", "audit.verify", {}, { needsSurface: true });
+  act("Actions", "Run security tests", "security.test", {}, { needsSurface: true });
+  act("Actions", "Run compliance report", "compliance.run", {}, { needsSurface: true });
+  act("Actions", "Inspect dataflow residency", "dataflow.run", {}, { needsSurface: true });
+  act("Actions", "Run chaos fault-injection suite", "chaos.run", {});
   act("Actions", "Run a check against HEAD~1", "check.run", { rev: "HEAD~1" }, { needsSurface: true });
   act("Actions", "Trust this surface…", "trust.grant", {}, { needsSurface: true });
   act("Actions", "Revoke trust for this project…", "trust.revoke", {}, { needsSurface: true });
