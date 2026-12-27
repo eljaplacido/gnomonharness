@@ -7,6 +7,7 @@ beside them. No build step.
 | File | What it is |
 |---|---|
 | `index.html` | The landing page (OS/arch-aware Desktop download, CLI copy bar, measurements, limits, release notes). Fonts from Google Fonts; everything else inline. |
+| `integrations.html` | Dedicated Integrations tab/page listing verified inference engines, cloud APIs, model families, MCP/ACP/ETP v1 protocols, coding harnesses, editors, sandboxes, cloud safety, and governed LoRA integrations. |
 | `augur-synergy.html` | Dedicated architecture & benchmark deep-dive on Gnomon × Augur closed-loop inference telemetry and RTX 5090 results. |
 | `mobile.html` | Installable Gnomon Mobile PWA (`gnomon remote` QR pairing, phone hardware scan, offline conformal scorer & WebCrypto SHA-256 verifier). |
 | `manifest.webmanifest`, `sw.js`, `icon-mobile.svg` | Web App Manifest, offline service worker (scoped strictly to mobile PWA assets), and vector app icon. |
