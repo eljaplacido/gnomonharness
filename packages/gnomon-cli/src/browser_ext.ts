@@ -25,8 +25,15 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
+
+// `node:http` is loaded lazily when a broker/relay runs, not at import: in a
+// bundle every static import is hoisted to startup, and on Node 22 `node:http`
+// alone pulls in tls, http2, zlib and undici (startup_budget.test.ts).
+const loadHttp = (): typeof import("node:http") =>
+  createRequire(import.meta.url)("node:http") as typeof import("node:http");
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -654,7 +661,7 @@ export async function startBrowserMcpBroker(opts: {
     }
   };
 
-  const server = createServer(async (req, res) => {
+  const server = loadHttp().createServer(async (req, res) => {
     // Reject any browser webpage / DNS-rebinding origin immediately.
     if (req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined) {
       sendJson(res, 403, { error: "browser origins forbidden on local bridge broker" });
@@ -882,7 +889,7 @@ function brokerRequest(
 ): Promise<{ status: number; data: Record<string, unknown> }> {
   return new Promise((resolveReq, reject) => {
     const payload = body !== undefined ? JSON.stringify(body) : undefined;
-    const req = httpRequest(
+    const req = loadHttp().request(
       {
         hostname: "127.0.0.1",
         port: session.port,
