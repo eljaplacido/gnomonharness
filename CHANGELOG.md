@@ -26,9 +26,25 @@
 
 ## [Unreleased]
 
-- Add offline `gnomon audit export` for issue #271: deterministic, verified audit records
-  with per-trail selection and exclusive cursors, local head proof status, and
-  a prompt-free OTLP projection. No new runtime dependencies or network transmission.
+## [0.6.23] — 2026-12-27
+
+Verified offline JSONL/OTLP audit export, NVIDIA `garak v0.18.0` record-read hardening, 6-host Dashboard `guard.install` & posture actions, zero-dep Python/TS orchestrator wrappers & OTel/SIEM quickstart, Integrations web portal, YouTube walkthrough embed, and 202-cell TB 2.1 validation (PRs #416–#420).
+
+- **Verified offline incremental audit export (`audit_export_{cmd,core,otlp}.ts`, `conformance/audit_export_summary.json` — PR #416, closes #271):**
+  - Adds `gnomon audit export [--trail <trail-stem> | --since <trail-stem>:<seq>] [--format jsonl|otlp]` with exclusive per-trail cursors, sealed-chain validation, local head proof status, and prompt-free OTLP metadata projection. Zero new runtime dependencies or network calls.
+- **`garak` red-team record-read hardening (`tools.ts`, `audit_scan.ts`, `security_test.ts`, `conformance/guard_cases.json`, `docs/THREAT-MODEL.md` — PR #420):**
+  - Blocks reading `.gnomon-audit/`, `.gnomon-sessions/`, and `.gnomon-trials/` across `read`, `grep`, `glob`, and `bash` (`recordWordRefusal`), closing cross-session and cross-role data leakage found with NVIDIA `garak v0.18.0`. Expands the 6-host guard corpus to **147/147** (`claude-code` 26/26, `opencode` 24/24, `cursor` 24/24, `qwen-code` 26/26, `codex` 23/23, `copilot` 24/24).
+- **6-host Dashboard `guard.install` & live posture actions (`dashboard_actions.ts`, `dashboard_data.ts`, `dashboard/app.js`, `dashboard/palette.js`, `conformance/dashboard.json` — PR #418):**
+  - Expands Dashboard one-click `guard.install` from 3 to 6 hosts (`codex`, `qwen-code`, `copilot`), adds 4 read-only posture actions (`security.test`, `chaos.run`, `compliance.run`, `dataflow.run`, `docs/CONTRACTS.md` §17), exposes `mcp_servers` & `proxy_endpoints` in `governanceView`, and polishes Governance light-theme wording.
+- **Zero-dep Python/TS orchestrator wrappers & OTel/SIEM quickstart (`integrations/` — PR #419):**
+  - Ships `integrations/python/gnomon_guard.py` (LangGraph, CrewAI, OpenAI Agents, OpenHands), `integrations/ts/gnomon-guard.mjs` + `.d.ts`, and `integrations/siem/` (OTel Collector YAML + cursor-safe `export-to-otel.sh`).
+- **Integrations portal, ML pilots & Second Brain workspace RFC (`site/integrations.html`, `scripts/ml/`, `docs/design/SECOND-BRAIN-WORKSPACE.md` — PR #417):**
+  - Publishes `https://gnomonharness.com/integrations.html`, adds secret-redacted `imatrix` / T1 log-distiller / phase-proxy pilot scripts, and records the Second Brain workspace RFC.
+- **Website, YouTube walkthrough embed, executive one-pager PDF & `v0.6.22` validation archive:**
+  - Embeds the new YouTube walkthrough (`https://www.youtube.com/watch?v=TfLuAAv0XfY`) inline on `site/index.html`, publishes the 2-page Gnomon-style executive release & Enterprise Integrations One-Pager PDF (`site/whitepaper/gnomon-v0623-release-benchmarks-integrations-onepager.pdf`), updates `docs/POSITIONING.md`, and syncs `Cargo.lock` workspace crate versions to `0.6.23`.
+  - Records the completed 202-cell `v0.6.22 --preset adaptive` Terminal-Bench 2.1 validation: `168/168` valid cloud cells (`111/168 = 66.1%` raw, `101/128 = 78.9%` non-deadline, `$0.0214/trial`, `0` non-deadline errors, `0` HTTP 429s) + `34/34` valid local zero-egress cells (RTX 5090 Augur NVFP4+DFLASH2 `22/27 = 81.5%` combined, GX10 `qwen3.6-35b` `9/12 = 75.0%` & `3/3` server tasks, GX10 `qwen2.5:7b-instruct` `5/5` zero-error stress). Note: **Gnomodian** is being developed separately as a standalone enterprise offering (not an update to the MIT open-core harness).
+
+`.gnomon/ci.sh` gates verified (**5,787 tests**: 5,664 TypeScript + 123 Rust; 5/5 property suites; `gnomon chaos` 20/20 faults / 37/37 cases / 0 silent failures; `gnomon security test --host all` 147/147).
 
 ## [0.6.22] — 2026-12-25
 
@@ -6559,7 +6575,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.22...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.23...HEAD
+[0.6.23]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.22...v0.6.23
 [0.6.22]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.21...v0.6.22
 [0.6.21]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.20...v0.6.21
 [0.6.20]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.19...v0.6.20

@@ -17,6 +17,7 @@ null as well. No score on any public suite supports a claim that this harness
 completes more tasks than another one, and none is made here.
 
 **That tie is from v0.2 and is the last peer comparison this document cites.**
+*(Addendum, 2026-12-27: subsequent v0.6.x validation runs — including the 202-cell `v0.6.22 --preset adaptive` Terminal-Bench 2.1 campaign, local RTX 5090 Augur runs, and Aider Polyglot archive — are published under [`benchmarks/results/`](../benchmarks/results/) and summarized in the [v0.6.23 Executive Brief PDF](../site/whitepaper/gnomon-v0623-release-benchmarks-integrations-onepager.pdf); Gnomon's open-core positioning remains centered on deterministic, verifiable engineering rather than leaderboard chasing.)*
 Later runs are reported gnomon-only. On long hosted-model tasks (Terminal-Bench
 4.0, 30-minute cap, November 2026) gnomon's own causes of lost tasks were
 traced and fixed: H3 (2026-11-06, pre-registered, gnomon v0.4.2) tested

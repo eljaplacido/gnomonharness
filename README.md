@@ -4,7 +4,9 @@ When you want more reliable, efficient and verifiable AI development & governanc
 
 <p>
   <a href="https://gnomonharness.com"><b>Website (gnomonharness.com)</b></a> ·
-  <a href="https://gnomonharness.com/#overview-video"><b>Overview Video</b></a> ·
+  <a href="https://www.youtube.com/watch?v=TfLuAAv0XfY"><b>Walkthrough Video (YouTube)</b></a> ·
+  <a href="https://gnomonharness.com/integrations.html"><b>Integrations</b></a> ·
+  <a href="https://gnomonharness.com/whitepaper/gnomon-v0623-release-benchmarks-integrations-onepager.pdf"><b>v0.6.23 One-Pager (PDF)</b></a> ·
   <a href="https://gnomonharness.com/whitepaper/gnomon-deterministic-ai-harness.pdf"><b>11-Slide Architecture Deck (PDF)</b></a> ·
   <a href="docs/GUIDE.md"><b>Guide</b></a> ·
   <a href="https://www.npmjs.com/package/gnomon-harness"><b>npm (<code>gnomon-harness</code>)</b></a> ·
@@ -35,20 +37,22 @@ gnomon launch      # start working
 # optional: gnomon dashboard   (the same steps and project records in a browser)
 ```
 
-The installer installs v0.6.22, the latest release. v0.6.22 is also published
+The installer installs v0.6.23, the latest release. v0.6.23 is also published
 to npm as `gnomon-harness` (`npm i -g gnomon-harness`). The installer also
 brings the native binaries; see [Install](#install). Update with `gnomon update`;
 `gnomon uninstall` prints how to remove it.
 
 <p align="center">
-  <a href="https://gnomonharness.com/#overview-video">
-    <img src="site/assets/gnomon-overview-poster.png" alt="Watch the Gnomon Overview Video: Harness × Governance Layer × Open Protocol" width="820">
+  <a href="https://www.youtube.com/watch?v=TfLuAAv0XfY">
+    <img src="site/assets/gnomon-overview-poster.png" alt="Watch the Gnomon v0.6.22 Walkthrough Video: Harness × Governance Layer × Open Protocol" width="820">
   </a>
 </p>
 <p align="center"><sub>
-  <b>Overview video</b> —
+  <b>Walkthrough &amp; overview videos</b> —
+  <a href="https://www.youtube.com/watch?v=TfLuAAv0XfY">YouTube Walkthrough (v0.6.22)</a> ·
   <a href="https://gnomonharness.com/#overview-video">Watch inline on gnomonharness.com</a> ·
-  <a href="https://github.com/eljaplacido/gnomonharness/releases/download/v0.6.21/gnomon-overview.mp4">Direct MP4 (v0.6.21 release asset, 38.4 MB)</a>
+  <a href="https://github.com/eljaplacido/gnomonharness/releases/download/v0.6.21/gnomon-overview.mp4">Architectural MP4 (38.4 MB)</a> ·
+  <a href="https://gnomonharness.com/whitepaper/gnomon-v0623-release-benchmarks-integrations-onepager.pdf">v0.6.23 One-Pager (PDF)</a>
 </sub></p>
 
 Point it at a project, and everything that decides how it acts — which models,
