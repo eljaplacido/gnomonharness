@@ -76,6 +76,7 @@ const ICONS = {
   governance: ["M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"],
   contracts: ["M4 7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z", "M8.5 12.5l2.5 2.5 5-6"],
   measurements: ["M5 20v-8M10 20V6M15 20v-9M20 20V9M3 20h18"],
+  health: ["M3 12h4l2.5-6 4 12 2.5-6H21"],
   lock: ["M5 11h14v10H5z", "M8 11V8a4 4 0 0 1 8 0v3"],
   prompt: ["M4 7l5 5-5 5M12 17h8"],
   check: ["M5 12.5l4.5 4.5L19 7.5"],
@@ -193,6 +194,7 @@ const SCREENS = [
   ["governance", "Governance"],
   ["contracts", "Contracts"],
   ["measurements", "Measurements"],
+  ["health", "Health"],
 ];
 /**
  * Screens and overlays added by the dashboard's other modules (lens.js,
@@ -291,6 +293,8 @@ async function fetchScreen() {
       return p ? projectApi("contracts") : { none: true };
     case "measurements":
       return p?.hasSurface ? projectApi("measurements") : { none: true };
+    case "health":
+      return p?.hasSurface ? projectApi("health") : { none: true };
   }
   if (EXT.has(S.screen)) return EXT.get(S.screen).fetch(ctx());
   return null;
@@ -512,6 +516,7 @@ function doneNote(d) {
     case "chaos.run": return d.json && typeof d.json.faults_announced === "number" ? `${exit}: ${d.json.faults_announced}/${d.json.faults} faults announced, ${d.json.silent_failures ?? 0} silent failures.` : exit;
     case "compliance.run": return `${exit}: compliance report ready.`;
     case "dataflow.run": return `${exit}: dataflow report ready.`;
+    case "audit.health": return d.json && typeof d.json.overall_status === "string" ? `${exit}: health status ${d.json.overall_status}.` : exit;
     case "proposal.accept": return d.exit === 0 ? `${exit}: written. The surface hash changed; it applies from the next session. Decided in-process by the function \`gnomon proposals accept\` uses.` : `${exit}: nothing was written.`;
     case "proposal.reject": return d.exit === 0 ? `${exit}: rejected; .gnomon/ is untouched.` : `${exit}: not rejected.`;
     case "setup.pull": return d.job ? "Downloading: progress is on the Setup screen." : exit;
@@ -597,6 +602,7 @@ function screen() {
     case "governance": return governanceScreen(d);
     case "contracts": return contractsScreen(d);
     case "measurements": return measurementsScreen(d);
+    case "health": return healthScreen(d);
   }
   if (EXT.has(S.screen)) return EXT.get(S.screen).render(d, ctx());
   return [];
@@ -2714,6 +2720,79 @@ function measurementsScreen(d) {
       h("h2", { id: "sr-h", text: "Why turns stopped" }),
       h("div", { class: "row" }, Object.entries(d.stop_reasons).sort((a, b) => b[1] - a[1]).map(([k, n]) => h("span", { class: "pill outline" }, h("span", { class: "mono", text: k }), ` ${fmtN(n)}`)))) : null,
     d.recent.length ? recentTable(d) : null,
+  ];
+}
+
+// ── Health & visual sensemaking (gnomon.health/1) ───────────────────────────
+function healthGaugeTile(label, g) {
+  const val = g && typeof g.value === "number" ? `${(g.value * 100).toFixed(1)}%` : "–";
+  const sub = g ? `${g.provenance} · ${g.status}${g.denominator !== null ? ` (n=${g.denominator})` : ""}` : "unknown";
+  return tile(label, val, sub);
+}
+function healthScreen(d) {
+  const rw = d.rework_and_hotspots;
+  const rv = d.recovery_and_verification;
+  const ce = d.context_and_efficiency;
+  const gi = d.governance_and_integrity;
+  const bn = d.brownfield_and_next_actions;
+  const hostRows = Object.entries(gi.guarded_hosts || {});
+  return [
+    header("Health", `Project health: ${String(d.overall_status || "unknown").replace(/_/g, " ")}`,
+      `Metadata-only sensemaking across ${plural(d.window.sessions, "agent session")} and ${plural(d.window.guarded_sessions, "guarded session")}. Empty denominators stay unknown (–), never 0; prompts and file contents are never shown.`,
+      h("button", { type: "button", class: "btn", text: "Refresh", onClick: () => load(true) }),
+      plainCommand("Run in terminal", "gnomon audit health --json", "Prints this gnomon.health/1 report for scripts or Rihmasto middleware.")),
+    h("div", { class: "tiles" },
+      healthGaugeTile("Rework rate", rw.rework_rate),
+      healthGaugeTile("Reread ratio", rw.reread_ratio),
+      healthGaugeTile("Verification rate", rv.verification_rate),
+      healthGaugeTile("Failure recovery", rv.failure_recovery_rate),
+      healthGaugeTile("Cache hit rate", ce.cache_hit_rate),
+      tile("Audit chains", `${gi.chains_verified} ok / ${gi.chains_broken} broken`, `${gi.surface_hashes_seen.length} surface hash(es) · contract=${gi.contract_status} · verify=${gi.verify_declared}`)),
+    h("section", { "aria-labelledby": "health-findings-h" },
+      h("h2", { id: "health-findings-h", text: "What to fix first" }),
+      bn.findings.length
+        ? h("div", { class: "stack" }, bn.findings.map((f) => h("div", { class: "card" },
+            h("div", { class: "row" },
+              h("span", { class: "pill outline", text: f.severity.replace(/_/g, " ") }),
+              h("strong", { text: f.title })),
+            h("p", { class: "muted", text: f.cause }),
+            h("p", { text: `${f.recommended_action} ` }),
+            plainCommand(f.command, f.command, `Suggested for ${f.dimension.replace(/_/g, " ")}.`))))
+        : h("p", { class: "empty", text: "No open findings in this window." })),
+    rw.hotspots.length
+      ? h("section", { "aria-labelledby": "health-hot-h" },
+          h("h2", { id: "health-hot-h", text: "File hotspots" }),
+          h("div", { class: "tablebox" }, h("table", null,
+            h("caption", { text: "Most-touched paths from verified tool calls (metadata only)" }),
+            h("thead", null, h("tr", null,
+              h("th", { scope: "col", text: "Path" }),
+              h("th", { scope: "col", class: "num", text: "Writes" }),
+              h("th", { scope: "col", class: "num", text: "Reads" }),
+              h("th", { scope: "col", class: "num", text: "Sessions" }))),
+            h("tbody", null, rw.hotspots.map((x) => h("tr", null,
+              h("th", { scope: "row", class: "mono", text: x.path }),
+              h("td", { class: "num", text: fmtN(x.writes) }),
+              h("td", { class: "num", text: fmtN(x.reads) }),
+              h("td", { class: "num", text: fmtN(x.sessions) })))))))
+      : null,
+    hostRows.length
+      ? h("section", { "aria-labelledby": "health-hosts-h" },
+          h("h2", { id: "health-hosts-h", text: "Guarded hosts" }),
+          h("div", { class: "tablebox" }, h("table", null,
+            h("caption", { text: "Cross-harness sessions governed through gnomon guard" }),
+            h("thead", null, h("tr", null,
+              h("th", { scope: "col", text: "Host" }),
+              h("th", { scope: "col", class: "num", text: "Sessions" }),
+              h("th", { scope: "col", class: "num", text: "Calls" }),
+              h("th", { scope: "col", class: "num", text: "Denied" }),
+              h("th", { scope: "col", class: "num", text: "Below verdict" }))),
+            h("tbody", null, hostRows.map(([host, v]) => h("tr", null,
+              h("th", { scope: "row", text: host }),
+              h("td", { class: "num", text: fmtN(v.sessions) }),
+              h("td", { class: "num", text: fmtN(v.calls) }),
+              h("td", { class: "num", text: fmtN(v.deny) }),
+              h("td", { class: "num", text: fmtN(v.below_verdict) })))))))
+      : null,
   ];
 }
 function tableToggle(key) {

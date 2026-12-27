@@ -50,6 +50,7 @@ import {
   verifyProject,
   type DashboardProject,
 } from "./dashboard_data.js";
+import { buildProjectHealthReport } from "./audit_health.js";
 import { lensView, lensRun } from "./dashboard_lens.js";
 import { BrokerQueue, brokerFile, removeBrokerAdvert, sameSecret as sameBrokerSecret, view as brokerView, writeBrokerAdvert } from "./dashboard_broker.js";
 import {
@@ -130,6 +131,7 @@ export const DASHBOARD_ROUTES = {
     "GET /api/p/<id>/trail?name=<trail>",
     "GET /api/p/<id>/governance",
     "GET /api/p/<id>/measurements",
+    "GET /api/p/<id>/health",
     "GET /api/p/<id>/contracts",
     "GET /api/p/<id>/lens?trail=<trail>",
     "GET /api/p/<id>/lens/run?name=<trail>",
@@ -1088,7 +1090,7 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
         key_store: keyStorePath(),
       });
     }
-    const m = /^\/api\/p\/([0-9a-f]{12})\/(surface|sessions|trail|governance|measurements|contracts|lens|lens\/run|inbox|proposals)$/.exec(path);
+    const m = /^\/api\/p\/([0-9a-f]{12})\/(surface|sessions|trail|governance|measurements|health|contracts|lens|lens\/run|inbox|proposals)$/.exec(path);
     if (req.method === "GET" && m) {
       const p = projectById(m[1]!);
       if (!p) return fail(res, 404, "no such project");
@@ -1107,6 +1109,8 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
           return json(res, 200, governanceView(p, t));
         case "measurements":
           return json(res, 200, measurementsView(p));
+        case "health":
+          return json(res, 200, buildProjectHealthReport(p.root));
         case "contracts":
           return json(res, 200, contractsView(p, { sourceRoot: opts.sourceRoot }));
         case "lens":
