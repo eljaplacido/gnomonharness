@@ -11,6 +11,7 @@ beside them. No build step.
 | `augur-synergy.html` | Dedicated architecture & benchmark deep-dive on Gnomon × Augur closed-loop inference telemetry and RTX 5090 results. |
 | `mobile.html` | Installable Gnomon Mobile PWA (`gnomon remote` QR pairing, phone hardware scan, offline conformal scorer & WebCrypto SHA-256 verifier). |
 | `manifest.webmanifest`, `sw.js`, `icon-mobile.svg` | Web App Manifest, offline service worker (scoped strictly to mobile PWA assets), and vector app icon. |
+| `whitepaper/gnomon-v0623-benchmarks-and-features-deck.pdf` | 8-slide 16:9 widescreen LinkedIn presentation deck (Monograph V): 202-cell TB 2.1 validation, garak 147/147 proof, standalone Integrations One-Pager slide, and enterprise rollout diagram. |
 | `whitepaper/gnomon-v0623-release-benchmarks-integrations-onepager.pdf` | 2-page A4 executive release brief, TB 2.1 benchmark conclusions, and Enterprise Integrations One-Pager. |
 | `whitepaper/gnomon-whitepaper-v0.6.14.pdf` | Policy-compliant 6-page Technical Whitepaper PDF (replaces the withdrawn v0.3.2 edition). |
 | `llms.txt` | The site's summary for language models (longer than the repository's own `llms.txt`). |

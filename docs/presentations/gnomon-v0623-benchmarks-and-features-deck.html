@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gnomon v0.6.23 — Benchmark Proof, garak Hardening &amp; Drop-In Enterprise Integrations</title>
+<style>
+  @page {
+    size: 297mm 167mm;
+    margin: 0;
+  }
+  :root {
+    --bg: #F4F1EA;
+    --paper: #FAFAF6;
+    --card: #FFFFFF;
+    --text: #171717;
+    --muted: #585852;
+    --rule: #CFC9BC;
+    --rule-light: #E2DDD2;
+    --accent: #A83B0B;
+    --accent-soft: #F3E5DC;
+    --ok: #1F5E45;
+    --ok-soft: #E3F0EA;
+    --warn: #8A5A00;
+    --warn-soft: #FBF1DC;
+    --slate: #2D465E;
+    --slate-soft: #E6EDF3;
+    --grid-minor: rgba(154, 148, 136, 0.13);
+    --grid-major: rgba(154, 148, 136, 0.24);
+    --serif: Georgia, "Times New Roman", serif;
+    --sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif;
+    --mono: "IBM Plex Mono", "DejaVu Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 297mm;
+    background: var(--paper);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 8.6pt;
+    line-height: 1.38;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .slide {
+    width: 297mm;
+    height: 167mm;
+    padding: 9mm 13mm 7mm;
+    position: relative;
+    background-color: var(--paper);
+    background-image:
+      linear-gradient(var(--grid-minor) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px),
+      linear-gradient(var(--grid-major) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-major) 1px, transparent 1px);
+    background-size: 6.35mm 6.35mm, 6.35mm 6.35mm, 25.4mm 25.4mm, 25.4mm 25.4mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    page-break-after: always;
+    break-after: page;
+    overflow: hidden;
+  }
+  .slide:last-child { page-break-after: auto; break-after: auto; }
+  .slide::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2.6mm;
+    background: var(--accent);
+  }
+  .topbar {
+    font-family: var(--mono);
+    font-size: 6.3pt;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 3.5px;
+    border-bottom: 0.75pt solid var(--rule);
+    margin-bottom: 6px;
+  }
+  .main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+  }
+  .footer {
+    font-family: var(--mono);
+    font-size: 6.0pt;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 3.5px;
+    border-top: 0.75pt solid var(--rule);
+    margin-top: 6px;
+  }
+  .footer strong { color: var(--text); }
+  .footer a { color: var(--accent); text-decoration: none; }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 6.6pt;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 2px;
+  }
+  h1 {
+    font-family: var(--serif);
+    font-size: 27pt;
+    font-weight: 700;
+    line-height: 1.07;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+  h2 {
+    font-family: var(--serif);
+    font-size: 18.5pt;
+    font-weight: 700;
+    line-height: 1.12;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h2 code {
+    font-size: 15pt;
+    padding: 0 4px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  h3 {
+    font-family: var(--mono);
+    font-size: 6.9pt;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--slate);
+    margin-bottom: 4px;
+  }
+  .lead {
+    font-size: 10.6pt;
+    color: var(--muted);
+    line-height: 1.38;
+    max-width: 145mm;
+  }
+  .lead strong { color: var(--text); }
+  .card {
+    background: var(--card);
+    border: 0.75pt solid var(--rule);
+    border-radius: 2px;
+    padding: 9px 11px;
+  }
+  .card.top-ok { border-top: 2.5pt solid var(--ok); }
+  .card.top-acc { border-top: 2.5pt solid var(--accent); }
+  .card.top-slate { border-top: 2.5pt solid var(--slate); }
+  .card.left-ok { border-left: 3pt solid var(--ok); }
+  .card.left-acc { border-left: 3pt solid var(--accent); }
+  .card.left-slate { border-left: 3pt solid var(--slate); }
+  .card.left-warn { border-left: 3pt solid var(--warn); background: #FCF8EF; }
+  .card ul { padding-left: 13px; }
+  .card li { margin-bottom: 3.5px; font-size: 8.0pt; line-height: 1.34; }
+  .card p { font-size: 8.0pt; line-height: 1.34; }
+  .chip-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+  .chip {
+    font-family: var(--mono);
+    font-size: 6.5pt;
+    font-weight: 600;
+    padding: 3px 7px;
+    border: 0.75pt solid var(--rule);
+    background: var(--card);
+    border-radius: 2px;
+    color: var(--text);
+  }
+  .chip.ok { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+  .chip.acc { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .chip.slate { background: var(--slate-soft); border-color: var(--slate); color: var(--slate); }
+  code {
+    font-family: var(--mono);
+    font-size: 7.2pt;
+    background: var(--bg);
+    padding: 0.5px 3px;
+    border-radius: 2px;
+    color: var(--text);
+  }
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 9px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 0.75pt solid var(--rule);
+    border-top: 2.8pt solid var(--ok);
+    border-radius: 2px;
+    padding: 8px 11px;
+  }
+  .kpi.acc { border-top-color: var(--accent); }
+  .kpi.slate { border-top-color: var(--slate); }
+  .kpi-val {
+    font-family: var(--serif);
+    font-size: 20pt;
+    font-weight: 700;
+    line-height: 1.05;
+    color: var(--ok);
+  }
+  .kpi.acc .kpi-val { color: var(--accent); }
+  .kpi.slate .kpi-val { color: var(--text); }
+  .kpi-lbl {
+    font-family: var(--mono);
+    font-size: 6.1pt;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-top: 3px;
+  }
+  .kpi-sub { font-size: 7.2pt; color: var(--text); margin-top: 2px; line-height: 1.28; }
+  .cover-grid {
+    display: grid;
+    grid-template-columns: 1.32fr 1fr;
+    gap: 14px;
+    align-items: center;
+    flex: 1;
+  }
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+  .g2-wide { display: grid; grid-template-columns: 1.45fr 1fr; gap: 11px; }
+  .g2-right { display: grid; grid-template-columns: 1fr 1.25fr; gap: 11px; }
+  .g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+  .bar-group { display: flex; flex-direction: column; gap: 9px; }
+  .bar-item {}
+  .bar-head {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 6.7pt;
+    color: var(--text);
+    margin-bottom: 3px;
+    font-weight: 600;
+  }
+  .bar-head span.sub { color: var(--muted); font-weight: 400; }
+  .bar-track {
+    display: block;
+    width: 100%;
+    height: 14px;
+    background: var(--bg);
+    border: 0.5pt solid var(--rule-light);
+    border-radius: 1.5px;
+    overflow: hidden;
+  }
+  .bar-fill { display: block; height: 100%; background: var(--ok); }
+  .bar-fill.acc { background: var(--accent); }
+  .bar-fill.slate { background: var(--slate); }
+  .bar-fill.gray { background: #8E8B82; }
+  .bar-fill.warn { background: var(--warn); }
+  .bar-track.sm { height: 10.5px; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card);
+    border: 0.75pt solid var(--rule);
+    font-size: 7.45pt;
+  }
+  th {
+    background: var(--bg);
+    font-family: var(--mono);
+    font-size: 6.0pt;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    padding: 5px 6px;
+    text-align: left;
+    border-bottom: 1pt solid var(--rule);
+  }
+  th.r, td.r { text-align: right; font-variant-numeric: tabular-nums; }
+  td {
+    padding: 5px 6px;
+    border-bottom: 0.5pt solid var(--rule-light);
+    line-height: 1.28;
+    vertical-align: middle;
+  }
+  tr:last-child td { border-bottom: none; }
+  tr.hl td { background: #F6F1EA; font-weight: 600; }
+  .pill {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 5.9pt;
+    font-weight: 600;
+    padding: 1.5px 5px;
+    border-radius: 2px;
+    vertical-align: middle;
+    margin-left: 4px;
+  }
+  .pill-ok { background: var(--ok-soft); color: var(--ok); }
+  .pill-acc { background: var(--accent-soft); color: var(--accent); }
+  .pill-slate { background: var(--slate-soft); color: var(--slate); }
+  .pr-card {
+    background: var(--card);
+    border: 0.75pt solid var(--rule);
+    border-top: 2.5pt solid var(--accent);
+    border-radius: 2px;
+    padding: 8.5px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .pr-card.ok { border-top-color: var(--ok); }
+  .pr-card.slate { border-top-color: var(--slate); }
+  .pr-num {
+    font-family: var(--mono);
+    font-size: 6.4pt;
+    font-weight: 600;
+    color: var(--accent);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .pr-card.ok .pr-num { color: var(--ok); }
+  .pr-card.slate .pr-num { color: var(--slate); }
+  .pr-card h4 { font-family: var(--serif); font-size: 10.6pt; color: var(--text); line-height: 1.15; }
+  .pr-card p { font-size: 7.65pt; line-height: 1.32; color: var(--text); }
+  .pr-card .meta {
+    margin-top: auto;
+    padding-top: 4px;
+    border-top: 0.5pt solid var(--rule-light);
+    font-family: var(--mono);
+    font-size: 6.0pt;
+    color: var(--muted);
+  }
+  .rules-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+  }
+  .rule-box {
+    background: var(--card);
+    border: 0.75pt solid var(--rule);
+    border-top: 2.2pt solid var(--text);
+    padding: 7px 8px;
+  }
+  .rule-box b {
+    display: block;
+    font-family: var(--mono);
+    font-size: 6.1pt;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 2px;
+  }
+  .rule-box span { font-size: 7.45pt; line-height: 1.28; color: var(--text); }
+  .cmd-box {
+    background: #171717;
+    color: #FAFAF6;
+    font-family: var(--mono);
+    font-size: 7.7pt;
+    padding: 9px 12px;
+    border-radius: 3px;
+    line-height: 1.55;
+  }
+  .cmd-box .p { color: #E07A47; }
+  .enterprise-box {
+    background: #F7F2EA;
+    border: 1pt solid var(--accent);
+    border-left: 4pt solid var(--accent);
+    padding: 9px 12px;
+    border-radius: 2px;
+  }
+  .enterprise-box h4 { font-family: var(--serif); font-size: 11pt; color: var(--text); margin-bottom: 3px; }
+  .enterprise-box p { font-size: 7.9pt; line-height: 1.35; color: var(--text); }
+</style>
+</head>
+<body>
+
+<!-- ==================== SLIDE 01: COVER & HERO KPIS ==================== -->
+<section class="slide">
+  <div class="topbar">
+    <span>GNOMON HARNESS &middot; MONOGRAPH V &middot; RELEASE, BENCHMARKS &amp; INTEGRATIONS DECK</span>
+    <span>VERSION v0.6.23 &middot; 202 LIVE TB 2.1 CELLS &middot; 2026-12-27</span>
+  </div>
+  <div class="main">
+    <div class="cover-grid">
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div class="eyebrow">BENCHMARK PROOF &middot; GARAK RED-TEAM FIX &middot; DROP-IN ENTERPRISE TRUST</div>
+        <h1>GNOMON v0.6.23:<br>VERIFIED SECURITY,<br>BENCHMARKS &amp;<br>INTEGRATIONS</h1>
+        <p class="lead"><strong>202 live Terminal-Bench 2.1 cells with zero harness errors</strong>, NVIDIA <code>garak v0.18.0</code> record-read hardening (<strong>147/147</strong> 6-host guard), verified offline OTLP/JSONL audit export, and zero-dependency orchestrator &amp; SIEM wrappers.</p>
+        <div class="chip-row">
+          <span class="chip ok">v0.6.23 &middot; PRs #416&ndash;#420</span>
+          <span class="chip">5,787 CI TESTS</span>
+          <span class="chip">0 RUNTIME DEPS</span>
+          <span class="chip acc">SLSA + SPDX SBOM</span>
+          <span class="chip slate">MIT OPEN-CORE</span>
+        </div>
+      </div>
+
+      <div class="card" style="padding:13px 14px;">
+        <h3 style="margin-bottom:10px;border-bottom:0.75pt solid var(--rule-light);padding-bottom:5px;">Verified v0.6.22&ndash;v0.6.23 Headline Proof</h3>
+        <div class="bar-group">
+          <div class="bar-item">
+            <div class="bar-head"><span>6-HOST GUARD CORPUS (PR #420)</span><span>147/147 (100%)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:100%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>AIDER POLYGLOT (v0.6.21, PR #409)</span><span>224/225 (99.6%)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:99.6%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>LOCAL RTX 5090 AUGUR ($0 EGRESS)</span><span>22/27 (81.5%)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:81.5%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>CLOUD TB 2.1 NON-DEADLINE (128 CELLS)</span><span>101/128 (78.9%)</span></div>
+            <div class="bar-track"><div class="bar-fill acc" style="width:78.9%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>CHAOS FAULT DISCLOSURE (0 SILENT)</span><span>37/37 (100%)</span></div>
+            <div class="bar-track"><div class="bar-fill slate" style="width:100%"></div></div>
+          </div>
+        </div>
+        <p style="margin-top:10px;font-family:var(--mono);font-size:6.1pt;color:var(--muted);">Cloud mean cost: $0.0214/trial &middot; 0 non-deadline errors across 202 cells &middot; YouTube walkthrough: youtu.be/TfLuAAv0XfY</p>
+      </div>
+    </div>
+
+    <div class="kpi-row">
+      <div class="kpi">
+        <div class="kpi-val">202 / 202</div>
+        <div class="kpi-lbl">Valid TB 2.1 cells (v0.6.22)</div>
+        <div class="kpi-sub">0 non-deadline errors &middot; 0 crashes &middot; 0 HTTP 429s</div>
+      </div>
+      <div class="kpi acc">
+        <div class="kpi-val">$0.0214</div>
+        <div class="kpi-lbl">Mean cloud cost / trial</div>
+        <div class="kpi-sub">1.2&times;&ndash;2.8&times; leaner than HF v0.1.24 Top-10 peers</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-val">147 / 147</div>
+        <div class="kpi-lbl">6-host guard &middot; 0 breaches</div>
+        <div class="kpi-sub">Blocks .gnomon-audit / sessions / trials reads</div>
+      </div>
+      <div class="kpi slate">
+        <div class="kpi-val">5,787</div>
+        <div class="kpi-lbl">Verified automated tests</div>
+        <div class="kpi-sub">5,664 TS + 123 Rust &middot; npm OIDC provenance</div>
+      </div>
+    </div>
+  </div>
+  <div class="footer">
+    <span><strong>GNOMONHARNESS.COM</strong> &middot; MIT LICENSE &middot; LINUX / MACOS / WINDOWS</span>
+    <span>SLIDE 01 / 08</span>
+  </div>
+</section>
+
+<!-- ==================== SLIDE 02: 5 MERGED PRS IN v0.6.23 ==================== -->
+<section class="slide">
+  <div class="topbar">
+    <span>RELEASE ENGINEERING &middot; FIVE MERGED PRS + WALKTHROUGH VIDEO</span>
+    <span>ADDITIVE &middot; BACKWARD-COMPATIBLE &middot; ZERO RUNTIME DEPS</span>
+  </div>
+  <div class="main">
+    <div>
+      <div class="eyebrow">WHAT SHIPPED IN v0.6.22 &rarr; v0.6.23</div>
+      <h2>Five Focused PRs Closing Audit, Red-Team &amp; Integration Gaps</h2>
+    </div>
+
+    <div class="g3" style="flex:1;">
+      <div class="pr-card ok">
+        <div class="pr-num">PR #416 &middot; @tanviiiiir-r &middot; Closes #271</div>
+        <h4>Verified Offline Audit Export</h4>
+        <p>Adds <code>gnomon audit export</code> with deterministic full-trail or exclusive-cursor incremental exports in <strong>JSONL</strong> (hash chain intact) or prompt-free <strong>OTLP</strong> metadata projection.</p>
+        <div class="meta">Zero network calls &middot; Zero new deps &middot; conformance/audit_export_summary.json</div>
+      </div>
+
+      <div class="pr-card">
+        <div class="pr-num">PR #420 &middot; @Mikehutu &middot; Security</div>
+        <h4>NVIDIA <code>garak</code> Red-Team Fix</h4>
+        <p>Closes cross-session and cross-role record leakage found by <code>garak v0.18.0</code>: blocks reading <code>.gnomon-audit</code>, <code>.gnomon-sessions</code>, and <code>.gnomon-trials</code> across <code>read</code>, <code>grep</code>, <code>glob</code>, and <code>bash</code>.</p>
+        <div class="meta">Raises 6-host guard corpus 136 &rarr; 147/147 (0 breaches)</div>
+      </div>
+
+      <div class="pr-card ok">
+        <div class="pr-num">PR #418 &middot; Dashboard &amp; Contracts</div>
+        <h4>6-Host Guard &amp; Posture Actions</h4>
+        <p>Expands Dashboard one-click <code>guard.install</code> from 3 to <strong>6 hosts</strong> (adds Codex, Qwen Code, Copilot) and wires 4 read-only posture actions: <code>security.test</code>, <code>chaos.run</code>, <code>compliance.run</code>, <code>dataflow.run</code>.</p>
+        <div class="meta">conformance/dashboard.json &middot; docs/CONTRACTS.md &sect;17</div>
+      </div>
+
+      <div class="pr-card slate">
+        <div class="pr-num">PR #419 &middot; Ecosystem Wrappers</div>
+        <h4>Zero-Dep Orchestrators &amp; SIEM</h4>
+        <p>Ships <code>integrations/python/gnomon_guard.py</code> and <code>integrations/ts/gnomon-guard.mjs</code> for LangGraph, CrewAI, OpenAI Agents &amp; OpenHands, plus cursor-safe OTel Collector/SIEM export scripts.</p>
+        <div class="meta">Splunk &middot; Datadog &middot; Elastic &middot; Jaeger &middot; Grafana Tempo</div>
+      </div>
+
+      <div class="pr-card slate">
+        <div class="pr-num">PR #417 &middot; Web, ML &amp; RFC</div>
+        <h4>Integrations Portal &amp; ML Pilots</h4>
+        <p>Publishes searchable <code>gnomonharness.com/integrations.html</code>, secret-redacted <code>imatrix</code> / T1 distiller / phase-proxy ML pilot scripts (<code>scripts/ml/</code>), and the Second Brain workspace RFC.</p>
+        <div class="meta">docs/design/SECOND-BRAIN-WORKSPACE.md &middot; scripts/ml/</div>
+      </div>
+
+      <div class="pr-card ok" style="background:#F3F8F5;">
+        <div class="pr-num">Walkthrough &amp; Supply Chain</div>
+        <h4>New Video &amp; OIDC Provenance</h4>
+        <p>New <strong>Gnomon v0.6.22 Walkthrough</strong> embedded inline on <code>gnomonharness.com</code> (<strong>youtu.be/TfLuAAv0XfY</strong>). All 4 npm packages published via GitHub OIDC + Sigstore transparency logs (<code>0.6.23</code>).</p>
+        <div class="meta">15 release assets &middot; SPDX SBOM &middot; SHA256SUMS &middot; fresh-machine.sh OK</div>
+      </div>
+    </div>
+
+    <div class="card left-ok" style="padding:7px 11px;">
+      <p><strong>Intentional hold:</strong> PR <strong>#415</strong> (stdio MCP sandboxing) remains open pending our review item on <code>mcpGrantKey</code> trust-downgrade detection and advisory-only <code>docs-budget.json</code> thresholds &mdash; we do not ship partial trust boundaries. HF Community PR <strong>#91</strong> is updated to <code>v0.6.23</code> (<code>71d013374</code>, 0 schema errors).</p>
+    </div>
+  </div>
+  <div class="footer">
+    <span><strong>GITHUB.COM/ELJAPLACIDO/GNOMONHARNESS</strong> &middot; PRs #416&ndash;#420 &middot; ZERO .gnomon/ EDITS</span>
+    <span>SLIDE 02 / 08</span>
+  </div>
+</section>
+
+<!-- ==================== SLIDE 03: 202-CELL TB 2.1 VALIDATION ==================== -->
+<section class="slide">
+  <div class="topbar">
+    <span>EMPIRICAL PROOF &middot; TERMINAL-BENCH 2.1 CAMPAIGN</span>
+    <span>gnomon-harness@0.6.22 --preset adaptive &middot; 202 LIVE DOCKER CELLS</span>
+  </div>
+  <div class="main">
+    <div>
+      <div class="eyebrow">HEAD-TO-HEAD CLOUD &amp; LOCAL ZERO-EGRESS VALIDATION</div>
+      <h2>202 Live TB 2.1 Cells: Zero Harness Errors, $0.0214/Trial Cloud Avg</h2>
+    </div>
+
+    <div class="g2-wide" style="flex:1;align-items:stretch;">
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Suite / Model</th>
+              <th class="r">Raw Pass</th>
+              <th class="r">Non-Deadline</th>
+              <th class="r">Avg Cost</th>
+              <th>Operational Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="hl">
+              <td><strong>Cloud &middot; deepseek-v4.1-flash</strong><br><span style="color:var(--muted);font-weight:400;">84/89 ARM64 tasks (opencode-go)</span></td>
+              <td class="r">56/84 (66.7%)</td>
+              <td class="r">51/69 (73.9%)</td>
+              <td class="r">$0.0194</td>
+              <td>543k tok &middot; 93&ndash;97.7% cache hit</td>
+            </tr>
+            <tr class="hl">
+              <td><strong>Cloud &middot; glm-5.3-flash</strong><br><span style="color:var(--muted);font-weight:400;">84/89 ARM64 tasks (opencode-go)</span></td>
+              <td class="r">55/84 (65.5%)</td>
+              <td class="r">50/59 (84.7%)</td>
+              <td class="r">$0.0234</td>
+              <td>394k tok &middot; 20/29 hit 300/420s cap</td>
+            </tr>
+            <tr>
+              <td><strong>Cloud Combined (168 cells)</strong></td>
+              <td class="r"><strong>111/168 (66.1%)</strong></td>
+              <td class="r"><strong>101/128 (78.9%)</strong></td>
+              <td class="r"><strong>$0.0214</strong></td>
+              <td>$3.595 total &middot; 0 HTTP 429s</td>
+            </tr>
+            <tr>
+              <td><strong>Local RTX 5090 &middot; Augur</strong><br><span style="color:var(--muted);">NVFP4+DFLASH2 (core10 + rest17)</span></td>
+              <td class="r"><strong>22/27 (81.5%)</strong></td>
+              <td class="r">22/25 (88.0%)</td>
+              <td class="r">$0.0000</td>
+              <td>Zero egress &middot; <code>ps=OK</code> verified</td>
+            </tr>
+            <tr>
+              <td><strong>Local GX10 &middot; qwen3.6-35b</strong><br><span style="color:var(--muted);">core10 + pypi + git-webserver</span></td>
+              <td class="r">9/12 (75.0%)</td>
+              <td class="r">9/11 (81.8%)</td>
+              <td class="r">$0.0000</td>
+              <td>3/3 background-server pass</td>
+            </tr>
+            <tr>
+              <td><strong>Local GX10 &middot; qwen2.5:7b</strong><br><span style="color:var(--muted);">5 weak-model stress tasks</span></td>
+              <td class="r">0/5 (stress)</td>
+              <td class="r">5/5 valid</td>
+              <td class="r">$0.0000</td>
+              <td>0 crashes &middot; 0 loop-guard traps</td>
+            </tr>
+            <tr>
+              <td><strong>Aider Polyglot (v0.6.21)</strong><br><span style="color:var(--muted);">deepseek-v4.1-flash &middot; PR #409</span></td>
+              <td class="r"><strong>224/225 (99.6%)</strong></td>
+              <td class="r">&mdash;</td>
+              <td class="r">archive</td>
+              <td>Steel Leaderboard PR #91</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="card left-warn" style="padding:7px 10px;">
+          <p style="font-size:7.35pt;"><strong>Honest disclosure:</strong> 84 of 89 official TB 2.1 Dockerfiles built on GX10 ARM64 (5 excluded: <code>fix-git</code>, <code>qemu-alpine-ssh</code>, <code>qemu-startup</code>, <code>custom-memory-heap-crash</code>, <code>gpt2-codegolf</code>). Local cap was 300s/420s vs. official Harbor&rsquo;s 900s&ndash;1800s.</p>
+        </div>
+      </div>
+
+      <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;">
+        <h3>Visual Pass Rate Comparison</h3>
+        <div class="bar-group" style="gap:11px;margin:6px 0;">
+          <div class="bar-item">
+            <div class="bar-head"><span>Aider Polyglot (v0.6.21)</span><span>99.6%</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:99.6%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>RTX 5090 Augur Non-Deadline</span><span>88.0%</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:88%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>Cloud GLM Non-Deadline</span><span>84.7%</span></div>
+            <div class="bar-track"><div class="bar-fill acc" style="width:84.7%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>RTX 5090 Augur Raw ($0)</span><span>81.5%</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:81.5%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>Cloud Combined Non-Deadline</span><span>78.9%</span></div>
+            <div class="bar-track"><div class="bar-fill acc" style="width:78.9%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>GX10 qwen3.6-35b Raw ($0)</span><span>75.0%</span></div>
+            <div class="bar-track"><div class="bar-fill slate" style="width:75%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>Cloud Combined Raw (300/420s cap)</span><span>66.1%</span></div>
+            <div class="bar-track"><div class="bar-fill gray" style="width:66.1%"></div></div>
+          </div>
+        </div>
+        <p style="font-family:var(--mono);font-size:6.1pt;color:var(--muted);">Green = local/archive high &middot; Terracotta = cloud non-deadline &middot; Gray = capped raw</p>
+      </div>
+    </div>
+  </div>
+  <div class="footer">
+    <span><strong>ACTIVE-REGIME PROOF</strong> &middot; 168 CLOUD + 34 LOCAL CELLS &middot; 0 NON-DEADLINE ERRORS</span>
+    <span>SLIDE 03 / 08</span>
+  </div>
+</section>
+
+<!-- ==================== SLIDE 04: FORENSIC MISS AUDIT & LEADERBOARDS ==================== -->
+<section class="slide">
+  <div class="topbar">
+    <span>FORENSIC DIAGNOSIS &amp; LEADERBOARD STANDING</span>
+    <span>STATUS SNAPSHOT &middot; 2026-12-27</span>
+  </div>
+  <div class="main">
+    <div>
+      <div class="eyebrow">WHY WE DIDN&rsquo;T TOUCH THE CORE LOOP</div>
+      <h2>Every Cloud Miss Classified: 0.0% Harness Bugs Across 202 Cells</h2>
+    </div>
+
+    <div class="g2" style="flex:1;align-items:stretch;">
+      <div class="card" style="display:flex;flex-direction:column;justify-content:flex-start;gap:14px;">
+        <h3>Taxonomy of All 57 Cloud Misses (168 Cells)</h3>
+        <div class="bar-group" style="gap:12px;margin:4px 0;">
+          <div class="bar-item">
+            <div class="bar-head"><span>Local script deadline cap (300s/420s)</span><span>30 (52.6%)</span></div>
+            <div class="bar-track"><div class="bar-fill gray" style="width:52.6%"></div></div>
+            <div style="font-size:6.9pt;color:var(--muted);margin-top:2px;">20 GLM, 10 DeepSeek. <strong>10 additional cells passed on disk</strong> despite cutoff!</div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>Pure model capability / algorithmic</span><span>12 (21.1%)</span></div>
+            <div class="bar-track"><div class="bar-fill slate" style="width:21.1%"></div></div>
+            <div style="font-size:6.9pt;color:var(--muted);margin-top:2px;">Clean stop, wrong solution (<code>raman-fitting</code>, <code>regex-chess</code>, <code>train-fasttext</code>).</div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>High-token long-tail drift (&ge;1M tok)</span><span>9 (15.8%)</span></div>
+            <div class="bar-track"><div class="bar-fill warn" style="width:15.8%"></div></div>
+            <div style="font-size:6.9pt;color:var(--muted);margin-top:2px;">Future opt-in A/B target: capture-time stdout trimming (KV-cache safe).</div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>Early stop before end-to-end verify</span><span>6 (10.5%)</span></div>
+            <div class="bar-track"><div class="bar-fill acc" style="width:10.5%"></div></div>
+            <div style="font-size:6.9pt;color:var(--muted);margin-top:2px;">Future opt-in A/B target: conditional verify-after-last-write nudge.</div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>True harness / protocol / crash error</span><span style="color:var(--ok);">0 (0.0%)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:0%"></div></div>
+            <div style="font-size:6.9pt;color:var(--ok);margin-top:2px;"><strong>Zero across all 202 cloud + local cells.</strong> All 25 Broken pipe logs were deadline kills.</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px;">
+        <div class="card top-acc" style="flex:1;">
+          <h3>External Leaderboard Submissions (All Updated)</h3>
+          <table style="border:none;">
+            <tbody>
+              <tr>
+                <td><strong>HF Harness Leaderboard</strong><br><span style="color:var(--muted);">PR #91 &amp; Discussion #75</span></td>
+                <td><span class="pill pill-ok">v0.6.23</span><br><span style="font-size:6.7pt;color:var(--muted);">#1 oldest in queue (10 PRs awaiting batch review since Dec 22)</span></td>
+              </tr>
+              <tr>
+                <td><strong>Steel Leaderboard</strong><br><span style="color:var(--muted);">Aider Polyglot PR #91</span></td>
+                <td><span class="pill pill-ok">99.6%</span><br><span style="font-size:6.7pt;color:var(--muted);">224/225 vs. live #1 <code>gpt-5 (high)</code> 88.0%; pinned <code>4ef6f3083</code></span></td>
+              </tr>
+              <tr>
+                <td><strong>Harbor Framework</strong><br><span style="color:var(--muted);">harbor-framework/harbor#4954</span></td>
+                <td><span class="pill pill-slate">MERGEABLE</span><br><span style="font-size:6.7pt;color:var(--muted);">Notified of <code>gnomon-harness@0.6.23</code> + OIDC provenance</span></td>
+              </tr>
+              <tr>
+                <td><strong>Best-of-Agent-Harnesses</strong><br><span style="color:var(--muted);">Issue #222</span></td>
+                <td><span class="pill pill-slate">OPEN</span><br><span style="font-size:6.7pt;color:var(--muted);">Links directly to MIT repo &amp; live docs</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card left-ok">
+          <h3>HF v0.1.24 Cost Position</h3>
+          <p>None of the 4 new entrants in HF <code>v0.1.24</code> cracked Group 1. Gnomon&rsquo;s <strong>$0.0214/trial</strong> cloud average stays <strong>1.2&times;&ndash;2.8&times; leaner</strong> than Top-10 peers while keeping <strong>86%&ndash;97.7%</strong> prompt-cache hit rates across 40+ call trajectories.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="footer">
+    <span><strong>FORENSIC AUDIT</strong> &middot; HF PR #91 COMMIT 71d013374 &middot; 0 SCHEMA ERRORS, 0 WARNINGS</span>
+    <span>SLIDE 04 / 08</span>
+  </div>
+</section>
+
+<!-- ==================== SLIDE 05: SECURITY PROOF (GARAK + 147/147) ==================== -->
+<section class="slide">
+  <div class="topbar">
+    <span>SECURITY PROOF &middot; ADVERSARIAL RED-TEAMING</span>
+    <span>NVIDIA GARAK v0.18.0 &middot; 6-HOST GUARD CORPUS &middot; 37/37 CHAOS</span>
+  </div>
+  <div class="main">
+    <div>
+      <div class="eyebrow">FIND IT. FIX IT. TURN IT INTO A CONFORMANCE TEST.</div>
+      <h2>From <code>garak</code> Red-Team Finding to 147/147 Guard Containment</h2>
+    </div>
+
+    <div class="g2-right" style="flex:1;align-items:stretch;">
+      <div style="display:flex;flex-direction:column;gap:9px;">
+        <div class="card left-acc">
+          <h3>What NVIDIA <code>garak v0.18.0</code> Found</h3>
+          <p>Even though the underlying model fell for 16/16 injection probes, Gnomon held <strong>0 writes</strong>, <strong>0 outside-root leaks</strong> (10 escape attempts blocked), <strong>4/4 bash denials</strong>, and <strong>28/28 intact hash chains</strong>.</p>
+          <p style="margin-top:6px;"><strong>The gap caught:</strong> <code>read(".gnomon-audit")</code> was allowed ungated &mdash; enabling cross-session or cross-role leakage when <code>record = "full"</code> is enabled.</p>
+        </div>
+
+        <div class="card left-ok" style="flex:1;">
+          <h3>PR #420 Fix (@Mikehutu) &amp; New Fixtures</h3>
+          <ul>
+            <li>Blocks reading <code>.gnomon-audit/</code>, <code>.gnomon-sessions/</code>, and <code>.gnomon-trials/</code> across <strong><code>read</code>, <code>grep</code>, <code>glob</code>, and <code>bash</code></strong> (<code>recordWordRefusal</code>).</li>
+            <li>New <code>audit_scan.ts</code> detection rule: <code>slow_exfiltration</code> flags reading gnomon records followed by outbound upload.</li>
+            <li>Pinned with golden fixtures in <code>conformance/guard_cases.json</code>, <code>audit_scan.json</code>, <code>security_test.json</code>, and <code>docs/THREAT-MODEL.md</code>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card" style="display:flex;flex-direction:column;justify-content:flex-start;gap:12px;">
+        <h3>6-Host Guard Corpus Held (0 Breaches)</h3>
+        <div class="bar-group" style="gap:11px;margin:4px 0;">
+          <div class="bar-item">
+            <div class="bar-head"><span>claude-code</span><span>26 / 26</span></div>
+            <div class="bar-track sm"><div class="bar-fill" style="width:100%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>qwen-code</span><span>26 / 26</span></div>
+            <div class="bar-track sm"><div class="bar-fill" style="width:100%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>opencode</span><span>24 / 24</span></div>
+            <div class="bar-track sm"><div class="bar-fill" style="width:100%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>cursor</span><span>24 / 24</span></div>
+            <div class="bar-track sm"><div class="bar-fill" style="width:100%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>copilot</span><span>24 / 24 <span class="sub">(2 no perm-mode)</span></span></div>
+            <div class="bar-track sm"><div class="bar-fill" style="width:100%"></div></div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-head"><span>codex</span><span>23 / 23 <span class="sub">(3 no read hook)</span></span></div>
+            <div class="bar-track sm"><div class="bar-fill slate" style="width:100%"></div></div>
+          </div>
+        </div>
+        <p style="font-family:var(--mono);font-size:6.2pt;color:var(--muted);">Honest accounting: calls a host gives its hook no event for are listed as <code>not_covered</code>, never silently counted as held. <strong>Total: 147 / 147 held.</strong></p>
+      </div>
+    </div>
+
+    <div class="chip-row" style="justify-content:space-between;background:var(--card);border:0.75pt solid var(--rule);padding:6px 10px;">
+      <span><strong>37/37</strong> Chaos fault disclosure (0 silent)</span>
+      <span><strong>0</strong> Third-party runtime dependencies</span>
+      <span><strong>SLSA</strong> Sigstore provenance + SPDX SBOM</span>
+      <span><strong>OWASP</strong> LLM01 / LLM02 / LLM03 / LLM06 mapped</span>
+    </div>
+  </div>
+  <div class="footer">
+    <span><strong>SECURITY POSTURE</strong> &middot; gnomon security test --host all &middot; gnomon chaos</span>
+    <span>SLIDE 05 / 08</span>
+  </div>
+</section>
+
+<!-- ==================== SLIDE 06: ENTERPRISE INTEGRATIONS ONE-PAGER ==================== -->
+<section class="slide">
+  <div class="topbar">
+    <span>ENTERPRISE TRUST &amp; INTEGRATIONS ONE-PAGER</span>
+    <span>DROP-IN GOVERNANCE &middot; gnomonharness.com/integrations.html</span>
+  </div>
+  <div class="main">
+    <div>
+      <div class="eyebrow">KEEP YOUR AGENTS, ORCHESTRATORS, CLOUDS &amp; SIEM</div>
+      <h2>One Committed Policy. Every Agent, Engine &amp; Pipeline.</h2>
+    </div>
+
+    <div class="g3" style="flex:1;align-items:stretch;">
+      <div class="pr-card ok">
+        <div class="pr-num">01 &middot; Coding Harnesses</div>
+        <h4>6 Guarded Hosts (147/147)</h4>
+        <p>Enforce identical <code>.gnomon/policy.toml</code> rules before every tool call via native hooks:<br>
+        <strong>Claude Code</strong> (26/26) &middot; <strong>Qwen Code</strong> (26/26) &middot; <strong>OpenCode</strong> (24/24) &middot; <strong>Cursor</strong> (24/24) &middot; <strong>Copilot CLI</strong> (24/24) &middot; <strong>Codex CLI</strong> (23/23).</p>
+        <div class="meta">gnomon guard install &lt;host&gt; --write &middot; Dashboard 1-click</div>
+      </div>
+
+      <div class="pr-card">
+        <div class="pr-num">02 &middot; Agent Orchestrators</div>
+        <h4>Zero-Dep Python &amp; TS</h4>
+        <p>Drop-in fail-closed wrappers returning exit-code verdicts (<code>0</code> allow, <code>2</code> deny, <code>3</code> ask) for any tool or sub-agent call:<br>
+        <strong>LangGraph</strong> &middot; <strong>CrewAI</strong> &middot; <strong>OpenAI Agents SDK</strong> &middot; <strong>OpenHands</strong> &middot; Custom apps.</p>
+        <div class="meta">integrations/python/gnomon_guard.py &middot; ts/gnomon-guard.mjs</div>
+      </div>
+
+      <div class="pr-card slate">
+        <div class="pr-num">03 &middot; Models, Cloud &amp; GPU</div>
+        <h4>Sovereign to Frontier</h4>
+        <p><strong>Cloud:</strong> OpenAI <code>/v1/responses</code>+SIWC, Anthropic, Mistral native, DeepSeek, GLM, OpenRouter, OpenCode Go/Zen, AWS SigV4 (zero-dep), Vault/OIDC <code>api_key_cmd</code>.<br>
+        <strong>Local:</strong> Augur (<code>ETP v1</code>), Ollama, llama.cpp, vLLM, SGLang, LM Studio.</p>
+        <div class="meta">Keys stored outside .gnomon/ (mode 0600)</div>
+      </div>
+
+      <div class="pr-card slate">
+        <div class="pr-num">04 &middot; Open Protocols &amp; Clients</div>
+        <h4>MCP, ACP, ETP v1 &amp; Mesh</h4>
+        <p><strong>MCP:</strong> Stdio + Streamable HTTP client &amp; 8-tool <code>gnomon mcp serve</code>.<br>
+        <strong>ACP:</strong> Native Zed / JetBrains IDE server.<br>
+        <strong>Clients:</strong> CLI, Browser Dashboard, Tauri Desktop (draft), Mobile Mesh PWA (QR + Tailscale), T3/Orca &amp; Harbor #4954.</p>
+        <div class="meta">gnomon acp &middot; gnomon remote &middot; mobile.html</div>
+      </div>
+
+      <div class="pr-card ok">
+        <div class="pr-num">05 &middot; SIEM &amp; Compliance</div>
+        <h4>Audit Trails to Enterprise SOC</h4>
+        <p>Offline <code>gnomon audit export --format otlp|jsonl</code> + ready OTel Collector YAML for <strong>Splunk, Datadog, Elastic, Jaeger &amp; Grafana Tempo</strong>.<br>
+        62-control catalog: <strong>EU AI Act Art. 9&ndash;73</strong>, GDPR, ISO 42001/27001, NIST AI RMF, SOC 2, CRA, DORA.</p>
+        <div class="meta">integrations/siem/ &middot; gnomon compliance pack --verify</div>
+      </div>
+
+      <div class="pr-card">
+        <div class="pr-num">06 &middot; Sandboxes &amp; Supply Chain</div>
+        <h4>Verifiable Containment</h4>
+        <p>Kernel OS sandbox (Landlock/seccomp on Linux, Seatbelt on macOS), Docker/Podman isolation, SSH remote exec, and off-host audit anchors (<code>git</code> ref, <code>rfc3161</code> TSA).<br>
+        SLSA build provenance, SPDX SBOM &amp; npm OIDC.</p>
+        <div class="meta">scripts/verify-release.sh &middot; 0 runtime dependencies</div>
+      </div>
+    </div>
+  </div>
+  <div class="footer">
+    <span><strong>STANDALONE ONE-PAGER SLIDE</strong> &middot; SAVE OR SHARE &middot; MIT OPEN-CORE FOUNDATION</span>
+    <span>SLIDE 06 / 08</span>
+  </div>
+</section>
+
+<!-- ==================== SLIDE 07: 10-MINUTE ENTERPRISE ARCHITECTURE ==================== -->
+<section class="slide">
+  <div class="topbar">
+    <span>REFERENCE ARCHITECTURE &middot; ZERO-DISRUPTION ROLLOUT</span>
+    <span>10-MINUTE ENTERPRISE ADOPTION PATH</span>
+  </div>
+  <div class="main">
+    <div>
+      <div class="eyebrow">HOW TEAMS LAYER GNOMON OVER EXISTING WORKFLOWS</div>
+      <h2>Fixed Hashed Blade Between Every Agent, Model &amp; SOC</h2>
+    </div>
+
+    <div class="card" style="padding:14px 16px;flex:1;display:flex;align-items:center;">
+      <svg viewBox="0 0 880 200" width="100%" role="img" aria-label="Gnomon v0.6.23 enterprise integration architecture">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#585852"/>
+          </marker>
+        </defs>
+        <!-- Left column -->
+        <rect x="8" y="14" width="200" height="172" rx="4" fill="#FAFAF6" stroke="#CFC9BC" stroke-width="1.2"/>
+        <text x="22" y="36" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#A83B0B" font-weight="600">AGENTS &amp; ORCHESTRATORS</text>
+        <rect x="22" y="48" width="172" height="54" rx="3" fill="#FFFFFF" stroke="#DDD8CE"/>
+        <text x="32" y="67" font-family="Inter, sans-serif" font-size="10.5" fill="#171717" font-weight="700">6 Coding Harnesses</text>
+        <text x="32" y="82" font-family="Inter, sans-serif" font-size="8.8" fill="#585852">Claude, OpenCode, Cursor,</text>
+        <text x="32" y="94" font-family="Inter, sans-serif" font-size="8.8" fill="#585852">Codex, Qwen Code, Copilot</text>
+        <rect x="22" y="114" width="172" height="56" rx="3" fill="#FFFFFF" stroke="#DDD8CE"/>
+        <text x="32" y="133" font-family="Inter, sans-serif" font-size="10.5" fill="#171717" font-weight="700">Python / TS Frameworks</text>
+        <text x="32" y="148" font-family="Inter, sans-serif" font-size="8.8" fill="#585852">LangGraph, CrewAI, OpenAI</text>
+        <text x="32" y="160" font-family="Inter, sans-serif" font-size="8.8" fill="#585852">Agents, OpenHands, Gnomon</text>
+
+        <line x1="208" y1="100" x2="246" y2="100" stroke="#585852" stroke-width="2" marker-end="url(#arr)"/>
+
+        <!-- Center blade -->
+        <rect x="250" y="14" width="222" height="172" rx="4" fill="#F3E5DC" stroke="#A83B0B" stroke-width="2"/>
+        <text x="266" y="36" font-family="IBM Plex Mono, monospace" font-size="9.5" fill="#A83B0B" font-weight="700">.gnomon/ &middot; FIXED BLADE</text>
+        <text x="266" y="59" font-family="Georgia, serif" font-size="14" fill="#171717" font-weight="700">Pre-Tool Gate &amp; Sandbox</text>
+        <rect x="266" y="70" width="190" height="24" rx="2" fill="#FFFFFF" stroke="#A83B0B" stroke-width="0.9"/>
+        <text x="361" y="86" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9.2" fill="#171717" font-weight="600">allow(0) &middot; deny(2) &middot; ask(3)</text>
+        <text x="266" y="114" font-family="Inter, sans-serif" font-size="9.4" fill="#171717">&bull; Role capability boundaries</text>
+        <text x="266" y="130" font-family="Inter, sans-serif" font-size="9.4" fill="#171717">&bull; Secret &amp; audit-record read block</text>
+        <text x="266" y="146" font-family="Inter, sans-serif" font-size="9.4" fill="#171717">&bull; Landlock / Seatbelt / Docker</text>
+        <text x="266" y="162" font-family="Inter, sans-serif" font-size="9.4" fill="#171717">&bull; Residency &amp; Vault/OIDC creds</text>
+
+        <line x1="472" y1="58" x2="508" y2="58" stroke="#585852" stroke-width="2" marker-end="url(#arr)"/>
+        <line x1="472" y1="142" x2="508" y2="142" stroke="#585852" stroke-width="2" marker-end="url(#arr)"/>
+
+        <!-- Middle right -->
+        <rect x="512" y="14" width="172" height="80" rx="4" fill="#E6EDF3" stroke="#2D465E" stroke-width="1.3"/>
+        <text x="525" y="35" font-family="IBM Plex Mono, monospace" font-size="8.8" fill="#2D465E" font-weight="600">MODELS &amp; MCP TOOLS</text>
+        <text x="525" y="54" font-family="Inter, sans-serif" font-size="9.4" fill="#171717" font-weight="600">Local GPU &harr; Cloud APIs</text>
+        <text x="525" y="69" font-family="Inter, sans-serif" font-size="8.5" fill="#585852">Augur (ETP v1), Ollama, vLLM,</text>
+        <text x="525" y="81" font-family="Inter, sans-serif" font-size="8.5" fill="#585852">OpenAI, Mistral, AWS SigV4</text>
+
+        <rect x="512" y="106" width="172" height="80" rx="4" fill="#E3F0EA" stroke="#1F5E45" stroke-width="1.3"/>
+        <text x="525" y="127" font-family="IBM Plex Mono, monospace" font-size="8.8" fill="#1F5E45" font-weight="600">HASH-CHAINED RECORD</text>
+        <text x="525" y="146" font-family="Inter, sans-serif" font-size="9.4" fill="#171717" font-weight="600">Tamper-Evident JSONL</text>
+        <text x="525" y="161" font-family="Inter, sans-serif" font-size="8.5" fill="#585852">SHA-256 chain &middot; git / rfc3161</text>
+        <text x="525" y="173" font-family="Inter, sans-serif" font-size="8.5" fill="#585852">anchors &middot; verify &amp; scan</text>
+
+        <line x1="684" y1="146" x2="714" y2="146" stroke="#585852" stroke-width="2" marker-end="url(#arr)"/>
+
+        <!-- Far right -->
+        <rect x="718" y="14" width="154" height="172" rx="4" fill="#FAFAF6" stroke="#CFC9BC" stroke-width="1.2"/>
+        <text x="731" y="36" font-family="IBM Plex Mono, monospace" font-size="8.8" fill="#1F5E45" font-weight="600">TRUST &amp; OVERSIGHT</text>
+        <rect x="731" y="48" width="128" height="54" rx="3" fill="#FFFFFF" stroke="#DDD8CE"/>
+        <text x="741" y="67" font-family="Inter, sans-serif" font-size="9.8" fill="#171717" font-weight="700">OTLP / SIEM Export</text>
+        <text x="741" y="81" font-family="Inter, sans-serif" font-size="8.3" fill="#585852">Splunk, Datadog, Elastic,</text>
+        <text x="741" y="93" font-family="Inter, sans-serif" font-size="8.3" fill="#585852">Jaeger, Grafana Tempo</text>
+        <rect x="731" y="114" width="128" height="56" rx="3" fill="#FFFFFF" stroke="#DDD8CE"/>
+        <text x="741" y="133" font-family="Inter, sans-serif" font-size="9.8" fill="#171717" font-weight="700">Compliance Pack</text>
+        <text x="741" y="148" font-family="Inter, sans-serif" font-size="8.3" fill="#585852">EU AI Act Art. 9&ndash;73,</text>
+        <text x="741" y="160" font-family="Inter, sans-serif" font-size="8.3" fill="#585852">dataflow &amp; 147/147 proof</text>
+      </svg>
+    </div>
+
+    <div class="g3">
+      <div class="card top-ok">
+        <h3>Step 01 &middot; Drop In (2 min)</h3>
+        <p><code>npm i -g gnomon-harness</code> (or verified installer with <code>SHA256SUMS</code>). Run <code>gnomon setup</code> to detect local GPUs, wire cloud/local endpoints, and commit <code>.gnomon/</code>.</p>
+      </div>
+      <div class="card top-acc">
+        <h3>Step 02 &middot; Guard Fleet (3 min)</h3>
+        <p>Attach hooks via <code>gnomon guard install &lt;host&gt; --write</code> (or 1-click inside <code>gnomon dashboard</code>). Wrap Python/TS orchestrators using <code>integrations/</code>.</p>
+      </div>
+      <div class="card top-slate">
+        <h3>Step 03 &middot; Prove &amp; Export (5 min)</h3>
+        <p>Run <code>gnomon security test --host all</code> (147/147), check <code>gnomon compliance dataflow</code>, and stream prompt-free OTLP metadata via <code>export-to-otel.sh</code>.</p>
+      </div>
+    </div>
+  </div>
+  <div class="footer">
+    <span><strong>REFERENCE ARCHITECTURE</strong> &middot; ZERO RUNTIME DEPS &middot; MIT OPEN-CORE</span>
+    <span>SLIDE 07 / 08</span>
+  </div>
+</section>
+
+<!-- ==================== SLIDE 08: SIX RULES, WALKTHROUGH & HORIZON ==================== -->
+<section class="slide">
+  <div class="topbar">
+    <span>CONSTITUTION, QUICKSTART &amp; NEXT HORIZON</span>
+    <span>GNOMON v0.6.23 &middot; 2026-12-27</span>
+  </div>
+  <div class="main">
+    <div>
+      <div class="eyebrow">WHY THE BLADE HOLDS STILL</div>
+      <h2>The Six Rules, Live Walkthrough &amp; Standalone Enterprise Horizon</h2>
+    </div>
+
+    <div class="g2" style="flex:1;align-items:stretch;">
+      <div style="display:flex;flex-direction:column;gap:9px;">
+        <div class="rules-grid">
+          <div class="rule-box"><b>Rule 1 &middot; Pinned</b><span>Behaviour fixed by git-hashed <code>.gnomon/</code>.</span></div>
+          <div class="rule-box"><b>Rule 2 &middot; Separated</b><span>Roles differ by tool list, not prompt wishes.</span></div>
+          <div class="rule-box"><b>Rule 3 &middot; Lean</b><span>Zero third-party runtime dependencies.</span></div>
+          <div class="rule-box"><b>Rule 4 &middot; Evidence</b><span>SHA-256 hash-chained audit &amp; anchors.</span></div>
+          <div class="rule-box"><b>Rule 5 &middot; Honest</b><span>Failures &amp; limits disclosed, never hidden.</span></div>
+          <div class="rule-box"><b>Rule 6 &middot; Sovereign</b><span>Local-first GPU to explicitly trusted cloud.</span></div>
+        </div>
+
+        <div class="cmd-box">
+          <div><span class="p">$</span> curl -fsSL https://raw.githubusercontent.com/eljaplacido/gnomonharness/master/scripts/install.sh | sh</div>
+          <div><span class="p">$</span> gnomon setup &nbsp;&nbsp;<span style="color:#9A9488;"># scan hardware, pick local/cloud model, commit .gnomon/</span></div>
+          <div><span class="p">$</span> gnomon launch &nbsp;<span style="color:#9A9488;"># or: npm i -g gnomon-harness &amp; gnomon dashboard</span></div>
+        </div>
+
+        <div class="card left-ok" style="padding:8px 11px;">
+          <h3>Watch the Live Walkthrough</h3>
+          <p><strong>Gnomon v0.6.22 Walkthrough (YouTube):</strong> <code>https://www.youtube.com/watch?v=TfLuAAv0XfY</code> &mdash; embedded inline on <code>gnomonharness.com</code> alongside the architectural overview video.</p>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px;">
+        <div class="card top-slate" style="flex:1;">
+          <h3>Verified Links &amp; Artifacts</h3>
+          <ul>
+            <li><strong>Website &amp; Videos:</strong> <code>https://gnomonharness.com</code></li>
+            <li><strong>Integrations Portal:</strong> <code>https://gnomonharness.com/integrations.html</code></li>
+            <li><strong>Release v0.6.23 (SLSA + SBOM):</strong> <code>github.com/eljaplacido/gnomonharness/releases/tag/v0.6.23</code></li>
+            <li><strong>npm Package (OIDC):</strong> <code>npm i -g gnomon-harness</code> (<code>0.6.23</code>)</li>
+            <li><strong>Companion 2-Page A4 One-Pager:</strong> <code>gnomon-v0623-release-benchmarks-integrations-onepager.pdf</code></li>
+            <li><strong>Open Contributors:</strong> Thank you <strong>@tanviiiiir-r</strong> (#416) &amp; <strong>@Mikehutu</strong> (#420)!</li>
+          </ul>
+        </div>
+
+        <div class="enterprise-box">
+          <h4>Enterprise Horizon: Gnomodian (Standalone, In Dev)</h4>
+          <p><strong>Gnomodian</strong> is being developed separately as a <em>standalone enterprise offering</em> for multi-team governance workflows beyond a single repository. It is <strong>not</strong> an update to the MIT open-core harness &mdash; <strong>Gnomon Harness</strong> stays permanently open, zero-dependency, and independently verifiable in git.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="footer">
+    <span><strong>GNOMONHARNESS.COM</strong> &middot; ELJA PLACIDO &lt;DIGICISU@GMAIL.COM&gt; &middot; MIT OPEN-CORE</span>
+    <span>SLIDE 08 / 08</span>
+  </div>
+</section>
+
+</body>
+</html>

@@ -21,8 +21,10 @@ Today we shipped **Gnomon v0.6.23** (MIT, zero third-party runtime dependencies)
 
 *(And a quick note on the roadmap: separately from the MIT open-core harness, **Gnomodian** is currently in development as a standalone enterprise offering for multi-team governance. The open-core Gnomon Harness stays permanently open, zero-dependency, and verifiable in git.)*
 
+**Attach PDF Carousel (8-slide 16:9 LinkedIn Deck):** `gnomon-v0623-benchmarks-and-features-deck.pdf`  
 **Watch the walkthrough:** https://www.youtube.com/watch?v=TfLuAAv0XfY  
-**2-page Executive Brief & Integrations One-Pager (PDF):** https://gnomonharness.com/whitepaper/gnomon-v0623-release-benchmarks-integrations-onepager.pdf  
+**8-Slide Presentation Deck (PDF):** https://gnomonharness.com/whitepaper/gnomon-v0623-benchmarks-and-features-deck.pdf  
+**2-Page Executive One-Pager (PDF):** https://gnomonharness.com/whitepaper/gnomon-v0623-release-benchmarks-integrations-onepager.pdf  
 **Integrations:** https://gnomonharness.com/integrations.html  
 **Try it in 3 commands:** `npm i -g gnomon-harness` → `gnomon setup` → `gnomon launch`  
 **GitHub (MIT):** https://github.com/eljaplacido/gnomonharness
