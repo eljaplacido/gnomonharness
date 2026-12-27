@@ -17,6 +17,7 @@
  */
 
 import { spawn, ChildProcessWithoutNullStreams } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { win32 as win32Path } from "node:path";
 import type { McpServerDef } from "./config.js";
@@ -68,11 +69,88 @@ export interface McpToolInfo {
   inputSchema: Record<string, unknown>;
 }
 
+export const ALLOWED_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+export const MAX_MCP_IMAGE_BYTES = 5 * 1024 * 1024;
+
+export interface ImageAttachment {
+  mimeType: string;
+  /** Raw base64 payload (no `data:` URL prefix). */
+  data: string;
+  /** Lowercase hex SHA-256 over the decoded image bytes. */
+  sha256: string;
+  /** Decoded byte length. */
+  bytes: number;
+  /** Optional root-relative spill path under `.gnomon-out/`. */
+  spillPath?: string;
+}
+
+export interface McpCallResult {
+  content: string;
+  isError: boolean;
+  /** Present only when at least one valid image attachment was returned. */
+  images?: ImageAttachment[];
+}
+
+interface McpContentBlock {
+  type: string;
+  text?: string;
+  data?: unknown;
+  mimeType?: unknown;
+}
+
+/**
+ * Parse an MCP `tools/call` result, preserving validated image attachments
+ * alongside deterministic SHA-256 text summaries. Omits `images` completely
+ * when none are returned so text-only callers see the exact prior object shape.
+ */
+export function parseMcpCallResult(res: { content?: McpContentBlock[]; isError?: boolean } | undefined): McpCallResult {
+  const parts: string[] = [];
+  const images: ImageAttachment[] = [];
+  for (const c of res?.content ?? []) {
+    if (c.type === "text") {
+      parts.push(c.text ?? "");
+      continue;
+    }
+    if (c.type === "image") {
+      const mime = typeof c.mimeType === "string" && c.mimeType.trim() ? c.mimeType.trim().toLowerCase() : "image/png";
+      if (!ALLOWED_IMAGE_MIMES.has(mime)) {
+        parts.push(`[image refused: unsupported mimeType "${mime}"]`);
+        continue;
+      }
+      if (typeof c.data !== "string") {
+        parts.push(`[image refused: invalid or oversized (0 bytes, cap ${MAX_MCP_IMAGE_BYTES})]`);
+        continue;
+      }
+      const clean = c.data.replace(/\s+/g, "");
+      if (!clean || !/^[A-Za-z0-9+/]*={0,2}$/.test(clean) || clean.length % 4 !== 0) {
+        parts.push(`[image refused: invalid or oversized (0 bytes, cap ${MAX_MCP_IMAGE_BYTES})]`);
+        continue;
+      }
+      const buf = Buffer.from(clean, "base64");
+      if (buf.byteLength === 0 || buf.byteLength > MAX_MCP_IMAGE_BYTES) {
+        parts.push(`[image refused: invalid or oversized (${buf.byteLength} bytes, cap ${MAX_MCP_IMAGE_BYTES})]`);
+        continue;
+      }
+      const sha256 = createHash("sha256").update(buf).digest("hex");
+      images.push({ mimeType: mime, data: clean, sha256, bytes: buf.byteLength });
+      parts.push(`[image: ${mime}, ${buf.byteLength} bytes, sha256=${sha256.slice(0, 12)}]`);
+      continue;
+    }
+    parts.push(`[${c.type}]`);
+  }
+  const text = parts.join("\n");
+  return {
+    content: text || "(no content)",
+    isError: Boolean(res?.isError),
+    ...(images.length > 0 ? { images } : {}),
+  };
+}
+
 /** What the loop holds: the discovered tools, a call router, and a shutdown. */
 export interface McpRegistry {
   tools(): McpToolInfo[];
   /** Route an `mcp__…` call to its server. */
-  call(name: string, args: Record<string, unknown>): Promise<{ content: string; isError: boolean }>;
+  call(name: string, args: Record<string, unknown>): Promise<McpCallResult>;
   /**
    * What each connected server answered with in `initialize`. Recorded on the
    * registry so the negotiated revision can be reported after connect time too
@@ -235,14 +313,11 @@ class McpConnection {
     return `protocol ${this.protocolVersion}`;
   }
 
-  async callTool(tool: string, args: Record<string, unknown>): Promise<{ content: string; isError: boolean }> {
+  async callTool(tool: string, args: Record<string, unknown>): Promise<McpCallResult> {
     const m = await this.request("tools/call", { name: tool, arguments: args }, CALL_TIMEOUT_MS);
     if (m.error) return { content: `MCP error: ${m.error.message}`, isError: true };
-    const res = m.result as { content?: Array<{ type: string; text?: string }>; isError?: boolean } | undefined;
-    const text = (res?.content ?? [])
-      .map((c) => (c.type === "text" ? c.text ?? "" : `[${c.type}]`))
-      .join("\n");
-    return { content: text || "(no content)", isError: Boolean(res?.isError) };
+    const res = m.result as { content?: McpContentBlock[]; isError?: boolean } | undefined;
+    return parseMcpCallResult(res);
   }
 
   close(): void {
@@ -425,14 +500,11 @@ class HttpMcpConnection {
     return `protocol ${this.protocolVersion}`;
   }
 
-  async callTool(tool: string, args: Record<string, unknown>): Promise<{ content: string; isError: boolean }> {
+  async callTool(tool: string, args: Record<string, unknown>): Promise<McpCallResult> {
     const m = await this.request("tools/call", { name: tool, arguments: args }, CALL_TIMEOUT_MS);
     if (m.error) return { content: `MCP error: ${m.error.message}`, isError: true };
-    const res = m.result as { content?: Array<{ type: string; text?: string }>; isError?: boolean } | undefined;
-    const text = (res?.content ?? [])
-      .map((c) => (c.type === "text" ? c.text ?? "" : `[${c.type}]`))
-      .join("\n");
-    return { content: text || "(no content)", isError: Boolean(res?.isError) };
+    const res = m.result as { content?: McpContentBlock[]; isError?: boolean } | undefined;
+    return parseMcpCallResult(res);
   }
 
   close(): void {
@@ -509,7 +581,7 @@ interface AnyMcpConnection {
   protocolKnown: boolean;
   connect(): Promise<void>;
   protocolNote(): string;
-  callTool(tool: string, args: Record<string, unknown>): Promise<{ content: string; isError: boolean }>;
+  callTool(tool: string, args: Record<string, unknown>): Promise<McpCallResult>;
   close(): void;
 }
 

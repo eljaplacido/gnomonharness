@@ -38,7 +38,7 @@
 import { createHash } from "node:crypto";
 // The estimator the trims slide the window with; a second copy would be a
 // second definition of a token.
-import { estimateTokens as estimate, messagesTokens, type MessageTokenOptions } from "./message_tokens.js";
+import { estimateTokens as estimate, IMAGE_TOKENS_ESTIMATE, messagesTokens, type MessageTokenOptions } from "./message_tokens.js";
 import type { ChatMessage } from "./prompt_loop.js";
 import type { ResolvedMasking } from "./config.js";
 import { mapBucket } from "./session.js";
@@ -183,6 +183,48 @@ export interface MaskBatch {
   tokens_after: number;
 }
 
+/** Default number of active vision frames retained in working context. */
+export const DEFAULT_MAX_VISION_FRAMES = 2;
+
+/**
+ * Bound active multimodal frames in `working` in place: keep at most
+ * `maxFrames` newest image attachments across the message list, replacing
+ * evicted frames with compact SHA-256 + spill-path provenance lines.
+ */
+export function pruneVisionFrames(
+  working: ChatMessage[],
+  maxFrames = DEFAULT_MAX_VISION_FRAMES
+): { evicted: number; tokens_saved: number } {
+  const keep = Math.max(0, Math.floor(maxFrames));
+  let seen = 0;
+  let evicted = 0;
+  for (let i = working.length - 1; i >= 0; i--) {
+    const m = working[i]!;
+    if (!Array.isArray(m.images) || m.images.length === 0) continue;
+    const kept: NonNullable<ChatMessage["images"]> = [];
+    const notes: string[] = [];
+    for (let j = m.images.length - 1; j >= 0; j--) {
+      const img = m.images[j]!;
+      if (seen < keep) {
+        seen++;
+        kept.unshift(img);
+      } else {
+        evicted++;
+        const saved = img.spillPath ? ` · saved at ${img.spillPath}` : "";
+        notes.unshift(
+          `[gnomon vision frame evicted: sha256=${img.sha256.slice(0, 12)} · ${img.bytes} bytes${saved}]`
+        );
+      }
+    }
+    if (notes.length > 0) {
+      if (kept.length > 0) m.images = kept;
+      else delete m.images;
+      m.content = m.content ? `${m.content}\n${notes.join("\n")}` : notes.join("\n");
+    }
+  }
+  return { evicted, tokens_saved: evicted * IMAGE_TOKENS_ESTIMATE };
+}
+
 /**
  * Apply one masking batch to `working` in place, or do nothing.
  *
@@ -233,7 +275,8 @@ export function maskObservations(
     const placeholder = cacheAware
       ? `${observationPlaceholder(info)} First line: ${JSON.stringify(firstLine(m.content))}`
       : observationPlaceholder(info);
-    const saved = estimate(m.content) - estimate(placeholder);
+    const imgTokens = Array.isArray(m.images) && m.images.length > 0 ? m.images.length * IMAGE_TOKENS_ESTIMATE : 0;
+    const saved = estimate(m.content) + imgTokens - estimate(placeholder);
     if (saved <= 0) continue;
     eligible.push({ i, placeholder, saved });
   }

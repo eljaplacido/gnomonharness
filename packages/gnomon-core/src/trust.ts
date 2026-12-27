@@ -457,6 +457,24 @@ export function surfaceGrants(config: GnomonConfig): Grant[] {
     add({ key: mcpGrantKey(name, def), subject: `mcp ${name}`, grants: `starts \`${cmd}\` when a session opens`, default: "no servers" });
   }
 
+  if (config.policy?.browser?.enabled === true) {
+    add({
+      key: "browser:enabled",
+      subject: "browser",
+      grants: "enabled — allows governed browser automation within [browser] allow_origins",
+      default: "disabled",
+    });
+  }
+
+  if (config.policy?.computer_use?.enabled === true) {
+    add({
+      key: "computer_use:enabled",
+      subject: "computer_use",
+      grants: "enabled — allows governed OS computer-use actions under [computer_use]",
+      default: "disabled",
+    });
+  }
+
   const verify = (config.policy as { verify?: { command?: unknown } } | undefined)?.verify;
   const verifyCmd = str(verify?.command);
   if (verifyCmd && !VERIFY_DEFAULT.test(verifyCmd)) {
@@ -608,6 +626,12 @@ export function clampToDefaults(config: GnomonConfig, floor?: ExecFloor): Gnomon
   if (policy.sandbox) {
     if (policy.sandbox.network === true) policy.sandbox.network = SCAFFOLD_POLICY.network;
     delete policy.sandbox.extra_roots;
+  }
+  if (policy.browser && typeof policy.browser === "object") {
+    policy.browser = { ...policy.browser, enabled: false };
+  }
+  if (policy.computer_use && typeof policy.computer_use === "object") {
+    policy.computer_use = { ...policy.computer_use, enabled: false };
   }
   if (c.tools?.mcp_servers) delete c.tools.mcp_servers;
 

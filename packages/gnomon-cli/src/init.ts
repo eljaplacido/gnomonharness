@@ -679,6 +679,20 @@ enabled = true
 # env = ["EXAMPLE_API_KEY"]   # env var NAMES to forward; values never in the surface
 `;
 
+const BROWSER_MCP_BLOCK = `
+# Added by 'gnomon init --preset browser' — isolated Playwright MCP server.
+[mcp_servers.playwright]
+command = "npx"
+args = ["-y", "@playwright/mcp@latest", "--isolated"]
+kind = "browser"
+
+# Optional Chrome DevTools MCP for live console, network, and performance inspection:
+# [mcp_servers.chrome_devtools]
+# command = "npx"
+# args = ["-y", "chrome-devtools-mcp@latest"]
+# kind = "browser"
+`;
+
 const POLICY_TOML = `# Policy: approval gates, sandbox level, edit format.
 
 [approval]
@@ -1175,6 +1189,36 @@ function applyCloudSafeRoles(roles: string): string {
   return roles.replaceAll(marker, replacement);
 }
 
+const BROWSER_POLICY_BLOCK = `
+# Added by 'gnomon init --preset browser' — fail-closed browser automation policy.
+[browser]
+enabled = true
+mode = "ephemeral"                    # ephemeral | attached_tab_group
+approval = "on_input"                 # always | on_input | never
+allow_origins = ["http://127.0.0.1:*", "http://localhost:*"]
+max_actions_per_turn = 30
+max_vision_frames = 2
+require_observation_binding = true    # NOCA: observe (snapshot/screenshot) before mutating
+taint_isolation = "strict"            # off | warn | strict
+
+# Optional OS-level computer-use driver (stays disabled until opted in explicitly).
+# [computer_use]
+# enabled = false
+# approval = "always"
+# bounds_width = 1920
+# bounds_height = 1080
+# require_observation_binding = true
+`;
+
+const browserScoutRoleBlock = (large: string) => `
+# Added by 'gnomon init --preset browser' — read-only browser role (no write/edit/bash).
+[roles.browser_scout]
+model = "${large}"
+endpoint = "local"
+description = "Inspect web apps via Playwright MCP without shell or repository write access."
+tools = ["read", "glob", "grep", "todo", "note", "mcp__playwright"]
+`;
+
 const SKILL_CLOUD_SAFE = `+++
 name = "cloud-safe"
 description = "Verify cloud infra, IAM, and database changes locally (Floci/dry-run) before applying."
@@ -1214,7 +1258,7 @@ roles = ["implement", "implementor", "coordinator", "plan", "critique"]
 // Scaffolding
 // ---------------------------------------------------------------------------
 
-export const INIT_PRESETS = ["default", "adaptive", "thorough", "cloud-safe"] as const;
+export const INIT_PRESETS = ["default", "adaptive", "thorough", "cloud-safe", "browser"] as const;
 export type InitPreset = (typeof INIT_PRESETS)[number];
 
 export interface InitOptions {
@@ -1568,6 +1612,17 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
       { path: join("recipes", "floci-local.toml"), content: RECIPE_FLOCI_LOCAL },
       { path: join("skills", "cloud-safe.md"), content: SKILL_CLOUD_SAFE },
     ];
+  } else if (preset === "browser") {
+    const scoutBlock = browserScoutRoleBlock(choice.large);
+    templates = templates.map((t) =>
+      t.path === "policy.toml"
+        ? { ...t, content: t.content + BROWSER_POLICY_BLOCK }
+        : t.path === "tools.toml"
+          ? { ...t, content: t.content + BROWSER_MCP_BLOCK }
+          : t.path === "roles.toml" || t.path === join("profiles", "local_first.toml")
+            ? { ...t, content: t.content + scoutBlock }
+            : t
+    );
   }
 
   // The trail on by default, so a new surface can say afterwards what it

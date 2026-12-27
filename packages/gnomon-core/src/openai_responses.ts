@@ -172,10 +172,21 @@ export function buildResponsesPayload(
   const input: Array<Record<string, unknown>> = [];
 
   for (const msg of outgoing) {
+    const allowImages = target.vision !== false && Array.isArray(msg.images) && msg.images.length > 0;
     if (msg.role === "system") {
       input.push({ role: "developer", content: msg.content });
     } else if (msg.role === "user") {
-      input.push({ role: "user", content: msg.content });
+      if (allowImages) {
+        input.push({
+          role: "user",
+          content: [
+            { type: "input_text", text: msg.content },
+            ...msg.images!.map((i) => ({ type: "input_image", image_url: `data:${i.mimeType};base64,${i.data}` })),
+          ],
+        });
+      } else {
+        input.push({ role: "user", content: msg.content });
+      }
     } else if (msg.role === "assistant") {
       if (
         !target.replayReasoningDeclined &&
@@ -220,7 +231,12 @@ export function buildResponsesPayload(
       input.push({
         type: "function_call_output",
         call_id: msg.tool_call_id ?? "",
-        output: msg.content,
+        output: allowImages
+          ? [
+              { type: "input_text", text: msg.content },
+              ...msg.images!.map((i) => ({ type: "input_image", image_url: `data:${i.mimeType};base64,${i.data}` })),
+            ]
+          : msg.content,
       });
     }
   }

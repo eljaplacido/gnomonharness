@@ -2411,6 +2411,8 @@ async function cmdInit(args: CliArgs, opts: { launching?: boolean } = {}): Promi
     console.log("  Preset: adaptive (nudge_after_idle = 0, finish_gate = adaptive, require_exec_after_last_write, show_changed_lines, deep-verification skill)");
   } else if (result.preset === "thorough") {
     console.log("  Preset: thorough (todo_gate, nudge_after_idle = 0, finish_gate = v2, require_change, require_exec_after_last_write, deep-verification skill)");
+  } else if (result.preset === "browser") {
+    console.log("  Preset: browser ([browser] strict localhost policy, Playwright MCP, read-only browser_scout role)");
   }
 
   const probe = probing ? await probing : null;
@@ -3359,7 +3361,7 @@ Commands:
     would fix each problem and never changes anything. Exit 0 nothing to do,
     1 something needs attention, 10 could not run.
 
-  init [--dir <path>] [--from <path>] [--force] [--no-verify] [--external] [--preset default|adaptive|thorough|cloud-safe]
+  init [--dir <path>] [--from <path>] [--force] [--no-verify] [--external] [--preset default|adaptive|thorough|cloud-safe|browser]
     Write a .gnomon/ surface into a project. --from copies an existing
     surface instead of the built-in starter templates. The project's own
     check (package.json verify/check/test, cargo test, ...) is declared as
@@ -3380,6 +3382,9 @@ Commands:
     require_exec_after_last_write, and skills/deep-verification.md).
     --preset cloud-safe adds destructive cloud guardrails and the
     floci-local recipe.
+    --preset browser adds a fail-closed [browser] policy (localhost
+    allowlist, NOCA observation binding, taint_isolation = "strict"),
+    isolated Playwright MCP server, and read-only browser_scout role.
 
   migrate [--dir <path>] [--check]
     Bring an existing .gnomon/ up to the current shipped defaults. Prints
