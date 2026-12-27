@@ -3252,6 +3252,7 @@ export const CLI_COMMANDS: ReadonlyArray<{ name: string; aliases?: string[] }> =
   { name: "inbox" },
   { name: "team" },
   { name: "mcp" },
+  { name: "browser" },
   { name: "proposals", aliases: ["proposal"] },
   { name: "memory" },
   { name: "guard" },
@@ -3620,6 +3621,11 @@ Commands:
 
   tui [--dir <path>]
     Read a saved session back: turns, tools, buckets.
+
+  browser [install|status|mcp|native-host|uninstall] [--chrome-id <id>] [--firefox-id <id>] [--unpack <dir>] [--no-registry] [--dir <path>] [--json]
+    Register the zero-authority Chrome/Firefox MV3 Native Messaging host,
+    inspect status, unpack extension bundles, or run the loopback-isolated
+    stdio MCP server that binds one user-shared Tab Group to .gnomon/.
 
   check --base <rev> [--head <rev>] [--role <role> | --agent <name>] [--json]
     Judge a change another harness made (Claude Code, opencode, a CI
@@ -4118,6 +4124,12 @@ async function main(): Promise<void> {
       const { cmdMcp } = await import("./mcp_serve.js");
       const at = process.argv.indexOf("mcp", 2);
       process.exitCode = await cmdMcp(process.argv.slice(at + 1));
+      return;
+    }
+    case "browser": {
+      const { cmdBrowser } = await import("./browser_ext.js");
+      const at = process.argv.indexOf("browser", 2);
+      process.exitCode = await cmdBrowser(process.argv.slice(at + 1));
       return;
     }
     case "check": {

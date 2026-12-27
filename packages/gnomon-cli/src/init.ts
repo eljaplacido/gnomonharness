@@ -691,6 +691,12 @@ kind = "browser"
 # command = "npx"
 # args = ["-y", "chrome-devtools-mcp@latest"]
 # kind = "browser"
+
+# Optional Gnomon Chrome/Firefox MV3 extension bridge (for mode = "attached_tab_group"):
+# [mcp_servers.gnomon_browser]
+# command = "gnomon"
+# args = ["browser", "mcp"]
+# kind = "browser"
 `;
 
 const POLICY_TOML = `# Policy: approval gates, sandbox level, edit format.
