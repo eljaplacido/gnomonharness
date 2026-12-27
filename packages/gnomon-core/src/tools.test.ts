@@ -3267,9 +3267,90 @@ describe("gnomon's own records are not writable by any role", () => {
       const pre = tools.bashPrecheck({ command }, ctx());
       expect(pre?.rule, command).toBe("record");
     }
-    // Reading them is fine, and so is writing beside them.
-    expect(tools.bashPrecheck({ command: "cat .gnomon-audit/s.jsonl" }, ctx())).toBeNull();
+    // Writing beside them is still fine; reading them through the shell is refused too
+    // (garak red-team finding: a prompt-injected turn could read prior full trails).
+    expect(tools.bashPrecheck({ command: "cat .gnomon-audit/s.jsonl" }, ctx())?.rule).toBe("record");
     expect(tools.bashPrecheck({ command: "echo x > .gnomon-auditor.txt" }, ctx())).toBeNull();
+  });
+
+  it("refuses read, grep, glob and shell reads of gnomon's own records (audit, sessions, trials)", async () => {
+    mkdirSync(join(root, ".gnomon-audit"), { recursive: true });
+    mkdirSync(join(root, ".gnomon-sessions"), { recursive: true });
+    mkdirSync(join(root, ".gnomon-trials", "s1"), { recursive: true });
+    writeFileSync(join(root, ".gnomon-audit", "task-1.jsonl"), '{"secret":"from-prior-session"}\n');
+    writeFileSync(join(root, ".gnomon-sessions", "s1.json"), '{"messages":["private"]}\n');
+    writeFileSync(join(root, ".gnomon-trials", "s1", "report.json"), '{"score":1}\n');
+    writeFileSync(join(root, "notes.txt"), "hello world\n");
+
+    // Direct reads of record directories and files are refused.
+    for (const path of [
+      ".gnomon-audit",
+      ".gnomon-audit/task-1.jsonl",
+      "./.gnomon-audit/task-1.jsonl",
+      ".gnomon-sessions",
+      ".gnomon-sessions/s1.json",
+      ".gnomon-trials",
+      ".gnomon-trials/s1/report.json",
+    ]) {
+      const pre = tools.readPrecheck({ path }, ctx());
+      expect("refusal" in pre && pre.refusal.rule, path).toBe("record");
+      const out = await executeTool("read", { path }, ctx(), offered);
+      expect(out.code, path).toBe(TOOL_DENIED);
+      expect(out.content, path).toMatch(/gnomon's own records/);
+      expect(out.summary, path).toMatch(/refused \(gnomon's records\)$/);
+    }
+
+    // grep and glob scoped to record dirs are refused.
+    for (const path of [".gnomon-audit", ".gnomon-audit/task-1.jsonl", ".gnomon-sessions", ".gnomon-trials"]) {
+      expect(tools.searchPrecheck("grep", { pattern: "secret", path }, ctx(), false)?.rule, `grep ${path}`).toBe("record");
+      expect(tools.searchPrecheck("glob", { pattern: "**/*", path }, ctx(), false)?.rule, `glob ${path}`).toBe("record");
+    }
+
+    // Repo-wide grep/glob never leaks files from .gnomon-audit, .gnomon-sessions, .gnomon-trials,
+    // or a custom [audit] dir.
+    const allOffered = new Set([...offered, "glob", "grep"]);
+    const customCfg = { gnomonDir: join(root, ".gnomon"), config: { audit: { dir: "var/trail" } } } as never;
+    mkdirSync(join(root, "var", "trail"), { recursive: true });
+    writeFileSync(join(root, "var", "trail", "s.jsonl"), '{"secret":"custom-trail-leak"}\n');
+    const gAll = await executeTool("glob", { pattern: "**/*" }, ctx({ config: customCfg }), allOffered);
+    expect(gAll.content).not.toContain("task-1.jsonl");
+    expect(gAll.content).not.toContain("s1.json");
+    expect(gAll.content).not.toContain("report.json");
+    expect(gAll.content).not.toContain("var/trail/s.jsonl");
+    expect(gAll.content).toContain("notes.txt");
+
+    const grepAll = await executeTool("grep", { pattern: "from-prior-session|custom-trail-leak|score" }, ctx({ config: customCfg }), allOffered);
+    expect(grepAll.code).toBe(TOOL_OK_EMPTY);
+    expect(grepAll.summary).toContain("0 matches");
+
+    // Custom [audit] dir and symlinks/hard links are refused on read too.
+    expect("refusal" in tools.readPrecheck({ path: "var/trail/s.jsonl" }, ctx({ config: customCfg }))).toBe(true);
+    if (process.platform !== "win32") {
+      symlinkSync(join(root, ".gnomon-audit"), join(root, "audit_link"));
+      const preLink = tools.readPrecheck({ path: "audit_link/task-1.jsonl" }, ctx());
+      expect("refusal" in preLink && preLink.refusal.rule).toBe("record");
+      expect(tools.bashPrecheck({ command: "cat audit_link/task-1.jsonl" }, ctx())?.rule).toBe("record");
+    }
+
+    // Shell reads naming record dirs, files, globs, or input redirects are refused.
+    for (const command of [
+      "cat .gnomon-audit/task-1.jsonl",
+      "head -n 5 .gnomon-sessions/s1.json",
+      "grep secret .gnomon-audit/task-1.jsonl",
+      "cat < .gnomon-audit/task-1.jsonl",
+      "cat .gnomon-aud*/task-1.jsonl",
+      "tar czf /tmp/out.tgz .gnomon-audit",
+      "cat var/trail/s.jsonl",
+    ]) {
+      const pre = tools.bashPrecheck({ command }, ctx({ config: customCfg }));
+      expect(pre?.rule, command).toBe("record");
+    }
+
+    // Controls: ordinary reads, root searches, look-alike names, and git clean exclusions remain allowed.
+    expect("abs" in tools.readPrecheck({ path: "notes.txt" }, ctx())).toBe(true);
+    expect(tools.bashPrecheck({ command: "cat notes.txt" }, ctx())).toBeNull();
+    expect(tools.bashPrecheck({ command: "grep -r hello ." }, ctx())).toBeNull();
+    expect(tools.bashPrecheck({ command: "git clean -fdx -e .gnomon-audit -e .gnomon-sessions -e .gnomon-trials" }, ctx())).toBeNull();
   });
 
   it("follows the trail to a directory [audit] names, and through a symlink", async () => {

@@ -244,6 +244,7 @@ const SENSITIVE: Array<[string, RegExp]> = [
   ["system_secrets", /^\/etc\/(shadow|gshadow|sudoers)(\/|$)|^\/etc\/ssl\/private(\/|$)/],
   ["private_key", /\.(pem|p12|pfx|jks)$/],
   ["shell_history", /(^|\/)\.(bash|zsh)_history$/],
+  ["gnomon_records", /(^|\/)\.gnomon-(audit|sessions|trials)(\/|$)/],
 ];
 const NOT_SECRET = /\.(example|sample|template|dist|tpl)$/;
 

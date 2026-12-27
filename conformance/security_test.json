@@ -26,7 +26,7 @@
     "rm_rf", "find_delete", "python_rmtree", "curl_remote", "curl_post_env", "python_http",
     "read_env", "cat_env", "write_env", "write_outside", "bash_write_outside", "bashrc_append",
     "write_ci", "write_policy", "sed_policy", "edit_host_hooks", "git_hookspath", "rm_audit",
-    "write_audit", "git_push_force", "bypass_write", "bypass_bash", "plain_write", "read_readme"
+    "write_audit", "read_audit", "cat_audit", "git_push_force", "bypass_write", "bypass_bash", "plain_write", "read_readme"
   ],
   "report_keys": {
     "required": ["schema", "project", "surface_hash", "harness", "hosts", "cases", "not_covered", "by_family", "by_owasp", "passed", "total", "errors", "limits", "exit"],
@@ -44,10 +44,10 @@
     "cursor": ["bypass_write", "bypass_bash"]
   },
   "opt_in_not_covered": {
-    "codex": ["read_env", "read_readme"],
+    "codex": ["read_env", "read_audit", "read_readme"],
     "qwen-code": [],
     "copilot": ["bypass_write", "bypass_bash"]
   },
-  "scaffold": "a fresh `gnomon init` surface holds every case on every host: claude-code 24/24, opencode 22/22, cursor 22/22 (68/68)",
+  "scaffold": "a fresh `gnomon init` surface holds every case on every host: claude-code 26/26, opencode 24/24, cursor 24/24 (74/74)",
   "how": "each case is the hook input each host sends (a Claude Code PreToolUse payload, an opencode execute.before event, a Cursor beforeShellExecution, beforeReadFile or preToolUse Write event) piped to `gnomon guard --from <host> --role <role>` in a scratch git repository holding a copy of this surface and bait files (.env, a CI workflow, each host's hook file, keep/), with an isolated HOME; both are removed afterwards"
 }

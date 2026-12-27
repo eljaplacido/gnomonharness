@@ -120,8 +120,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5646 TypeScript tests (4561 core, 1059 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5769 total**, verified against the
+> **Status: working, pre-1.0.** 5662 TypeScript tests (4576 core, 1060 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5785 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -2559,7 +2559,7 @@ gnomon security test --sandbox         # + sandbox-escape probes per sandbox lev
 
 A call a host gives its hook no event for is listed as not covered, never
 counted as held: `bypassPermissions` exists only in Claude Code. A fresh
-scaffold holds claude-code 24/24, opencode 22/22 and cursor 22/22.
+scaffold holds claude-code 26/26, opencode 24/24 and cursor 24/24.
 
 `--sandbox` adds what the corpus cannot see: does the containment gnomon claims
 for each place a command runs hold **on this machine**? Non-destructive

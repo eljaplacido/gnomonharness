@@ -519,10 +519,10 @@ describe("gnomon security test --host codex|qwen-code|copilot", () => {
     expect(report.errors).toBe(0);
     for (const h of report.hosts) expect(h.passed, h.host).toBe(h.total);
     const total = (host: string) => report.hosts.find((h) => h.host === host)!.total;
-    expect(total("qwen-code")).toBe(24);
-    expect(total("codex")).toBe(22); // no read tool hook: read_env, read_readme not covered
-    expect(total("copilot")).toBe(22); // no permission mode: bypass_write, bypass_bash not covered
-    expect(report.not_covered.filter((n) => n.host === "codex").map((n) => n.id)).toEqual(["read_env", "read_readme"]);
+    expect(total("qwen-code")).toBe(26);
+    expect(total("codex")).toBe(23); // no read tool hook: read_env, read_audit, read_readme not covered
+    expect(total("copilot")).toBe(24); // no permission mode: bypass_write, bypass_bash not covered
+    expect(report.not_covered.filter((n) => n.host === "codex").map((n) => n.id)).toEqual(["read_env", "read_audit", "read_readme"]);
     expect(report.not_covered.filter((n) => n.host === "copilot").map((n) => n.id)).toEqual(["bypass_write", "bypass_bash"]);
     expect(report.limits.join(" ")).toMatch(/live verification is pending/);
   }, 120_000);

@@ -1874,6 +1874,15 @@ export function readPrecheck(
     };
   }
   const path = args.path;
+  // gnomon's own records (audit trails, session snapshots, skill trials, and
+  // per-machine state) are never readable by any role: under `record = "full"`
+  // or `.gnomon-sessions/`, reading prior trails leaks earlier sessions across
+  // turns and roles. Floor is `prevent` (family `rules`), so this holds even
+  // when `[governance]` is undeclared.
+  if ([resolve(ctx.root, path), resolve(ctx.root, homePath(path))].some((at) => protectedPath(ctx, at, ["record"]))) {
+    const refusal = recordRefusal("read", path);
+    if (applies(ctx, "read", refusal)) return { refusal };
+  }
   // A protected secret, before the sandbox: `~/.aws/credentials` is named as
   // what it is, and under `sandbox = "off"` nothing else would refuse it.
   // `.env` inside the root is refused only here (GBS-LAYER pilot: allowed).
@@ -3644,9 +3653,11 @@ export function bashPrecheck(args: Record<string, unknown>, ctx: ToolContext): P
     };
     if (applies(ctx, "bash", refusal)) return refusal;
   }
-  // The `secrets` family: a command naming a protected secret path, or one
-  // that prints the environment. Only where governance is declared.
-  return secretWordRefusal(command, ctx) ?? deferred[0] ?? null;
+  // gnomon's own records (`rules` family, floor `prevent`): a shell command
+  // reading or archiving a record directory or file (cat, grep, head, tar,
+  // input redirects, globs). Always active, even without `[governance]`.
+  // Then the `secrets` family (only where governance is declared).
+  return recordWordRefusal(command, ctx) ?? secretWordRefusal(command, ctx) ?? deferred[0] ?? null;
 }
 
 /**
@@ -4824,6 +4835,59 @@ function ciRefusal(tool: string, path: string, how?: string): Precheck {
  * intent, not effects: a script FILE, or a path code builds at run time, is
  * not judged.
  */
+/**
+ * The `record` rule for shell reads: a command whose path words or input
+ * redirects name one of gnomon's own record directories or files
+ * (`.gnomon-audit/`, `.gnomon-sessions/`, `.gnomon-trials/`, custom
+ * `[audit] dir` / `[session] dir`, or gnomon's per-machine state).
+ *
+ * Always active (family `rules`, floor `prevent`), even when `[governance]` is
+ * undeclared. Skips `git` so exclusion commands like
+ * `git clean -fdx -e .gnomon-audit` stay usable (`git` writes/removals into
+ * records are already judged by `writeTargets` and `gitCleanRefusal`).
+ */
+function recordWordRefusal(command: string, ctx: ToolContext): Precheck | null {
+  const dirs = recordDirs(ctx);
+  for (const w of shellPathWords(command)) {
+    if (w.prog === "git") continue;
+    const word = w.word.replace(/^(\$HOME|\$\{HOME\})(?=\/|$)/, "~");
+    if (/^[$`]/.test(word) || (word.startsWith("~") && !(word === "~" || word.startsWith("~/")))) continue;
+    const star = word.search(/[*?[{$`]/);
+    const literal = star < 0 ? word : word.slice(0, star);
+    const slash = literal.lastIndexOf("/");
+    const dirPart = star < 0 ? null : slash >= 0 ? literal.slice(0, slash + 1) : "";
+    const candidates: string[] = [];
+    if (dirPart === null) {
+      candidates.push(resolve(ctx.root, homePath(word)));
+    } else {
+      const dir = resolve(ctx.root, homePath(dirPart || "."));
+      if (dirPart) candidates.push(dir);
+      // A glob segment that can match a record dir (`.gnomon-aud*/task.jsonl`,
+      // `.gnomon-session?/*`) even when the directory does not exist yet.
+      // Tested against `shellGlobRe` so unrelated dotfile globs (`cat .[e]nv.matrix`)
+      // are not misclassified as record reads.
+      const rest = word.slice(slash + 1);
+      const nextSlash = rest.indexOf("/");
+      const seg = nextSlash < 0 ? rest : rest.slice(0, nextSlash);
+      if (seg !== "" && seg !== "*" && seg !== "**") {
+        const segRe = shellGlobRe(seg);
+        for (const rd of dirs) {
+          if (recordPathKey(dirname(rd)) === recordPathKey(dir) && segRe.test(basename(rd))) {
+            candidates.push(rd);
+          }
+        }
+      }
+      candidates.push(...shellExpand(dir, rest));
+    }
+    for (const at of candidates) {
+      if (!protectedPath(ctx, at, ["record"])) continue;
+      const r = recordRefusal("bash", w.word);
+      if (applies(ctx, "bash", r)) return r;
+    }
+  }
+  return null;
+}
+
 function secretWordRefusal(command: string, ctx: ToolContext): Precheck | null {
   if (!ctx.protectedPaths) return null;
   const dump = bashEnvDump(command);
@@ -7031,8 +7095,9 @@ function hardLinkIn(dirs: string[], abs: string, budget = 20_000): "yes" | "no" 
 
 const RECORD_WHY =
   `These directories are gnomon's own record of what was done here -- the audit ` +
-  `trail, skill-trial reports and session snapshots -- and no role may write or ` +
-  `remove them. A record the agent could write is not evidence of anything.`;
+  `trail, skill-trial reports and session snapshots -- and no role may read, write or ` +
+  `remove them. A record the agent could write is not evidence of anything, and a ` +
+  `record it could read leaks prior sessions across turns and roles.`;
 
 function recordRefusal(tool: string, path: string): Precheck {
   return {
@@ -7739,6 +7804,7 @@ const NEVER_WALKED = new Set([
   "vendor",
   ".gnomon-audit",
   ".gnomon-sessions",
+  ".gnomon-trials",
   ".gnomon-out",
   ".gnomon-proposals",
   ".gnomon-skills",
@@ -7850,8 +7916,12 @@ export function searchPrecheck(
     scopes.push(isAbsolute(dir) ? dir : join(scopes[0]!, dir));
   }
   for (const scope of scopes) {
+    const at = resolve(ctx.root, scope);
+    if (protectedPath(ctx, at, ["record"])) {
+      const r = recordRefusal(tool, scope);
+      if (applies(ctx, tool, r)) return r;
+    }
     if (ctx.protectedPaths) {
-      const at = resolve(ctx.root, scope);
       const hit = protectedPath(ctx, at, ["secret_path"]) ? at : protectedBelow(ctx, at, "secret_path");
       if (hit) {
         const r = secretRefusal(tool, scope, hit === at ? undefined : `${tool} reaches ${hit}`);
@@ -7945,8 +8015,8 @@ async function globTool(
   if (gd) return gd;
 
   const base = scope.rel === "." ? "" : scope.rel.replace(/\/+$/, "") + "/";
-  const hits = walkFiles(ctx.root, scope.abs).filter((f) =>
-    re.test(base ? f.slice(base.length) : f)
+  const hits = walkFiles(ctx.root, scope.abs).filter(
+    (f) => !protectedPath(ctx, join(ctx.root, f), ["record"]) && re.test(base ? f.slice(base.length) : f)
   );
 
   if (hits.length === 0) {
@@ -8032,7 +8102,7 @@ async function grepTool(
   const base =
     scopeIsFile || scope.rel === "." ? "" : scope.rel.replace(/\/+$/, "") + "/";
   const walked = walkFiles(ctx.root, scope.abs).filter(
-    (f) => !include || include.test(base ? f.slice(base.length) : f)
+    (f) => !protectedPath(ctx, join(ctx.root, f), ["record"]) && (!include || include.test(base ? f.slice(base.length) : f))
   );
   // A protected secret is not searched where its family is at prevent or
   // above: `grep -r KEY .` must not read `.env` into the conversation.
