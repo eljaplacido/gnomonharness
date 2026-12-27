@@ -1539,6 +1539,12 @@ async function cmdAudit(args: CliArgs): Promise<void> {
     }
     return;
   }
+  if (args.subcommand === "export") {
+    const { cmdAuditExport } = await import("./audit_export_cmd.js");
+    const code = await cmdAuditExport(args);
+    if (code !== 0) process.exitCode = code;
+    return;
+  }
   const config = loadConfig(args.dir, args.flags['profile']);
   const settings = resolveAudit(config);
   // [audit.anchor] pushes to a remote, posts to an authority or runs a
@@ -1663,7 +1669,7 @@ async function cmdAudit(args: CliArgs): Promise<void> {
   }
 
   if (sub !== "show" && sub !== "list" && sub !== "verify") {
-    console.error(`Unknown audit subcommand: ${sub}. Use: show | verify | anchor | tamper | metrics | attribute | scan | schema | resolve`);
+    console.error(`Unknown audit subcommand: ${sub}. Use: show | verify | anchor | tamper | metrics | attribute | scan | schema | export | resolve`);
     process.exit(1);
   }
 
@@ -3414,7 +3420,7 @@ Commands:
           report what came back. A model listing is not a test of a key —
           some providers serve one to no key at all.
 
-  audit [show|verify [--sealed] [--offline] [--scope <id>]|anchor|tamper|metrics|attribute|scan|schema|resolve <trail>:<seq> --reason <text>] [--dir <path>]
+  audit [show|verify [--sealed] [--offline] [--scope <id>]|anchor|tamper|metrics|attribute|scan|schema|export [--trail <trail-stem> | --since <trail-stem>:<seq>] [--format jsonl|otlp]|resolve <trail>:<seq> --reason <text>] [--dir <path>]
     Audit trails, when [audit] is enabled. 'verify' re-hashes each record
     and checks the chain, so a trail altered after the fact is detectable.
     Pass --sealed to exit 1 when any verified trail is missing its
@@ -3424,6 +3430,10 @@ Commands:
     this machine's copy, and exits on what it can check there: an anchor
     it cannot check, on a fresh checkout or an untrusted surface, is
     reported, not failed; --scope <id> checks another checkout's anchors).
+    'export' emits verified audit records after an exclusive cursor, one full
+    trail with --trail, or all sealed chains with no selection. JSONL preserves originals; OTLP
+    contains metadata only. Summary or error JSON is on stderr. Offline only;
+    local proof limits are reported explicitly. Exit 2 on invalid evidence.
     'anchor' delivers queued heads to the witness now.
     'tamper' lists record_tamper events: changes to gnomon's own records
     that gnomon did not make (exit 3 while any is unresolved). 'resolve'
