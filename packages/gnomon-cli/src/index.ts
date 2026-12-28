@@ -1545,6 +1545,12 @@ async function cmdAudit(args: CliArgs): Promise<void> {
     if (code !== 0) process.exitCode = code;
     return;
   }
+  if (args.subcommand === "routing") {
+    const { cmdAuditRouting } = await import("./audit_routing_cmd.js");
+    const code = await cmdAuditRouting(args);
+    if (code !== 0) process.exitCode = code;
+    return;
+  }
   const config = loadConfig(args.dir, args.flags['profile']);
   const settings = resolveAudit(config);
   // [audit.anchor] pushes to a remote, posts to an authority or runs a
@@ -1669,7 +1675,7 @@ async function cmdAudit(args: CliArgs): Promise<void> {
   }
 
   if (sub !== "show" && sub !== "list" && sub !== "verify") {
-    console.error(`Unknown audit subcommand: ${sub}. Use: show | verify | anchor | tamper | metrics | attribute | scan | schema | export | resolve`);
+    console.error(`Unknown audit subcommand: ${sub}. Use: show | verify | anchor | tamper | metrics | attribute | scan | schema | export | routing | resolve`);
     process.exit(1);
   }
 
@@ -3420,7 +3426,7 @@ Commands:
           report what came back. A model listing is not a test of a key —
           some providers serve one to no key at all.
 
-  audit [show|verify [--sealed] [--offline] [--scope <id>]|anchor|tamper|metrics|attribute|scan|schema|export [--trail <trail-stem> | --since <trail-stem>:<seq>] [--format jsonl|otlp]|resolve <trail>:<seq> --reason <text>] [--dir <path>]
+  audit [show|verify [--sealed] [--offline] [--scope <id>]|anchor|tamper|metrics|attribute|scan|schema|export [--trail <trail-stem> | --since <trail-stem>:<seq>] [--format jsonl|otlp]|routing [--from-audit <dir>] [--alpha <0..1>]|resolve <trail>:<seq> --reason <text>] [--dir <path>]
     Audit trails, when [audit] is enabled. 'verify' re-hashes each record
     and checks the chain, so a trail altered after the fact is detectable.
     Pass --sealed to exit 1 when any verified trail is missing its

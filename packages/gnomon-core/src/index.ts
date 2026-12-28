@@ -160,3 +160,5 @@ export * from "./ablate_sequential.js";
 export * from "./network_monitor.js";
 export * from "./live_bridge.js";
 export * from "./sim_memory.js";
+export * from "./side_ops.js";
+export * from "./routing_sim.js";

@@ -275,3 +275,64 @@ export function rankRetargetComponents(
   ranked.sort((a, b) => (b.priority !== a.priority ? b.priority - a.priority : a.index - b.index));
   return ranked.map(({ id, priority, priorFamilies, reason }) => ({ id, priority, priorFamilies, reason }));
 }
+
+export const SIM_ROUTING_SCHEMA = "gnomon.sim_routing/1";
+export const SIM_ROUTING_REL = ".gnomon-proposals/routing_receipts.jsonl";
+
+export interface SimRoutingReceipt {
+  schema: typeof SIM_ROUTING_SCHEMA;
+  ts: string;
+  op_kind: string;
+  tier: string;
+  model: string;
+  succeeded: boolean;
+  uncached_prefill_tokens?: number;
+  effective_cache_hit?: number;
+  side_op_bytes_saved?: number;
+}
+
+export function simRoutingLedgerPath(projectRoot: string): string {
+  return join(projectRoot, ...SIM_ROUTING_REL.split("/"));
+}
+
+export function appendSimRoutingReceipt(
+  projectRoot: string,
+  entry: Omit<SimRoutingReceipt, "schema">
+): SimRoutingReceipt {
+  const full: SimRoutingReceipt = { schema: SIM_ROUTING_SCHEMA, ...entry };
+  const file = simRoutingLedgerPath(projectRoot);
+  mkdirSync(dirname(file), { recursive: true });
+  appendFileSync(file, `${JSON.stringify(full)}\n`, { encoding: "utf-8", mode: 0o600 });
+  return full;
+}
+
+export function readSimRoutingReceipts(projectRoot: string): SimRoutingReceipt[] {
+  const file = simRoutingLedgerPath(projectRoot);
+  if (!existsSync(file)) return [];
+  let raw = "";
+  try {
+    raw = readFileSync(file, "utf-8");
+  } catch {
+    return [];
+  }
+  const out: SimRoutingReceipt[] = [];
+  for (const line of raw.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = JSON.parse(trimmed) as Partial<SimRoutingReceipt>;
+      if (
+        parsed &&
+        parsed.schema === SIM_ROUTING_SCHEMA &&
+        typeof parsed.op_kind === "string" &&
+        typeof parsed.tier === "string" &&
+        typeof parsed.succeeded === "boolean"
+      ) {
+        out.push(parsed as SimRoutingReceipt);
+      }
+    } catch {
+      // Skip malformed partial line.
+    }
+  }
+  return out;
+}

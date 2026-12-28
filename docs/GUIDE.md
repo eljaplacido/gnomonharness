@@ -2940,6 +2940,7 @@ keep_last = 10        # the newest tool results always stay verbatim
 at_fill = 0.5         # do nothing until the turn's context reaches half the window
 batch = 5             # then mask only when at least 5 results can go at once
 cache_aware = false   # true: rarer, larger batches and first-line stubs (see below)
+keep_scored = false   # true: spare high-keep failing/verify outputs, mask low-keep listings first
 ```
 
 - **In batches, never one result per call.** Each batch changes the prompt
