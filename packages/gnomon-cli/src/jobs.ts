@@ -283,7 +283,7 @@ export async function cmdJobs(
       "task",
       goal,
       "--role", role,
-      "--deadline", `${deadlineSec}s`,
+      "--deadline", String(deadlineSec),
       "--yes",
       "--dir", worktreePath ?? dir,
     ];
@@ -356,7 +356,7 @@ export async function cmdJobs(
       "task",
       prompt,
       "--role", cp.role,
-      "--deadline", `${deadlineSec}s`,
+      "--deadline", String(deadlineSec),
       "--yes",
       "--dir", workDir,
     ];

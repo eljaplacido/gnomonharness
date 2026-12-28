@@ -3992,12 +3992,12 @@ async function main(): Promise<void> {
       break;
     case "setup": {
       const code = await cmdSetup(args);
-      if (code !== 0) process.exit(code);
+      if (code !== 0) process.exitCode = code;
       break;
     }
     case "doctor": {
       const code = await cmdDoctor(args);
-      if (code !== 0) process.exit(code);
+      if (code !== 0) process.exitCode = code;
       break;
     }
     case "migrate":
@@ -4044,7 +4044,7 @@ async function main(): Promise<void> {
         force: !!args.force,
         notice: args.flags.notice,
       });
-      if (code !== 0) process.exit(code);
+      if (code !== 0) process.exitCode = code;
       break;
     }
     case "uninstall":

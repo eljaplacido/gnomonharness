@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
+import { parseDeadline } from "gnomon-core";
 import { cmdJobs, type JobSpawner } from "./jobs.js";
 
 describe("gnomon jobs — durable 4-24h background runs", () => {
@@ -35,7 +36,11 @@ describe("gnomon jobs — durable 4-24h background runs", () => {
       expect(started.branch).toMatch(/^gnomon\/job-/);
       expect(started.worktreePath).toContain(".gnomon-jobs");
       expect(spawned).toHaveLength(1);
-      expect(spawned[0]!.argv).toContain("43200s");
+      expect(spawned[0]!.argv).toContain("43200");
+      expect(spawned[0]!.argv).not.toContain("43200s");
+      const startDlIdx = spawned[0]!.argv.indexOf("--deadline");
+      expect(startDlIdx).toBeGreaterThan(-1);
+      expect("at" in parseDeadline(spawned[0]!.argv[startDlIdx + 1]!)).toBe(true);
 
       const c2 = await cmdJobs(["list", "--dir", dir, "--json"], dir, fakeSpawner);
       expect(c2).toBe(0);
@@ -49,6 +54,10 @@ describe("gnomon jobs — durable 4-24h background runs", () => {
       expect(resumed.attempt).toBe(2);
       expect(spawned).toHaveLength(2);
       expect(spawned[1]!.argv[2]).toContain("RESUMING DURABLE JOB");
+      const resumeDlIdx = spawned[1]!.argv.indexOf("--deadline");
+      expect(resumeDlIdx).toBeGreaterThan(-1);
+      expect(spawned[1]!.argv[resumeDlIdx + 1]).toBe("43200");
+      expect("at" in parseDeadline(spawned[1]!.argv[resumeDlIdx + 1]!)).toBe(true);
 
       const c4 = await cmdJobs(["stop", started.id, "--dir", dir, "--json"], dir, fakeSpawner);
       expect(c4).toBe(0);

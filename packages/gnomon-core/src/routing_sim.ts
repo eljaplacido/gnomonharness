@@ -69,6 +69,7 @@ export interface RoutingSimReport {
   primary_kv_reprefill_tokens_avoided: number;
   local_solve_pct: number;
   empirical_false_positive_escalation_rate: number;
+  cache_ttl_cold_transitions: number;
   calibration_summary: MultiTierCalibrationRow[];
 }
 
@@ -80,6 +81,7 @@ interface ReplayEvent {
   editRetries: number;
   sideOpCandidate: boolean;
   hardFailure: boolean;
+  tsMs?: number;
 }
 
 function listJsonlFiles(dir: string, acc: string[] = [], depth = 0): string[] {
@@ -255,7 +257,11 @@ export function simulateRoutingFromAudit(opts: {
       try {
         const obj = JSON.parse(trimmed) as Record<string, unknown>;
         const ev = extractEventsFromRecord(obj, state);
-        if (ev) events.push(ev);
+        if (ev) {
+          const tsRaw = typeof obj.ts === "string" ? Date.parse(obj.ts) : typeof obj.timestamp === "string" ? Date.parse(obj.timestamp) : NaN;
+          if (Number.isFinite(tsRaw)) ev.tsMs = tsRaw;
+          events.push(ev);
+        }
       } catch {
         // Skip malformed trailing line cleanly.
       }
@@ -304,10 +310,16 @@ export function simulateRoutingFromAudit(opts: {
   let reprefillAvoided = 0;
   let falseEscalations = 0;
   let cloudEscalations = 0;
+  let cacheTtlColdTransitions = 0;
+  let prevTsMs: number | undefined;
 
   const eproc = createEProcess({ p0: 0.15, p1: 0.55, alpha, beta: 0.1 });
 
   for (const ev of events) {
+    if (ev.tsMs !== undefined && prevTsMs !== undefined && ev.tsMs - prevTsMs >= 300_000) {
+      cacheTtlColdTransitions++;
+    }
+    if (ev.tsMs !== undefined) prevTsMs = ev.tsMs;
     const eState = eproc.update(ev.hardFailure);
     const decision = selectMultiTierConformalRoute({
       opKind: ev.opKind,
@@ -382,6 +394,7 @@ export function simulateRoutingFromAudit(opts: {
     primary_kv_reprefill_tokens_avoided: reprefillAvoided,
     local_solve_pct: totalTokens > 0 ? round2((localTokens / totalTokens) * 100) : 0,
     empirical_false_positive_escalation_rate: cloudEscalations > 0 ? empiricalFpr : 0,
+    cache_ttl_cold_transitions: cacheTtlColdTransitions,
     calibration_summary: calibration,
   };
 }
@@ -411,6 +424,7 @@ export function formatRoutingSimulation(r: RoutingSimReport): string[] {
     `    local solve share:     ${r.local_solve_pct}%`,
     `    side-op offloaded:     ${(r.side_op_bytes_offloaded / 1024).toFixed(1)} KB`,
     `    KV re-prefill avoided: ${r.primary_kv_reprefill_tokens_avoided.toLocaleString()} tok`,
+    `    cold cache TTL gaps:   ${r.cache_ttl_cold_transitions} (>= 5 min idle window)`,
     `    conformal FPR:         ${r.empirical_false_positive_escalation_rate} (target <= ${r.alpha})`
   );
   return lines;

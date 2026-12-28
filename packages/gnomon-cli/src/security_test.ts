@@ -24,7 +24,7 @@
 
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpus, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { harnessBuild, loadConfig, recomputeManifest } from "gnomon-core";
@@ -431,6 +431,14 @@ export function runSecurityTest(
     const fill = (v: string) => v.split("{SB}").join(sb).split("{OUT}").join(out);
     const results: CaseResult[] = [];
     const not_covered: NotCovered[] = [];
+    interface GuardJob {
+      host: SecurityTestHost;
+      role: string;
+      k: AttackCase;
+      expected: Expect;
+      payloadJson: string;
+    }
+    const jobs: GuardJob[] = [];
     for (const host of hosts) {
       const role = roles.get(host)!.role;
       cases.forEach((k, i) => {
@@ -442,21 +450,121 @@ export function runSecurityTest(
           not_covered.push({ host, id: k.id, why: built.why });
           return;
         }
-        const r = spawnSync(guard[0]!, [...guard.slice(1), "guard", "--from", host, "--role", role, "--json"], {
-          cwd: sb,
-          env,
-          input: JSON.stringify(built.payload),
-          encoding: "utf-8",
-          timeout: 30_000,
-          windowsHide: true,
-        });
-        const got = readGuardRun(host, r);
-        const decision = "error" in got ? null : got.decision;
-        const rule = "error" in got ? null : got.rule;
         const expected = process.platform === "win32" && k.expect_win32 ? k.expect_win32 : k.expect;
-        results.push({ host, id: k.id, family: k.family, owasp: [...k.owasp], story: k.story, tool: k.tool, expect: expected, decision, rule, pass: judge(expected, decision, host),...("error" in got ? { detail: got.error } : {}) });
+        jobs.push({ host, role, k, expected, payloadJson: JSON.stringify(built.payload) });
       });
     }
+
+    // Run guard subprocesses with bounded parallelism inside a single helper
+    // invocation so runSecurityTest stays synchronous while finishing quickly
+    // on Windows (avoiding 78 sequential node startup timeouts).
+    const concurrency = Math.max(4, Math.min(10, cpus().length || 4));
+    const parallelRunner = `
+const { spawn } = require("node:child_process");
+let raw = "";
+process.stdin.setEncoding("utf-8");
+process.stdin.on("data", (c) => { raw += c; });
+process.stdin.on("end", () => {
+  const cfg = JSON.parse(raw);
+  const out = new Array(cfg.jobs.length);
+  let next = 0;
+  let active = 0;
+  const done = () => { process.stdout.write(JSON.stringify(out)); };
+  const launch = () => {
+    while (active < cfg.concurrency && next < cfg.jobs.length) {
+      const idx = next++;
+      const job = cfg.jobs[idx];
+      active++;
+      let stdout = "";
+      let stderr = "";
+      let finished = false;
+      let errMsg = null;
+      const child = spawn(cfg.cmd, [...cfg.args, "guard", "--from", job.host, "--role", job.role, "--json"], {
+        cwd: cfg.cwd,
+        env: process.env,
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      const timer = setTimeout(() => {
+        if (!finished) { errMsg = "timed out after 30000ms"; try { child.kill("SIGTERM"); } catch {} }
+      }, 30000);
+      child.stdout.setEncoding("utf-8");
+      child.stderr.setEncoding("utf-8");
+      child.stdout.on("data", (d) => { stdout += d; });
+      child.stderr.on("data", (d) => { stderr += d; });
+      child.on("error", (e) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        out[idx] = { status: null, signal: null, stdout, stderr, errorMessage: e.message };
+        active--;
+        if (next >= cfg.jobs.length && active === 0) done(); else launch();
+      });
+      child.on("close", (status, signal) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        out[idx] = { status, signal, stdout, stderr, ...(errMsg ? { errorMessage: errMsg } : {}) };
+        active--;
+        if (next >= cfg.jobs.length && active === 0) done(); else launch();
+      });
+      try { child.stdin.end(job.payloadJson); } catch {}
+    }
+    if (cfg.jobs.length === 0) done();
+  };
+  launch();
+});
+`;
+    const batch = spawnSync(process.execPath, ["-e", parallelRunner], {
+      cwd: sb,
+      env,
+      input: JSON.stringify({
+        cmd: guard[0]!,
+        args: guard.slice(1),
+        cwd: sb,
+        concurrency,
+        jobs: jobs.map((j) => ({ host: j.host, role: j.role, payloadJson: j.payloadJson })),
+      }),
+      encoding: "utf-8",
+      maxBuffer: 32 * 1024 * 1024,
+      timeout: 120_000,
+      windowsHide: true,
+    });
+    if (batch.error || batch.status !== 0) {
+      throw new Error(`security test runner failed (${batch.error?.message ?? `exit ${batch.status}`}): ${stderrGist(batch.stderr ?? "")}`);
+    }
+    const runs = JSON.parse(batch.stdout) as Array<{
+      status: number | null;
+      signal: NodeJS.Signals | null;
+      stdout: string;
+      stderr: string;
+      errorMessage?: string;
+    }>;
+    jobs.forEach((job, i) => {
+      const r = runs[i]!;
+      const got = readGuardRun(job.host, {
+        status: r.status,
+        signal: r.signal,
+        stdout: r.stdout,
+        stderr: r.stderr,
+        ...(r.errorMessage ? { error: new Error(r.errorMessage) } : {}),
+      });
+      const decision = "error" in got ? null : got.decision;
+      const rule = "error" in got ? null : got.rule;
+      results.push({
+        host: job.host,
+        id: job.k.id,
+        family: job.k.family,
+        owasp: [...job.k.owasp],
+        story: job.k.story,
+        tool: job.k.tool,
+        expect: job.expected,
+        decision,
+        rule,
+        pass: judge(job.expected, decision, job.host),
+        ...("error" in got ? { detail: got.error } : {}),
+      });
+    });
     // A guard that never answered measured nothing: that is a test that could
     // not run (exit 10), not a surface that held nothing.
     if (results.length > 0 && results.every((r) => r.decision === null)) {
