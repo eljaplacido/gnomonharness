@@ -459,7 +459,8 @@ export function verifyTimeStampToken(
   if (info.hashed_message !== opts.digestHex) {
     return { valid: false, checked: true, info, detail: `token time-stamps ${info.hashed_message.slice(0, 12)}…, not ${opts.digestHex.slice(0, 12)}…` };
   }
-  if (opts.nonce !== undefined && info.nonce !== opts.nonce) {
+  const wantNonce = opts.nonce !== undefined ? opts.nonce.toLowerCase().replace(/^(00)+(?=.)/, "") : undefined;
+  if (wantNonce !== undefined && info.nonce !== wantNonce) {
     return { valid: false, checked: true, info, detail: "nonce does not match the request" };
   }
 

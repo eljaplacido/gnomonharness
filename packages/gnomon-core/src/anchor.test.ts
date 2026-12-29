@@ -838,6 +838,28 @@ describe("rfc3161 backend", () => {
     expect(verifyTimeStampToken(resp.token!, { digestHex: digest, pinned: null })).toMatchObject({ valid: true, checked: false });
   });
 
+  it("verifies RFC 3161 tokens whose random 8-byte nonce starts with 0x00 (DER INTEGER normalization)", async () => {
+    const { privateKey, pin } = tsaKeys();
+    const tsa = fakeTsa(privateKey);
+    const digest = "cd".repeat(32);
+    for (const nonceHex of ["008dd9efba4ed162", "0000ab12cd34ef56", "0000000000000000"]) {
+      const req = timeStampRequest(digest, Buffer.from(nonceHex, "hex"));
+      const httpResp = await tsa("http://tsa.test/", { method: "POST", body: new Uint8Array(req) });
+      const parsed = parseTimeStampResponse(Buffer.from(await httpResp.arrayBuffer()));
+      expect(parsed.status).toBe(0);
+      expect(verifyTimeStampToken(parsed.token!, { digestHex: digest, pinned: pin, nonce: nonceHex })).toMatchObject({
+        valid: true,
+        checked: true,
+      });
+      // A different nonce must still be rejected.
+      expect(verifyTimeStampToken(parsed.token!, { digestHex: digest, pinned: pin, nonce: "00deadbeef000001" })).toMatchObject({
+        valid: false,
+        checked: true,
+        detail: "nonce does not match the request",
+      });
+    }
+  });
+
   it("delivers to the authority, keeps the token, and catches the re-chain with the authority's time", async () => {
     const { privateKey, pin } = tsaKeys();
     const c = cfg({ backend: "rfc3161", url: "http://tsa.test/", tsa_cert: pin });

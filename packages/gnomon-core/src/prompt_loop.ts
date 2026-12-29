@@ -8612,9 +8612,11 @@ async function agenticTurn(
     usedModel = escalateDecl.model;
     usedTarget = escalateDecl;
     if (isLocalEndpoint(prevPrimaryTarget.url) && !isLocalEndpoint(escalateDecl.url)) {
+      const releaseHeaders = localReleaseAuthHeaders(prevPrimaryTarget);
       void releaseEngineSessions(state, {
         urls: [prevPrimaryTarget.url],
         ...(prevPrimaryTarget.releaseSession ? { releaseDeclaredUrls: [prevPrimaryTarget.url] } : {}),
+        ...(releaseHeaders ? { headersByUrl: new Map([[prevPrimaryTarget.url, releaseHeaders]]) } : {}),
         explicitSessionId: state.sessionId,
       });
     }
@@ -13208,8 +13210,10 @@ export async function runTask(
 
   return record;
   } finally {
+    const releaseHeaders = localReleaseAuthHeaders(route.target);
     await releaseEngineSessions(state, {
       ...(route.target.releaseSession ? { releaseDeclaredUrls: [route.target.url] } : {}),
+      ...(releaseHeaders ? { headersByUrl: new Map([[route.target.url, releaseHeaders]]) } : {}),
       explicitSessionId: sessionId,
     });
     runLock?.release();
@@ -13967,6 +13971,30 @@ const HIGH_KEEP_TOOL_OUTPUT_RE =
 const PROTECTED_KV_TOOLS = new Set(["task", "todo", "note"]);
 
 /**
+ * Resolve endpoint auth headers for local `DELETE /v1/sessions/{id}` calls
+ * (e.g. an enforcing local/LAN `meridian-relay`). Returns undefined for remote
+ * endpoints or dynamic auth schemes so credentials never leak off-host.
+ */
+export function localReleaseAuthHeaders(target: {
+  url: string;
+  apiKeyEnv?: string;
+  authHeader?: string;
+  authScheme?: string;
+  apiKeyCmd?: string;
+}): Record<string, string> | undefined {
+  if (!isLocalEndpoint(target.url)) return undefined;
+  const apiKey = target.apiKeyEnv ? process.env[target.apiKeyEnv] : undefined;
+  if (!apiKey || target.apiKeyCmd || target.authScheme === "aws-sigv4") return undefined;
+  const headerName = target.authHeader?.trim();
+  if (headerName) {
+    return {
+      [headerName]: headerName.toLowerCase() === "authorization" ? `Bearer ${apiKey}` : apiKey,
+    };
+  }
+  return { Authorization: `Bearer ${apiKey}` };
+}
+
+/**
  * Best-effort deterministic release of engine KV/session slots
  * (`DELETE /v1/sessions/{id}`) for any endpoint that echoed a session-id header
  * or explicitly opted in with `release_session = true`.
@@ -13978,6 +14006,7 @@ export async function releaseEngineSessions(
   opts: {
     urls?: Iterable<string>;
     releaseDeclaredUrls?: Iterable<string>;
+    headersByUrl?: ReadonlyMap<string, Record<string, string>>;
     explicitSessionId?: string;
     timeoutMs?: number;
   } = {}
@@ -14018,10 +14047,12 @@ export async function releaseEngineSessions(
   const timeoutMs = Math.max(250, opts.timeoutMs ?? 1500);
   let sent = 0;
   await Promise.all(
-    [...targets.keys()].map(async (delUrl) => {
+    [...targets.entries()].map(async ([delUrl, sourceUrl]) => {
       try {
+        const headers = opts.headersByUrl?.get(sourceUrl);
         await fetch(delUrl, {
           method: "DELETE",
+          ...(headers ? { headers } : {}),
           signal: AbortSignal.timeout(timeoutMs),
         });
         sent++;
