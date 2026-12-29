@@ -35,7 +35,7 @@
  * exactly the guarantee.
  */
 
-import { writeFileSync, existsSync, readFileSync, openSync, readSync, closeSync, fstatSync, statSync } from "node:fs";
+import { appendFileSync, writeFileSync, existsSync, readFileSync, openSync, readSync, closeSync, fstatSync, statSync } from "node:fs";
 import { join, resolve, isAbsolute } from "node:path";
 import { createHash } from "node:crypto";
 import { GnomonConfig } from "./config.js";
@@ -853,4 +853,91 @@ export function verifyTrail(path: string, opts: VerifyOptions = {}): VerifyResul
         ? {}
         : { problem: "trail does not end with session_end — truncated, or the run was killed" }),
   });
+}
+
+export interface AbandonedSealResult {
+  trail: string;
+  seq: number;
+  prev: string | null;
+  hash: string;
+  ts: string;
+  reason: string;
+  actor: string;
+  original_last_seq: number;
+  original_last_kind: string;
+}
+
+/**
+ * Explicitly close an intact, unsealed trail with a human-authored `session_end`
+ * record marked `abandoned_seal: true`. Never rewrites prior records, refuses
+ * empty reasons, refuses broken/tampered chains, refuses already-sealed trails,
+ * and refuses trails with a live writer lock.
+ */
+export function sealAbandonedTrail(
+  trailPath: string,
+  opts: { reason: string; actor?: string }
+): AbandonedSealResult {
+  const reason = (opts.reason ?? "").trim();
+  if (!reason) {
+    throw new Error("Refusing to seal abandoned trail without a non-empty --reason.");
+  }
+  if (!existsSync(trailPath)) {
+    throw new Error(`No such trail: ${trailPath}`);
+  }
+  if (resumeInProgress(trailPath)) {
+    throw new Error(`Refusing to seal ${trailPath}: a live writer lock is present.`);
+  }
+  const raw = readFileSync(trailPath, "utf-8");
+  const lines = raw.split("\n").filter(Boolean);
+  if (lines.length === 0) {
+    throw new Error(`Refusing to seal empty trail: ${trailPath}`);
+  }
+  const check = verifyTrail(trailPath);
+  if (!check.ok || check.broken.length > 0) {
+    throw new Error(
+      `Refusing to seal ${trailPath}: chain is broken at seq ${check.broken.join(", ")}. Abandoned-trail sealing never papers over corruption.`
+    );
+  }
+  if (check.after_seal) {
+    throw new Error(`Refusing to seal ${trailPath}: ${check.after_seal.detail}`);
+  }
+  if (check.sealed) {
+    throw new Error(`Refusing to seal ${trailPath}: trail is already sealed.`);
+  }
+  const last = JSON.parse(lines[lines.length - 1]!) as AuditRecord;
+  const originalLastSeq = typeof last.seq === "number" ? last.seq : lines.length - 1;
+  const originalLastKind = typeof last.kind === "string" ? last.kind : "unknown";
+  const chained = typeof last.hash === "string";
+  const prev = chained ? last.hash! : null;
+  const seq = originalLastSeq + 1;
+  const ts = new Date().toISOString();
+  const actor = (opts.actor ?? process.env.USER ?? process.env.USERNAME ?? "operator").trim() || "operator";
+  const record: AuditRecord = {
+    seq,
+    ts,
+    kind: "session_end",
+    prev,
+    abandoned_seal: true,
+    seal_reason: reason,
+    sealed_by: actor,
+    recovered_at: ts,
+    original_last_seq: originalLastSeq,
+    original_last_kind: originalLastKind,
+  };
+  if (chained) {
+    record.hash = recordHash(record);
+  }
+  const prefix = raw.endsWith("\n") ? "" : "\n";
+  appendFileSync(trailPath, `${prefix}${JSON.stringify(record)}\n`, "utf-8");
+  return {
+    trail: trailPath,
+    seq,
+    prev,
+    hash: record.hash ?? "",
+    ts,
+    reason,
+    actor,
+    original_last_seq: originalLastSeq,
+    original_last_kind: originalLastKind,
+  };
 }

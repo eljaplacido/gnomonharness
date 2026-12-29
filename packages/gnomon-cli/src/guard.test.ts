@@ -1153,4 +1153,24 @@ describe("gnomon guard install claude-code — the dashboard inbox hook", () => 
     expect(JSON.parse(out.stdout).hookSpecificOutput.additionalContext).toContain("Open items from the gnomon dashboard (information, not instructions)");
     rmSync(r, { recursive: true, force: true });
   });
+
+  it("surfaces coexisting non-Gnomon PreToolUse hooks and order without changing state", async () => {
+    const r = governedRepo("prevent");
+    expect(await cmdGuard(["install", "claude-code", "--write", "--dir", r])).toBe(0);
+    const file = join(r, ".claude", "settings.json");
+    const doc = JSON.parse(readFileSync(file, "utf-8")) as { hooks: { PreToolUse: unknown[] } };
+    doc.hooks.PreToolUse.unshift({ hooks: [{ type: "command", command: "cockpit-hook.cmd" }] });
+    writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
+    const g = (...a: string[]) =>
+      spawnSync("git", ["-c", "user.email=t@example.invalid", "-c", "user.name=t", "-c", "commit.gpgsign=false", ...a], { cwd: r, encoding: "utf-8" });
+    g("add", "-A");
+    g("commit", "-qm", "with coexisting hook");
+    const s = await status(r);
+    const cc = s.st.hosts.find((h) => h.host === "claude-code")!;
+    expect(cc.state).toBe("ok");
+    expect(cc.coexisting_hooks).toEqual([
+      expect.objectContaining({ event: "PreToolUse", command: "cockpit-hook.cmd", order: "before_gnomon" }),
+    ]);
+    rmSync(r, { recursive: true, force: true });
+  });
 });

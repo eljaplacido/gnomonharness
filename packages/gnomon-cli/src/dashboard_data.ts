@@ -21,6 +21,8 @@
  */
 
 import { createHash } from "node:crypto";
+import { detectUncommittedSurfaceDrift } from "./doctor.js";
+import { guardStatus } from "./guard.js";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -916,6 +918,17 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
       url: ep.url,
       region: typeof ep.region === "string" && ep.region.trim() ? ep.region.trim() : null,
     }));
+  const dirty_surface_files = detectUncommittedSurfaceDrift(p.root);
+  const coexisting_hooks = (() => {
+    try {
+      const gs = guardStatus(p.root);
+      return gs.hosts.flatMap((h) =>
+        (h.coexisting_hooks ?? []).map((c) => ({ host: h.host, event: c.event, command: c.command, order: c.order }))
+      );
+    } catch {
+      return [];
+    }
+  })();
   return {
     rules,
     unnamed: { count: unnamed.length, examples: unnamed.slice(-5).reverse().map(example) },
@@ -927,6 +940,9 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
     checks,
     mcp_servers,
     proxy_endpoints,
+    uncommitted_surface_drift: dirty_surface_files.length > 0,
+    dirty_surface_files,
+    coexisting_hooks,
     audit: {
       enabled: settings.enabled,
       dir: relativeTo(p.root, dir),

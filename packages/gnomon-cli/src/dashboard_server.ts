@@ -52,6 +52,7 @@ import {
 } from "./dashboard_data.js";
 import { buildProjectHealthReport } from "./audit_health.js";
 import { lensView, lensRun } from "./dashboard_lens.js";
+import { planHardening, scanPortfolio } from "./portfolio.js";
 import { BrokerQueue, brokerFile, removeBrokerAdvert, sameSecret as sameBrokerSecret, view as brokerView, writeBrokerAdvert } from "./dashboard_broker.js";
 import {
   CHAT_TIMEOUT_MS,
@@ -119,6 +120,7 @@ export const DASHBOARD_ROUTES = {
   api: [
     "GET /api/meta",
     "GET /api/projects",
+    "GET /api/portfolio",
     "GET /api/network",
     "GET /api/live",
     "GET /api/live/stream",
@@ -553,6 +555,23 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
           { digest: proposal.digest }
         );
       }
+      case "portfolio.harden": {
+        const proposal = planHardening(p.root, { noWrite: true });
+        if (proposal.edits.filter((e) => e.action === "update" || e.action === "create").length === 0) {
+          return fail(res, 422, proposal.notes[0] ?? "no hardening changes needed for this project", {
+            action: action.name,
+            proposal,
+          });
+        }
+        return ask(
+          { proposal },
+          [
+            `Applies hardening edits to .gnomon/ (${proposal.before_score}/100 -> projected ${proposal.projected_score}/100).`,
+            ...proposal.edits.map((e) => `[${e.action}] ${e.file}: ${e.summary}`),
+            "Validates with loadConfig + auditSurface after writing and rolls back on any fatal error.",
+          ]
+        );
+      }
       case "trust.grant":
       case "trust.revoke": {
         const hash = surfaceHashOf(p);
@@ -926,6 +945,11 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
     if (req.method === "GET" && path === "/api/projects") {
       projects.forEach(refresh);
       return json(res, 200, { projects: projects.map((p) => projectOverview(p, { trustPath: opts.trustPath })) });
+    }
+    if (req.method === "GET" && path === "/api/portfolio") {
+      projects.forEach(refresh);
+      const roots = projects.map((p) => p.root);
+      return json(res, 200, scanPortfolio(roots.length > 0 ? roots : [process.cwd()], { maxDepth: 0 }));
     }
     if (req.method === "GET" && path === "/api/network") {
       projects.forEach(refresh);

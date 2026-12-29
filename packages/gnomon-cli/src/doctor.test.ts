@@ -309,4 +309,24 @@ describe("gnomon doctor: readonly_bash info hint", () => {
     const res = await detectFlociEmulators(50);
     expect(Array.isArray(res)).toBe(true);
   });
+
+  it("warns on uncommitted .gnomon/ surface drift without changing exit code", async () => {
+    const { spawnSync } = await import("node:child_process");
+    const dir = tmpProject();
+    await setUp(dir, rtx4090());
+    const git = (args: string[]) =>
+      spawnSync("git", ["-c", "user.email=t@example.invalid", "-c", "user.name=t", "-c", "commit.gpgsign=false", ...args], {
+        cwd: dir,
+        encoding: "utf-8",
+      });
+    git(["init", "-q"]);
+    git(["add", "-A"]);
+    git(["commit", "-q", "-m", "init"]);
+    const cfg = join(dir, ".gnomon", "config.toml");
+    writeFileSync(cfg, `${readFileSync(cfg, "utf-8")}\n# uncommitted drift\n`);
+    const { report } = await runDoctor({ dir }, doctorDeps(rtx4090()));
+    expect(report.exit).toBe(DOCTOR_EXIT.clear);
+    const drift = report.findings.find((f) => f.kind === "surface" && f.severity === "info" && f.message.includes("uncommitted changes"));
+    expect(drift).toBeDefined();
+  });
 });
