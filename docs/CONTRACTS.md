@@ -6499,3 +6499,47 @@ killed or crashed. Appends a chained `session_end` record carrying
 `original_last_seq`, and `original_last_kind`. Never rewrites prior records,
 and refuses empty `--reason`, missing/empty trails, broken chains,
 already-sealed trails, and trails with a live writer lock.
+
+---
+
+## 70. Open Engine Telemetry Protocol (ETP v1) — `EngineSignalFrame`, cache-priority & session release
+
+ETP v1 is the vendor-neutral HTTP wire contract between `gnomon-core` and any
+local/private inference engine or gateway (such as Augur, llama.cpp, vLLM,
+SGLang, or `meridian-relay`). All hints are strictly optional, degrade
+gracefully across three telemetry levels, and never emit to remote cloud APIs.
+
+### Inbound request hints (loopback & private endpoints only)
+
+| Header | Values | Meaning |
+|---|---|---|
+| `x-session-id` | opaque session id | Sticky radix-KV / slot affinity key for the active task session. |
+| `x-gnomon-cache-priority` | `pin` \| `ephemeral` | `pin` protects primary coding trajectories; `ephemeral` marks stateless side-ops (log distillation, pre-handover briefs) so engines route or bypass primary KV caches without eviction. |
+| `x-gnomon-phase` | `explore` \| `plan` \| `edit` \| `verify` | Lightweight execution phase hint inferred by `inferAgentPhase` for scheduling, cache policy, and adaptive speculative/prefill tuning. |
+
+### Deterministic session release
+
+When an engine previously echoed a session-id header (`x-augur-session-id`,
+`x-engine-session-id`, or `x-session-id`) or the endpoint declares
+`release_session = true` in `.gnomon/config.toml`, `releaseEngineSessions`
+issues a best-effort `DELETE /v1/sessions/{id}` on task completion (`runTask`
+`finally`) and on permanent escalation off that local primary endpoint. Cleanup
+failures (404, timeout, refused socket) never fail a task (Rule 5).
+
+### Outbound response telemetry & 3-level degradation
+
+`extractEngineTelemetry` captures safe `x-augur-*`, `x-engine-*`, `x-kv-cache-*`,
+`x-proxy-*`, `x-relay-*`, and operator-declared `telemetry_prefixes` headers
+plus JSON/SSE `augur_telemetry` / `engine_telemetry` blocks. Credential-like
+header names (`authorization`, `x-api-key`, `cookie`, `set-cookie`,
+`proxy-authorization`, `x-auth-token`) are always stripped.
+
+`computeEngineSignalFrame` normalizes every turn into one backend-agnostic
+`EngineSignalFrame`:
+
+- **Level 2 (native engine):** `kv_used_pct`, `kv_status` (`ok` | `pressure` |
+  `critical`), `queue_depth`, `queue_ms`, `spec_accept_rate`, `mean_entropy`.
+- **Level 1 (universal wire):** `effective_cache_hit` (`cached / prompt`),
+  `uncached_prefill_tokens`, `ttft_ms`, `decode_tps`.
+- **Level 0 (harness intrinsic):** `edit_retries`, `verify_failed`,
+  `deadline_share`.

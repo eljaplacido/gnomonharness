@@ -1546,6 +1546,12 @@ async function cmdAudit(args: CliArgs): Promise<void> {
     if (code !== 0) process.exitCode = code;
     return;
   }
+  if (args.subcommand === "routing") {
+    const { cmdAuditRouting } = await import("./audit_routing_cmd.js");
+    const code = await cmdAuditRouting(args);
+    if (code !== 0) process.exitCode = code;
+    return;
+  }
   if (args.subcommand === "health") {
     const { buildProjectHealthReport, formatProjectHealth, HEALTH_SCHEMA, HEALTH_EXIT } = await import("./audit_health.js");
     const lastFlag = args.flags.last;
@@ -1731,7 +1737,7 @@ async function cmdAudit(args: CliArgs): Promise<void> {
   }
 
   if (sub !== "show" && sub !== "list" && sub !== "verify") {
-    console.error(`Unknown audit subcommand: ${sub}. Use: show | verify | seal | anchor | tamper | metrics | attribute | scan | schema | export | health | resolve`);
+    console.error(`Unknown audit subcommand: ${sub}. Use: show | verify | seal | anchor | tamper | metrics | attribute | scan | schema | export | health | routing | resolve`);
     process.exit(1);
   }
 
@@ -3497,7 +3503,7 @@ Commands:
           report what came back. A model listing is not a test of a key —
           some providers serve one to no key at all.
 
-  audit [show|verify [--sealed] [--offline] [--scope <id>]|seal --trail <stem-or-path> --reason <text> [--actor <who>]|anchor|tamper|metrics|attribute|scan|schema|export [--trail <trail-stem> | --since <trail-stem>:<seq>] [--format jsonl|otlp]|health [--last <n>] [--json]|resolve <trail>:<seq> --reason <text>] [--dir <path>]
+  audit [show|verify [--sealed] [--offline] [--scope <id>]|seal --trail <stem-or-path> --reason <text> [--actor <who>]|anchor|tamper|metrics|attribute|scan|schema|export [--trail <trail-stem> | --since <trail-stem>:<seq>] [--format jsonl|otlp]|health [--last <n>] [--json]|routing [--from-audit <dir>] [--alpha <0..1>]|resolve <trail>:<seq> --reason <text>] [--dir <path>]
     Audit trails, when [audit] is enabled. 'verify' re-hashes each record
     and checks the chain, so a trail altered after the fact is detectable.
     Pass --sealed to exit 1 when any verified trail is missing its
@@ -4077,7 +4083,7 @@ async function main(): Promise<void> {
       break;
     case "setup": {
       const code = await cmdSetup(args);
-      if (code !== 0) process.exit(code);
+      if (code !== 0) process.exitCode = code;
       break;
     }
     case "doctor": {
@@ -4129,7 +4135,7 @@ async function main(): Promise<void> {
         force: !!args.force,
         notice: args.flags.notice,
       });
-      if (code !== 0) process.exit(code);
+      if (code !== 0) process.exitCode = code;
       break;
     }
     case "uninstall":

@@ -36,6 +36,7 @@ import {
   resolveDigest,
   resolveLegLedger,
   resolveCompactOnKvPct,
+  resolveSideOps,
   resolveMaxToolOutputBytes,
   OLLAMA_NUM_CTX_DEFAULT,
   resolveBootstrap,
@@ -100,6 +101,10 @@ import {
   railLine, swatch, panelHeader, tintRows, panelsTinted, type BoxCtx,
 } from "./boxed.js";
 export { isLocalEndpoint } from "./config.js";
+import {
+  digestToolOutputSideOp,
+  extractDeterministicFailureLines,
+} from "./side_ops.js";
 import {
   Todo,
   buildToolSet,
@@ -8180,6 +8185,7 @@ async function agenticTurn(
   // Observation masking: a WeakMap rather than a field on the message, so the
   // messages sent are the objects they always were.
   const mask = resolveMasking(config);
+  const sideOps = resolveSideOps(config);
   const observations = new WeakMap<ChatMessage, ObservationMeta>();
   let observationSeq = 0;
   let lastChangeSeq = 0;
@@ -8455,9 +8461,17 @@ async function agenticTurn(
           (raisedTo !== undefined ? ` (step ceiling set to ${raisedTo})` : "")
       )
     );
+    const prevPrimaryTarget = active;
     active = escalateDecl;
     usedModel = escalateDecl.model;
     usedTarget = escalateDecl;
+    if (isLocalEndpoint(prevPrimaryTarget.url) && !isLocalEndpoint(escalateDecl.url)) {
+      void releaseEngineSessions(state, {
+        urls: [prevPrimaryTarget.url],
+        ...(prevPrimaryTarget.releaseSession ? { releaseDeclaredUrls: [prevPrimaryTarget.url] } : {}),
+        explicitSessionId: state.sessionId,
+      });
+    }
     if (!keepContext) {
       const system = messages[0]?.role === "system" ? messages[0] : undefined;
       working.length = 0;
@@ -11244,9 +11258,61 @@ async function agenticTurn(
       }
       // think / off: no per-tool line — the spinner still shows activity.
 
+      let observationContent = outcome.content;
+      if (sideOps?.enabled && outcome.content.length >= sideOps.min_bytes) {
+        const sideEp = sideOps.endpoint ? resolveEndpoint(config, sideOps.endpoint) : undefined;
+        const sideTarget: RouteTarget | undefined =
+          sideOps.mode !== "deterministic" && sideEp
+            ? {
+                url: sideEp.url,
+                model: sideOps.model ?? route.target.model,
+                kind: sideEp.kind ?? "openai",
+                temperature: 0,
+                top_p: 1,
+                ...(sideEp.api_key_env ? { apiKeyEnv: sideEp.api_key_env } : {}),
+                ...(sideEp.api_key_cmd ? { apiKeyCmd: sideEp.api_key_cmd } : {}),
+                ...(sideEp.auth_header ? { authHeader: sideEp.auth_header } : {}),
+                cachePriority: "ephemeral",
+                agentPhase: "verify",
+              }
+            : sideOps.mode !== "deterministic" && isLocalEndpoint(route.target.url)
+              ? {
+                  ...route.target,
+                  ...(sideOps.model ? { model: sideOps.model } : {}),
+                  cachePriority: "ephemeral",
+                  agentPhase: "verify",
+                }
+              : undefined;
+        const digested = await digestToolOutputSideOp(outcome.content, {
+          tool: call.name,
+          describe: stepDescribe,
+          minBytes: sideOps.min_bytes,
+          mode: sideOps.mode,
+          target: sideTarget,
+          ...(sideTarget
+            ? {
+                callModel: async (t, msgs, sid) => {
+                  const r = await callEndpoint(t, msgs, [], 15_000, deps.signal, sid);
+                  return { code: r.code, content: r.content };
+                },
+              }
+            : {}),
+        });
+        if (digested.tier !== "passthrough" && digested.savedBytes > 0) {
+          observationContent = digested.content;
+          say(
+            paint(
+              deps.ui,
+              "gray",
+              `  [side-op] ${digested.tier} distilled ${call.name} (${digested.rawBytes} → ${digested.rawBytes - digested.savedBytes} bytes, prefix preserved)`
+            )
+          );
+        }
+      }
+
       const observation: ChatMessage = {
         role: "tool",
-        content: outcome.content,
+        content: observationContent,
         tool_call_id: call.id,
         tool_name: call.name,
       };
@@ -12982,6 +13048,10 @@ export async function runTask(
 
   return record;
   } finally {
+    await releaseEngineSessions(state, {
+      ...(route.target.releaseSession ? { releaseDeclaredUrls: [route.target.url] } : {}),
+      explicitSessionId: sessionId,
+    });
     runLock?.release();
   }
 }
@@ -13737,12 +13807,81 @@ const HIGH_KEEP_TOOL_OUTPUT_RE =
 const PROTECTED_KV_TOOLS = new Set(["task", "todo", "note"]);
 
 /**
+ * Best-effort deterministic release of engine KV/session slots
+ * (`DELETE /v1/sessions/{id}`) for any endpoint that echoed a session-id header
+ * or explicitly opted in with `release_session = true`.
+ *
+ * Rule 5 safe: network errors, timeouts, and 404s never fail the task.
+ */
+export async function releaseEngineSessions(
+  state: Pick<PromptState, "engineSessionIds">,
+  opts: {
+    urls?: Iterable<string>;
+    releaseDeclaredUrls?: Iterable<string>;
+    explicitSessionId?: string;
+    timeoutMs?: number;
+  } = {}
+): Promise<number> {
+  const targets = new Map<string, string>();
+  const urlFilter = opts.urls ? new Set(opts.urls) : null;
+  const releasedKeys: string[] = [];
+
+  if (state.engineSessionIds) {
+    for (const [url, entry] of state.engineSessionIds.entries()) {
+      if (urlFilter && !urlFilter.has(url)) continue;
+      if (!isLocalEndpoint(url)) continue;
+      if (!entry?.value) continue;
+      try {
+        const origin = new URL(url).origin;
+        targets.set(`${origin}/v1/sessions/${encodeURIComponent(entry.value)}`, url);
+        releasedKeys.push(url);
+      } catch {
+        // Ignore unparseable URL cleanly.
+      }
+    }
+  }
+
+  if (opts.releaseDeclaredUrls && opts.explicitSessionId) {
+    for (const url of opts.releaseDeclaredUrls) {
+      if (!isLocalEndpoint(url)) continue;
+      try {
+        const origin = new URL(url).origin;
+        const delUrl = `${origin}/v1/sessions/${encodeURIComponent(opts.explicitSessionId)}`;
+        if (!targets.has(delUrl)) targets.set(delUrl, url);
+      } catch {
+        // Ignore unparseable URL cleanly.
+      }
+    }
+  }
+
+  if (targets.size === 0) return 0;
+  const timeoutMs = Math.max(250, opts.timeoutMs ?? 1500);
+  let sent = 0;
+  await Promise.all(
+    [...targets.keys()].map(async (delUrl) => {
+      try {
+        await fetch(delUrl, {
+          method: "DELETE",
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        sent++;
+      } catch {
+        // Best-effort KV release; never turn cleanup failure into task failure.
+      }
+    })
+  );
+  for (const k of releasedKeys) state.engineSessionIds?.delete(k);
+  return sent;
+}
+
+/**
  * `keep`-scored prefix-preserving Stage-1 KV relief:
  * - Never touches the prefix half or the very latest message.
  * - Never compacts `task`, `todo`, or `note` tool outputs.
  * - Pass 1 compacts only low-`keep` outputs (passing reads/listings/logs).
- * - Pass 2 (only if Pass 1 saved < 1024 chars) compacts oversized high-`keep`
- *   failure logs while keeping a larger tail window so assertions survive.
+ * - High-`keep` `[verify]`/assertion failure logs up to 12 KB stay intact
+ *   whenever Pass 1 frees sufficient space; Pass 2 preserves extracted
+ *   diagnostic lines alongside head/tail instead of blind slicing.
  */
 export function spillTailToolOutputsForKv(
   working: ChatMessage[],
@@ -13758,12 +13897,17 @@ export function spillTailToolOutputsForKv(
   let firstModifiedIndex = -1;
   const highKeepCandidates: number[] = [];
 
-  const compactAt = (i: number, headChars: number, tailChars: number): void => {
+  const compactAt = (i: number, headChars: number, tailChars: number, preserveDiagnostics = false): void => {
     const m = working[i]!;
     const origLen = m.content.length;
     const head = m.content.slice(0, headChars).trimEnd();
     const tail = m.content.slice(origLen - tailChars).trimStart();
-    const replacement = `${head}\n[gnomon: compacted ${origLen} chars on KV pressure — prefix preserved]\n${tail}`;
+    const diagBlock = preserveDiagnostics
+      ? extractDeterministicFailureLines(m.content, 24).join("\n")
+      : "";
+    const replacement = diagBlock
+      ? `${head}\n[gnomon: compacted ${origLen} chars on KV pressure — diagnostics preserved]\n${diagBlock}\n${tail}`
+      : `${head}\n[gnomon: compacted ${origLen} chars on KV pressure — prefix preserved]\n${tail}`;
     if (replacement.length < origLen) {
       working[i] = { ...m, content: replacement };
       if (firstModifiedIndex === -1 || i < firstModifiedIndex) firstModifiedIndex = i;
@@ -13782,18 +13926,20 @@ export function spillTailToolOutputsForKv(
       highKeepCandidates.push(i);
       continue;
     }
-    compactAt(i, keepHeadChars, keepTailChars);
+    compactAt(i, keepHeadChars, keepTailChars, false);
   }
 
   let protectedFailures = highKeepCandidates.length;
   if (charsSaved < 1024 && highKeepCandidates.length > 0) {
-    const failMin = Math.max(minChars, 2400);
+    // Spare high-keep failure logs up to 12 KB intact when possible;
+    // above that, keep extracted diagnostic lines so assertions survive.
+    const failMin = Math.max(minChars, 12_288);
     const failHead = keepHeadChars * 2;
     const failTail = keepTailChars * 8;
     for (const i of highKeepCandidates) {
       const m = working[i]!;
       if (m.content.length < failMin) continue;
-      compactAt(i, failHead, failTail);
+      compactAt(i, failHead, failTail, true);
       protectedFailures--;
     }
   }
