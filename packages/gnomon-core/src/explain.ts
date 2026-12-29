@@ -19,8 +19,18 @@ import { resolve as resolvePath } from "node:path";
 import { resolveAudit } from "./audit.js";
 import { resolveSessionStore } from "./session_store.js";
 import { loadSkills, loadProposedSkills } from "./skills.js";
-import { buildToolSet, MUTATING, osSandboxSummary, osSandboxForbid } from "./tools.js";
+import { buildToolSet, MUTATING, RULE_FAMILY, osSandboxSummary, osSandboxForbid } from "./tools.js";
 import { resolveAfterRefusal } from "./after_refusal.js";
+import {
+  GOVERNANCE_FAMILIES,
+  GovernanceError,
+  declaredRuleNames,
+  resolveLevels,
+  resolveRuleLevel,
+  resolveUngovernedLevel,
+  type GovernanceFamily,
+  type GovernanceRule,
+} from "./governance.js";
 
 export interface Explanation {
   topic: string;
@@ -61,6 +71,7 @@ const SUMMARIES = {
   audit: "A tamper-evident record of what happened and who approved it",
   context: "How much of the conversation the model still sees",
   endpoints: "Where inference goes — local, or any OpenAI-shaped API",
+  governance: "How strongly each rule family — and any per-rule override — is applied",
   manifest: "The content hash of everything that decides how the agent behaves",
   roles: "Who answers a turn, and what they are allowed to touch",
   routing: "Which role answers a turn, and why that is a declared rule rather than a judgement",
@@ -219,6 +230,102 @@ const TOPICS: Record<ExplainTopic, Builder> = {
         "",
         "gnomon warns at startup when a role's bash_allow admits something that",
         "runs arbitrary code. That warning is worth reading rather than silencing.",
+      ],
+    };
+  },
+
+  governance: (config, role) => {
+    const here: string[] = [`role            ${role}`];
+    try {
+      const g = resolveLevels(config, role);
+      if (!g) {
+        here.push(
+          "status          undeclared — neither [governance] nor [roles." + role + ".governance] is set",
+          "                secret_path, ci_path and outside_root are off; other rules decide at prevent"
+        );
+      } else {
+        here.push(`layers          ${g.layers.join(" → ")}`);
+        here.push("families");
+        for (const f of GOVERNANCE_FAMILIES) {
+          here.push(bullet(`${f.padEnd(14)} ${g.levels[f].padEnd(8)} (${g.familySources[f]})`));
+        }
+        const overridden = declaredRuleNames(g);
+        if (overridden.length === 0) {
+          here.push("rule overrides  none declared");
+        } else {
+          here.push(`rule overrides  ${overridden.length} declared`);
+          for (const rule of overridden) {
+            const decls = g.declaredLayers
+              .filter((l) => l.rules?.[rule] !== undefined)
+              .map((l) => `${l.name}=${l.rules![rule]}`);
+            const rf = rule === "ungoverned" ? null : RULE_FAMILY[rule as keyof typeof RULE_FAMILY];
+            if (rule === "ungoverned") {
+              const res = resolveUngovernedLevel(g);
+              const detail =
+                res.source === "rule"
+                  ? `rule override (${decls.join(", ")})`
+                  : `${res.source} (declared ${decls.join(", ")}; stricter layer holds)`;
+              here.push(bullet(`${rule.padEnd(14)} ${res.level.padEnd(8)} (${detail})`));
+            } else if (rf === "by_tool") {
+              const fams: GovernanceFamily[] =
+                rule === "sandbox" ? ["write", "bash", "secrets"] : ["write", "bash", "network"];
+              const resolved = fams.map((f) => ({ f, res: resolveRuleLevel(g, rule as GovernanceRule, f) }));
+              const same = resolved.every(
+                (x) => x.res.level === resolved[0]!.res.level && x.res.source === resolved[0]!.res.source
+              );
+              if (same) {
+                const { level, source } = resolved[0]!.res;
+                const detail =
+                  source === "rule"
+                    ? `rule override (${decls.join(", ")}; by-tool across ${fams.join("/")})`
+                    : `${source} (declared ${decls.join(", ")}; stricter layer holds)`;
+                here.push(bullet(`${rule.padEnd(14)} ${level.padEnd(8)} (${detail})`));
+              } else {
+                const parts = resolved.map((x) => `${x.f}=${x.res.level}[${x.res.source}]`).join(", ");
+                here.push(bullet(`${rule.padEnd(14)} ${parts} (declared ${decls.join(", ")})`));
+              }
+            } else if (rf) {
+              const res = resolveRuleLevel(g, rule as GovernanceRule, rf);
+              const famLevel = g.levels[rf];
+              const detail =
+                res.source === "rule"
+                  ? `rule override (${decls.join(", ")}; family ${rf} is ${famLevel})`
+                  : `${res.source} (declared ${decls.join(", ")}; family ${rf} is ${famLevel})`;
+              here.push(bullet(`${rule.padEnd(14)} ${res.level.padEnd(8)} (${detail})`));
+            }
+          }
+        }
+      }
+    } catch (err) {
+      here.push(`ERROR           ${err instanceof GovernanceError ? err.message : String(err)}`);
+    }
+    return {
+      topic: "governance",
+      summary: SUMMARIES.governance,
+      what: [
+        "Four levels — observe, advise, prevent, enforce — decide what a rule's",
+        "deny or ask verdict does. Set per family (write, bash, network, secrets,",
+        "rules, ci) under [governance] in policy.toml and per role under",
+        "[roles.<name>.governance] in roles.toml.",
+        "",
+        "Individual rules can be promoted or shadowed one at a time through",
+        "[governance.rules] and [roles.<name>.governance.rules]. Within a layer,",
+        "a rule override wins over its family level and layer default; across",
+        "layers only max applies, so a role can tighten its repository and never",
+        "loosen it. The rules family (surface, record, git_hooks, host_hooks)",
+        "has a floor of prevent.",
+      ],
+      here,
+      next: [
+        "Promote one rule out of shadow without moving its whole family:",
+        "  [governance]",
+        '  write = "observe"',
+        "  [governance.rules]",
+        '  outside_root = "enforce"',
+        "",
+        "Tighten a single rule for one role in .gnomon/roles.toml:",
+        `  [roles.${role}.governance.rules]`,
+        '  secret_path = "enforce"',
       ],
     };
   },

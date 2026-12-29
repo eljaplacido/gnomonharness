@@ -38,6 +38,40 @@ export type GovernanceLevel = (typeof GOVERNANCE_LEVELS)[number];
 export const GOVERNANCE_FAMILIES = ["write", "bash", "network", "secrets", "rules", "ci"] as const;
 export type GovernanceFamily = (typeof GOVERNANCE_FAMILIES)[number];
 
+/** Where an effective governance level came from (CONTRACTS.md §36). */
+export const GOVERNANCE_LEVEL_SOURCES = ["rule", "family", "default"] as const;
+export type GovernanceLevelSource = (typeof GOVERNANCE_LEVEL_SOURCES)[number];
+
+/**
+ * Every rule that may be levelled individually under `[governance.rules]` or
+ * `[roles.<name>.governance.rules]` (CONTRACTS.md §36). Structural rules
+ * (`tools`, `malformed`, `error`) are deliberately excluded: they are never
+ * levelled. Pinned against `RULE_FAMILY` in `governance.test.ts`.
+ */
+export const GOVERNANCE_RULES = [
+  "bash_deny",
+  "bash_allow",
+  "sudo",
+  "repo_code",
+  "sandbox",
+  "write_allow",
+  "outside_root",
+  "surface",
+  "record",
+  "git_hooks",
+  "host_hooks",
+  "secret_path",
+  "ci_path",
+  "network",
+  "url",
+  "approval",
+  "ungoverned",
+] as const;
+export type GovernanceRule = (typeof GOVERNANCE_RULES)[number];
+
+/** Structural rules that can never be levelled; named so auditSurface can give a specific hint. */
+export const STRUCTURAL_RULES = ["tools", "malformed", "error"] as const;
+
 /** What every family resolves to when no layer says anything: today's behaviour. */
 export const DEFAULT_LEVEL: GovernanceLevel = "prevent";
 
@@ -48,10 +82,19 @@ export const DEFAULT_LEVEL: GovernanceLevel = "prevent";
  */
 export const LEVEL_FLOOR: Readonly<Partial<Record<GovernanceFamily, GovernanceLevel>>> = { rules: "prevent" };
 
+/** Per-rule floor mirroring `LEVEL_FLOOR.rules`, so `[governance.rules]` cannot weaken the `rules` family either. */
+export const RULE_LEVEL_FLOOR: Readonly<Partial<Record<GovernanceRule, GovernanceLevel>>> = {
+  surface: "prevent",
+  record: "prevent",
+  git_hooks: "prevent",
+  host_hooks: "prevent",
+};
+
 /** The keys `[governance]` and a role's `governance` table read. */
 export const GOVERNANCE_KEYS = ["level", ...GOVERNANCE_FAMILIES] as const;
 
 const rank = (l: GovernanceLevel): number => GOVERNANCE_LEVELS.indexOf(l);
+const sourceRank = (s: GovernanceLevelSource): number => (s === "rule" ? 2 : s === "family" ? 1 : 0);
 
 /** Is `level` at least `than`? */
 export function levelAtLeast(level: GovernanceLevel, than: GovernanceLevel): boolean {
@@ -63,29 +106,80 @@ export function maxLevel(a: GovernanceLevel, b: GovernanceLevel): GovernanceLeve
   return rank(a) >= rank(b) ? a : b;
 }
 
+/** An effective governance level and where it came from. */
+export interface ResolvedLevel {
+  level: GovernanceLevel;
+  source: GovernanceLevelSource;
+}
+
+function pickStricter(a: ResolvedLevel | undefined, b: ResolvedLevel | undefined): ResolvedLevel | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  const diff = rank(b.level) - rank(a.level);
+  if (diff > 0) return b;
+  if (diff < 0) return a;
+  return sourceRank(b.source) > sourceRank(a.source) ? b : a;
+}
+
 /**
  * The levels in force for one role. `layers` names who said something, for
- * the record: "repo", "role:<name>", and later "org:<name>".
+ * the record: "repo", "role:<name>", and later "org:<name>". `declaredLayers`
+ * retains each layer's declarations (including `[governance.rules]`) so
+ * `resolveRuleLevel` composes per-rule overrides accurately across layers.
  */
 export interface GovernanceLevels {
   levels: Record<GovernanceFamily, GovernanceLevel>;
+  familySources: Record<GovernanceFamily, Exclude<GovernanceLevelSource, "rule">>;
   layers: string[];
+  declaredLayers: readonly GovernanceLayer[];
 }
 
 /** A value outside the enumeration, or a block of the wrong shape. Fatal: a misspelt `prevnt` must not read as "nothing declared". */
 export class GovernanceError extends Error {}
 
-/** One layer's declaration, read: family → level, plus the layer default. */
+/** One layer's declaration, read: family → level, per-rule overrides, plus the layer default. */
 export interface GovernanceLayer {
   name: string;
   level?: GovernanceLevel;
   families: Partial<Record<GovernanceFamily, GovernanceLevel>>;
+  rules?: Partial<Record<GovernanceRule, GovernanceLevel>>;
+}
+
+/**
+ * Read one `[governance.rules]` or `[roles.<name>.governance.rules]` sub-table.
+ * Unknown rule keys are ignored here (the surface audit warns with
+ * did-you-mean); any value outside `GOVERNANCE_LEVELS` throws GovernanceError.
+ */
+export function readGovernanceRules(where: string, raw: unknown): Partial<Record<GovernanceRule, GovernanceLevel>> {
+  if (typeof raw === "string" && raw.trim().startsWith("{")) {
+    throw new GovernanceError(
+      `${where} is written as an inline table, which gnomon's TOML subset reads as the string ${JSON.stringify(raw)}; ` +
+        `write it as a table of its own, ${where.replace(/^.* (\[[^\]]+\])$/, "$1")}, one rule per line`
+    );
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new GovernanceError(`${where} must be a table (rule = "level"), not ${Array.isArray(raw) ? "an array" : typeof raw}`);
+  }
+  const out: Partial<Record<GovernanceRule, GovernanceLevel>> = {};
+  for (const [key, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v !== "string" || !(GOVERNANCE_LEVELS as readonly string[]).includes(v)) {
+      throw new GovernanceError(
+        `${where} ${key} = ${JSON.stringify(v)} is not a governance level (${GOVERNANCE_LEVELS.join(" | ")})`
+      );
+    }
+    if ((GOVERNANCE_RULES as readonly string[]).includes(key)) {
+      out[key as GovernanceRule] = v as GovernanceLevel;
+    }
+  }
+  return out;
 }
 
 /**
  * Read one `[governance]`-shaped table. Unknown keys are ignored here (the
  * surface audit warns with did-you-mean); a known key with a value outside
- * the enumeration throws.
+ * the enumeration throws. `rules` may be either a governance level string
+ * (for the `rules` family) or a sub-table (`[governance.rules]` /
+ * `[roles.<name>.governance.rules]`) declaring per-rule level overrides.
  */
 export function readGovernanceLayer(name: string, where: string, raw: unknown): GovernanceLayer | null {
   if (raw === undefined) return null;
@@ -116,6 +210,28 @@ export function readGovernanceLayer(name: string, where: string, raw: unknown): 
   const level = value("level");
   if (level) layer.level = level;
   for (const f of GOVERNANCE_FAMILIES) {
+    if (f === "rules" && body.rules !== undefined) {
+      if (typeof body.rules === "string") {
+        if (body.rules.trim().startsWith("{")) {
+          const rulesWhere = where.replace(/\]$/, ".rules]");
+          throw new GovernanceError(
+            `${rulesWhere} is written as an inline table, which gnomon's TOML subset reads as the string ${JSON.stringify(body.rules)}; ` +
+              `write it as a table of its own, ${rulesWhere.replace(/^.* (\[[^\]]+\])$/, "$1")}, one rule per line`
+          );
+        }
+        const v = value("rules");
+        if (v) layer.families.rules = v;
+      } else if (body.rules && typeof body.rules === "object" && !Array.isArray(body.rules)) {
+        const rulesWhere = where.replace(/\]$/, ".rules]");
+        const parsed = readGovernanceRules(rulesWhere, body.rules);
+        if (Object.keys(parsed).length > 0) layer.rules = parsed;
+      } else {
+        throw new GovernanceError(
+          `${where} rules = ${JSON.stringify(body.rules)} is not a governance level (${GOVERNANCE_LEVELS.join(" | ")}) or a [*.rules] table`
+        );
+      }
+      continue;
+    }
     const v = value(f);
     if (v) layer.families[f] = v;
   }
@@ -147,8 +263,9 @@ export function declaredLayers(
  * below the family's floor.
  *
  * Within one layer a family key may sit below that layer's `level` (that is
- * how `ci = "advise"` sits under `level = "prevent"`). Across layers only max
- * applies, so a role can tighten its repository and never loosen it.
+ * how `ci = "advise"` sits under `level = "prevent"`), and a rule key in
+ * `[governance.rules]` overrides both for that rule only. Across layers only
+ * max applies, so a role can tighten its repository and never loosen it.
  *
  * Undefined when no layer is declared: the caller then behaves exactly as a
  * build without levels.
@@ -156,16 +273,109 @@ export function declaredLayers(
 export function composeLevels(layers: readonly GovernanceLayer[]): GovernanceLevels | undefined {
   if (layers.length === 0) return undefined;
   const levels = {} as Record<GovernanceFamily, GovernanceLevel>;
+  const familySources = {} as Record<GovernanceFamily, Exclude<GovernanceLevelSource, "rule">>;
   for (const f of GOVERNANCE_FAMILIES) {
-    let effective: GovernanceLevel | undefined;
+    let best: ResolvedLevel | undefined;
     for (const layer of layers) {
-      const said = layer.families[f] ?? layer.level;
-      if (said) effective = effective ? maxLevel(effective, said) : said;
+      const said: ResolvedLevel | undefined = layer.families[f]
+        ? { level: layer.families[f]!, source: "family" }
+        : layer.level
+          ? { level: layer.level, source: "default" }
+          : undefined;
+      best = pickStricter(best, said);
     }
+    let resolved: ResolvedLevel = best ?? { level: DEFAULT_LEVEL, source: "default" };
     const floor = LEVEL_FLOOR[f];
-    levels[f] = floor ? maxLevel(effective ?? DEFAULT_LEVEL, floor) : (effective ?? DEFAULT_LEVEL);
+    if (floor && rank(resolved.level) < rank(floor)) {
+      resolved = { level: floor, source: "default" };
+    }
+    levels[f] = resolved.level;
+    familySources[f] = resolved.source === "family" ? "family" : "default";
   }
-  return { levels, layers: layers.map((l) => l.name) };
+  return { levels, familySources, layers: layers.map((l) => l.name), declaredLayers: [...layers] };
+}
+
+/**
+ * Resolve the effective level and its source ("rule" | "family" | "default")
+ * for one rule in one family.
+ *
+ * Within a single layer: `layer.rules[rule]` (source "rule") overrides
+ * `layer.families[family]` (source "family"), which overrides `layer.level`
+ * (source "default"). Across layers: `max` applies (tighten-only), breaking
+ * equal-level ties by specificity (`rule > family > default`). A floor on
+ * `family` or `rule` (`rules` family -> `prevent`) always holds; when the
+ * floor raises the level, the source is `"default"`.
+ */
+export function resolveRuleLevel(
+  governance: GovernanceLevels,
+  rule: GovernanceRule | null,
+  family: GovernanceFamily
+): ResolvedLevel {
+  let best: ResolvedLevel | undefined;
+  for (const layer of governance.declaredLayers) {
+    let said: ResolvedLevel | undefined;
+    if (rule && layer.rules?.[rule]) {
+      said = { level: layer.rules[rule]!, source: "rule" };
+    } else if (layer.families[family]) {
+      said = { level: layer.families[family]!, source: "family" };
+    } else if (layer.level) {
+      said = { level: layer.level, source: "default" };
+    }
+    best = pickStricter(best, said);
+  }
+  let resolved: ResolvedLevel = best ?? { level: DEFAULT_LEVEL, source: "default" };
+  const floor = LEVEL_FLOOR[family] ?? (rule ? RULE_LEVEL_FLOOR[rule] : undefined);
+  if (floor && rank(resolved.level) < rank(floor)) {
+    resolved = { level: floor, source: "default" };
+  }
+  return resolved;
+}
+
+/** The families an ungoverned host tool (MCP / unknown) could reach: every family but `rules`. */
+const UNGOVERNED_REACH: readonly GovernanceFamily[] = ["write", "bash", "network", "secrets", "ci"];
+
+/**
+ * The effective level and source for `ungoverned` (an MCP or unknown host
+ * tool under `[governance]`): respects `[governance.rules] ungoverned` if set,
+ * otherwise takes the strictest level across `UNGOVERNED_REACH` families.
+ */
+export function resolveUngovernedLevel(governance: GovernanceLevels): ResolvedLevel {
+  const hasRuleOverride = governance.declaredLayers.some((l) => l.rules?.ungoverned !== undefined);
+  if (!hasRuleOverride) {
+    let best: ResolvedLevel | undefined;
+    for (const f of UNGOVERNED_REACH) {
+      best = pickStricter(best, { level: governance.levels[f], source: governance.familySources[f] });
+    }
+    return best ?? { level: DEFAULT_LEVEL, source: "default" };
+  }
+  let best: ResolvedLevel | undefined;
+  for (const layer of governance.declaredLayers) {
+    let said: ResolvedLevel | undefined;
+    if (layer.rules?.ungoverned) {
+      said = { level: layer.rules.ungoverned, source: "rule" };
+    } else {
+      for (const f of UNGOVERNED_REACH) {
+        const fam: ResolvedLevel | undefined = layer.families[f]
+          ? { level: layer.families[f]!, source: "family" }
+          : layer.level
+            ? { level: layer.level, source: "default" }
+            : undefined;
+        said = pickStricter(said, fam);
+      }
+    }
+    best = pickStricter(best, said);
+  }
+  return best ?? { level: DEFAULT_LEVEL, source: "default" };
+}
+
+/** Every rule that any layer declared in `[governance.rules]` / `[roles.<name>.governance.rules]`, sorted. */
+export function declaredRuleNames(governance: GovernanceLevels): GovernanceRule[] {
+  const seen = new Set<GovernanceRule>();
+  for (const layer of governance.declaredLayers) {
+    if (!layer.rules) continue;
+    for (const r of Object.keys(layer.rules) as GovernanceRule[]) seen.add(r);
+  }
+  return [...seen].sort();
 }
 
 /**

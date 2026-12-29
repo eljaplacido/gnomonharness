@@ -66,8 +66,11 @@ import {
   GOVERNANCE_KEYS,
   GOVERNANCE_LEVELS,
   GOVERNANCE_PATH_KEYS,
+  GOVERNANCE_RULES,
   GovernanceError,
   LEVEL_FLOOR,
+  RULE_LEVEL_FLOOR,
+  STRUCTURAL_RULES,
   readGovernanceLayer,
   readGovernancePaths,
 } from "./governance.js";
@@ -5845,7 +5848,11 @@ function auditGovernance(config: GnomonConfig): SurfaceProblem[] {
       continue;
     }
     if (!layer) continue;
-    declared.push(...[layer.level, ...Object.values(layer.families)].filter((l): l is NonNullable<typeof l> => !!l));
+    declared.push(
+      ...[layer.level, ...Object.values(layer.families), ...Object.values(layer.rules ?? {})].filter(
+        (l): l is NonNullable<typeof l> => !!l
+      )
+    );
     if (t.role) {
       for (const key of Object.keys(t.raw as Record<string, unknown>)) {
         if ((GOVERNANCE_KEYS as readonly string[]).includes(key)) continue;
@@ -5860,6 +5867,31 @@ function auditGovernance(config: GnomonConfig): SurfaceProblem[] {
         });
       }
     }
+    const rawRules = (t.raw as Record<string, unknown>).rules;
+    if (rawRules && typeof rawRules === "object" && !Array.isArray(rawRules)) {
+      const rulesWhere = t.where.replace(/\]$/, ".rules]");
+      for (const key of Object.keys(rawRules as Record<string, unknown>)) {
+        if ((GOVERNANCE_RULES as readonly string[]).includes(key)) continue;
+        if ((STRUCTURAL_RULES as readonly string[]).includes(key)) {
+          problems.push({
+            where: rulesWhere,
+            problem: `${key} is a structural rule and cannot be levelled; it is always refused.`,
+            fix: `Drop ${key} from ${rulesWhere}. Levelled rules: ${GOVERNANCE_RULES.join(", ")}.`,
+            fatal: false,
+          });
+          continue;
+        }
+        const near = GOVERNANCE_RULES.map((k) => [k, editDistance(key, k)] as const)
+          .filter(([, d]) => d <= 2)
+          .sort((a, b) => a[1] - b[1])[0]?.[0];
+        problems.push({
+          where: rulesWhere,
+          problem: `${key} is not a governance rule; it does nothing` + (near ? `. Did you mean "${near}"?` : "."),
+          fix: `${rulesWhere} reads: ${GOVERNANCE_RULES.join(", ")}.`,
+          fatal: false,
+        });
+      }
+    }
     for (const [family, floor] of Object.entries(LEVEL_FLOOR)) {
       const said = layer.families[family as keyof typeof layer.families];
       if (said && floor && GOVERNANCE_LEVELS.indexOf(said) < GOVERNANCE_LEVELS.indexOf(floor)) {
@@ -5869,6 +5901,20 @@ function auditGovernance(config: GnomonConfig): SurfaceProblem[] {
             `${family} has a floor of ${floor}; ${said} is ignored. An agent that may rewrite ` +
             `the rules, the records or the git hooks can remove the record ${said} promises.`,
           fix: `Drop ${family} = "${said}", or declare ${floor} or enforce.`,
+          fatal: false,
+        });
+      }
+    }
+    for (const [rule, floor] of Object.entries(RULE_LEVEL_FLOOR)) {
+      const said = layer.rules?.[rule as keyof typeof RULE_LEVEL_FLOOR];
+      if (said && floor && GOVERNANCE_LEVELS.indexOf(said) < GOVERNANCE_LEVELS.indexOf(floor)) {
+        const rulesWhere = t.where.replace(/\]$/, ".rules]");
+        problems.push({
+          where: rulesWhere,
+          problem:
+            `${rule} (family rules) has a floor of ${floor}; ${said} is ignored. An agent that may rewrite ` +
+            `the rules, the records or the git hooks can remove the record ${said} promises.`,
+          fix: `Drop ${rule} = "${said}", or declare ${floor} or enforce.`,
           fatal: false,
         });
       }

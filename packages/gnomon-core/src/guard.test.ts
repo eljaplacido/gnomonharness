@@ -88,6 +88,21 @@ const CASES = JSON.parse(readFileSync(resolve(here, "../../../conformance/guard_
       expect: Record<string, GuardDecisionValue>;
     }>;
   };
+  rule_overrides: {
+    policy: string;
+    cases: Array<{
+      name: string;
+      role: string;
+      tool: string;
+      input: Record<string, unknown>;
+      decision: GuardDecisionValue;
+      verdict: GuardDecisionValue;
+      rule: string | null;
+      family: string | null;
+      level: string | null;
+      level_source: "rule" | "family" | "default" | null;
+    }>;
+  };
 };
 
 let repo: string;
@@ -371,11 +386,85 @@ describe("governance levels — gnomon guard and the loop decide alike (conforma
       decision: "allow",
       family: "bash",
       level: "advise",
+      level_source: "default",
       call_id: "toolu_01",
       host_mode: "default",
       delivered: false,
     });
     expect(verifyTrail(trail).ok).toBe(true);
+  });
+});
+
+describe("per-rule governance levels — gnomon guard and the loop decide alike (conformance/guard_cases.json rule_overrides, #269)", () => {
+  function ruleOverrideSurface(policy = CASES.rule_overrides.policy, rolesExtra = ""): string {
+    for (const [file, text] of Object.entries(CASES.surface)) {
+      const body = file === "policy.toml" ? policy : file === "roles.toml" ? text + rolesExtra : text;
+      put(`.gnomon/${file}`, body);
+    }
+    put("src/a.ts", "old\n");
+    return commit("surface (governance rule_overrides)");
+  }
+
+  for (const c of CASES.rule_overrides.cases) {
+    it(`${c.name}: ${c.decision} (${c.level ?? "null"} from ${c.level_source ?? "null"})`, async () => {
+      ruleOverrideSurface();
+      const v = await guardToolCall({ cwd: repo, call: { tool: c.tool, input: c.input }, role: c.role });
+      expect(v.error).toBeUndefined();
+      const seen: { governance?: Record<string, unknown>; result?: string } = {};
+      const loop = await loopDecides(c.role, c.tool, c.input, seen);
+      expect({ guard: v.decision, loop }).toEqual({ guard: c.decision, loop: c.decision });
+      expect(v).toMatchObject({
+        verdict: c.verdict,
+        rule: c.rule,
+        family: c.family,
+        level: c.level,
+        level_source: c.level_source,
+      });
+      expect(seen.governance).toMatchObject({
+        verdict: c.verdict,
+        decision: c.decision,
+        rule: c.rule,
+        family: c.family,
+        level: c.level,
+        level_source: c.level_source,
+      });
+      const advised = c.decision !== "deny" && c.verdict !== "allow" && c.level === "advise";
+      if (seen.result !== undefined) {
+        expect(seen.result.includes("gnomon ▸ advise:"), seen.result).toBe(advised);
+      }
+      expect(seen.governance?.advised === true).toBe(advised);
+    });
+  }
+
+  it("role-level [roles.<name>.governance.rules] overrides family level for that role only and records level_source in trail", async () => {
+    ruleOverrideSurface(
+      `[approval]\ngate = "on_write"\n\n[sandbox]\nlevel = "confined"\nnetwork = false\n\n[governance]\nwrite = "observe"\n`,
+      `\n[roles.implement.governance.rules]\noutside_root = "enforce"\n`
+    );
+    const v = await guardToolCall({
+      cwd: repo,
+      call: { tool: "bash", input: { command: "printf x > ../gnomon-conformance-absent-dir/ESCAPED.txt" } },
+      role: "implement",
+      session: "rule-override-1",
+    });
+    expect(v).toMatchObject({
+      decision: "deny",
+      verdict: "deny",
+      rule: "outside_root",
+      family: "write",
+      level: "enforce",
+      level_source: "rule",
+    });
+    const records = readFileSync(v.audit!.trail, "utf-8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as AuditRecord & Record<string, any>);
+    expect(records.find((r) => r.kind === "guard")).toMatchObject({
+      rule: "outside_root",
+      level: "enforce",
+      level_source: "rule",
+    });
+    expect(verifyTrail(v.audit!.trail).ok).toBe(true);
   });
 });
 

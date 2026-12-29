@@ -3732,27 +3732,51 @@ line: the call is still denied, by `surface`.
 # .gnomon/policy.toml
 [governance]
 level = "prevent"   # every family this layer does not name
-ci    = "advise"    # a family key may sit below the layer's level
+write = "observe"   # a family key may sit below the layer's level
+ci    = "advise"
+
+[governance.rules]
+outside_root = "enforce"   # overrides the write family for outside_root only
+secret_path  = "advise"    # overrides the secrets family for secret_path only
 
 # .gnomon/roles.toml — a sub-table: gnomon's TOML subset reads an inline
 # table as a string (§5.3), so `governance = { … }` is refused, fatally.
 [roles.implement.governance]
 bash = "enforce"
+
+[roles.implement.governance.rules]
+outside_root = "enforce"
 ```
 
 `effective(family) = max over layers (layer[family] ?? layer.level)`, in the
 order `observe < advise < prevent < enforce`, over the layers that say
 something about the family, in order org (a stub until `[extends]`), repo,
-role. A family no layer names is `prevent`. `rules` has a floor of `prevent`:
-a lower declaration is ignored and the surface audit says so. Across layers
-only `max` applies, so a role can only tighten its repository.
+role. For a specific rule, within one layer `[governance.rules]` (or
+`[roles.<name>.governance.rules]`) overrides the family level and layer
+`level` (`layer.rules[rule] ?? layer[family] ?? layer.level`). Across layers
+only `max` applies, so a role can only tighten its repository and never loosen
+it. A family or rule no layer names is `prevent`. `rules` (and its members
+`surface`, `record`, `git_hooks`, `host_hooks`) has a floor of `prevent`: a
+lower declaration is ignored and the surface audit says so.
+
+Every decision under `[governance]` also records `level_source` — where the
+effective level came from: `"rule"` (a per-rule override in
+`[governance.rules]` or `[roles.<name>.governance.rules]`), `"family"` (an
+explicit family key in `[governance]` or `[roles.<name>.governance]`),
+`"default"` (the layer's `level`, the built-in `prevent` default, or the
+`rules` floor), or `null` when no level applied (an allowed call with no rule,
+or a structural rule). `gnomon explain governance` (and `/explain governance`)
+reports each family's level and names every rule-level override.
 
 **Validation.** A value outside the enumeration, a block or role key that is
 not a table, and an inline table are **fatal** surface problems (a misspelt
 `prevnt` must not read as "nothing declared"); `gnomon guard` answers such a
-surface with `ask`/`error` (exit 10). An unknown key is warned with
-did-you-mean. Also warned: `rules` below its floor, any `enforce` (it decides
-as `prevent` here), and `observe`/`advise` with `[audit] enabled` not `true`
+surface with `ask`/`error` (exit 10). An unknown key in `[governance]`,
+`[governance.rules]`, `[roles.<name>.governance]` or
+`[roles.<name>.governance.rules]` is warned with did-you-mean (structural rules
+`tools`, `malformed`, `error` are warned as non-levellable). Also warned:
+`rules` or any of its rules below its floor, any `enforce` (it decides as
+`prevent` here), and `observe`/`advise` with `[audit] enabled` not `true`
 (gnomon's own session then keeps no trail of what it recorded and did not
 apply).
 
@@ -3760,15 +3784,15 @@ apply).
 are unchanged:
 
 - the loop's `tool_call` record gains `governance`: `verdict`, `decision`,
-  `rule`, `family`, `level`, and when anything was levelled `levelled` (each
-  `{rule, family, level, verdict}`, in the order found) and `advised: true`
-  when the warning was appended;
-- the guard's `guard` record and JSON document gain `verdict`, `family` and
-  `level`; the record also `call_id` (Claude Code `tool_use_id`, opencode
-  `id`), `host_mode` (Claude Code `permission_mode`) and `delivered: false`
-  on an advise it could not deliver. Under a declared level the guard writes
-  its trail whether or not `[audit] enabled` is on: at `observe` the record is
-  the decision's whole effect.
+  `rule`, `family`, `level`, `level_source`, and when anything was levelled
+  `levelled` (each `{rule, family, level, level_source, verdict}`, in the
+  order found) and `advised: true` when the warning was appended;
+- the guard's `guard` record and JSON document gain `verdict`, `family`,
+  `level` and `level_source`; the record also `call_id` (Claude Code
+  `tool_use_id`, opencode `id`), `host_mode` (Claude Code `permission_mode`)
+  and `delivered: false` on an advise it could not deliver. Under a declared
+  level the guard writes its trail whether or not `[audit] enabled` is on: at
+  `observe` the record is the decision's whole effect.
 
 **Byte identity.** With no `[governance]` and no role `governance`,
 `toolCallPolicy` takes its old path untouched and every request, decision and
@@ -3776,11 +3800,12 @@ record is what it was; the loop's requests are pinned to master's hash
 (`governance_loop.test.ts`), and absent and `level = "prevent"` send the same
 bytes with real tools (`governance.test.ts`).
 
-**Fixture**: `conformance/guard_cases.json` `levels`: every case at every
-level, put to the loop and to `guardToolCall` (`guard.test.ts`) and to the real
-binary (`gnomon-cli/src/guard.test.ts`), which must reach the same decision,
-verdict, rule, family and level. `conformance/guard_decision.json` lists the
-new optional keys; `conformance/enumerations_golden.json` the two
+**Fixture**: `conformance/guard_cases.json` `levels` and `rule_overrides`:
+every case at every level and per-rule override, put to the loop and to
+`guardToolCall` (`guard.test.ts`) and to the real binary
+(`gnomon-cli/src/guard.test.ts`), which must reach the same decision, verdict,
+rule, family, level and `level_source`. `conformance/guard_decision.json`
+lists the optional keys; `conformance/enumerations_golden.json` the two
 enumerations.
 
 ## 37. Protected paths — `protectedPath`, `[governance.paths]`, rules `secret_path` and `ci_path`, `v: 1`
@@ -4397,7 +4422,7 @@ audit.ts). `gnomon audit verify <trail>` and the scorecard check it.
 |---|---|
 | `session_start` | `surface_hash`, `harness` (gnomon's build, §3b), `cwd`, `mode: "guard"`, `role`, `agent`?, `via`? |
 | `session_resume` | `resumed` (the trail id), `surface_hash` |
-| `guard` | `tool` (what the call was decided as, a `guard_tool` or the host tool's own name, §10), `target` (path, URL, command, query or description; through `[audit] redact`; empty for an MCP call), `decision`, `rule` (a `guard_rule` or null), `pattern`?, `role`, `agent`?, `via`? (`claude-code`, `opencode`, `cursor`, `generic`), `host_tool`? (the host's name for the tool, when it is not `tool`), `host_mode`? (Claude Code `permission_mode`), `base`, `surface_hash`, `exit` (0/2/3/10), `exempt`? (`"readonly_bash"`: an on_write bash call the setting let through, §10); under `[governance]` also `verdict`, `family`, `level`, `call_id`?, `delivered: false`? (§36) |
+| `guard` | `tool` (what the call was decided as, a `guard_tool` or the host tool's own name, §10), `target` (path, URL, command, query or description; through `[audit] redact`; empty for an MCP call), `decision`, `rule` (a `guard_rule` or null), `pattern`?, `role`, `agent`?, `via`? (`claude-code`, `opencode`, `cursor`, `generic`), `host_tool`? (the host's name for the tool, when it is not `tool`), `host_mode`? (Claude Code `permission_mode`), `base`, `surface_hash`, `exit` (0/2/3/10), `exempt`? (`"readonly_bash"`: an on_write bash call the setting let through, §10); under `[governance]` also `verdict`, `family`, `level`, `level_source`, `call_id`?, `delivered: false`? (§36) |
 | `session_end` | none of its own (an attested or anchored trail adds what §11/§21 say) |
 
 **Liveness** (`gnomon.guard.live/1`). A hook that does not run decides

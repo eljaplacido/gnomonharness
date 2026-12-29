@@ -96,6 +96,10 @@ import {
   pointRoleAt,
   modelEditTarget,
   listRoles,
+  resolveRouting,
+  explain,
+  explainTopics,
+  topicNames,
   countNonConversations,
   resolveUi,
   isLocalEndpoint,
@@ -346,6 +350,49 @@ async function cmdSurface(args: CliArgs): Promise<void> {
 async function cmdEnumerations(args: CliArgs): Promise<void> {
   const enums: Enumerations = enumerations();
   console.log(JSON.stringify(enums, null, 2));
+}
+
+async function cmdExplain(args: CliArgs): Promise<void> {
+  const topic = (args.subcommand ?? "").trim().toLowerCase();
+  if (!topic) {
+    const topics = explainTopics();
+    if (args.json) {
+      console.log(JSON.stringify({ topics }, null, 2));
+      return;
+    }
+    console.log("Topics:\n");
+    for (const t of topics) {
+      console.log(`  gnomon explain ${t.topic.padEnd(12)} ${t.summary}`);
+    }
+    console.log("\nEach topic explains what the feature is, how this repository has it set, and what to do next.");
+    return;
+  }
+
+  const root = args.dir ? resolve(args.dir) : process.cwd();
+  const config = loadConfig(root, args.flags["profile"]);
+  const role = args.role ?? resolveRouting(config).default;
+  if (args.role && !config.roles[role]) {
+    const declared = listRoles(config);
+    console.error(`Unknown role "${role}". Declared: ${declared.join(", ") || "none"}`);
+    process.exitCode = 1;
+    return;
+  }
+  const found = explain(config, role, topic);
+  if (!found) {
+    console.error(`Nothing to explain for "${topic}". Try: ${topicNames().join(", ")}`);
+    process.exitCode = 1;
+    return;
+  }
+  if (args.json) {
+    console.log(JSON.stringify(found, null, 2));
+    return;
+  }
+  console.log(`${found.topic} — ${found.summary}\n`);
+  for (const line of found.what) console.log(line ? `  ${line}` : "");
+  console.log("\nIn this repository");
+  for (const line of found.here) console.log(`  ${line}`);
+  console.log("\nWhat to do with it");
+  for (const line of found.next) console.log(`  ${line}`);
 }
 
 /** Find the latest session file in the sessions directory. */
@@ -3308,6 +3355,7 @@ export const CLI_COMMANDS: ReadonlyArray<{ name: string; aliases?: string[] }> =
   { name: "doctor" },
   { name: "init" },
   { name: "surface" },
+  { name: "explain" },
   { name: "enumerations", aliases: ["enums"] },
   { name: "session", aliases: ["sessions"] },
   { name: "apply" },
@@ -3477,6 +3525,11 @@ Commands:
 
   surface [manifest|hash|paths] [--dir <path>]
     Show surface hash, manifest, or paths for .gnomon/ tree
+
+  explain [topic] [--role <name>] [--dir <path>] [--json]
+    Explain a feature (governance, sandbox, approval, roles, tools, ...) and
+    how this repository has it configured, including per-rule governance
+    overrides. No model call. Omit topic to list topics.
 
   enumerations
     Show the enumerations contract (edit_format, sandbox, approval, role_profile, governance_level,
@@ -4075,6 +4128,9 @@ async function main(): Promise<void> {
   switch (args.command) {
     case "surface":
       await cmdSurface(args);
+      break;
+    case "explain":
+      await cmdExplain(args);
       break;
     case "enumerations":
     case "enums":

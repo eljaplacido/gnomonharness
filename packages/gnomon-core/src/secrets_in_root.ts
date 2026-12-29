@@ -22,7 +22,7 @@
  */
 import { relative, resolve } from "node:path";
 import { auditSurface, listRoles, resolveExec, type GnomonConfig, type SurfaceProblem } from "./config.js";
-import { levelAtLeast, resolveLevels, resolveProtectedPaths } from "./governance.js";
+import { levelAtLeast, resolveLevels, resolveProtectedPaths, resolveRuleLevel } from "./governance.js";
 import { secretFilesInRoot } from "./tools.js";
 
 /** The `[governance]` key that accepts the risk, and the one value it reads. */
@@ -52,7 +52,7 @@ export function exposedSecretFiles(config: GnomonConfig): string[] {
     } catch {
       continue; // a malformed [governance] is auditGovernance's to report
     }
-    if (levels && levelAtLeast(levels.levels.secrets, "prevent")) exposed = true;
+    if (levels && levelAtLeast(resolveRuleLevel(levels, "secret_path", "secrets").level, "prevent")) exposed = true;
   }
   if (!exposed || !lists) return [];
   return secretFilesInRoot(resolve(config.gnomonDir, ".."), lists.secrets);

@@ -59,7 +59,17 @@ import { noteKeyVars, sessionKeyVars } from "./credential_pin.js";
 import { proposeSkill, ProposalRefused, renderSkill, SkillProposal } from "./skills.js";
 import { memoryProposeEnabled, memoryId, MEMORY_LIMITS } from "./memory.js";
 import { outputGlimpse } from "./render.js";
-import { adviseText, levelAtLeast, type GovernanceFamily, type GovernanceLevel, type GovernanceLevels, type ProtectedPathLists } from "./governance.js";
+import {
+  adviseText,
+  levelAtLeast,
+  resolveRuleLevel,
+  type GovernanceFamily,
+  type GovernanceLevel,
+  type GovernanceLevelSource,
+  type GovernanceLevels,
+  type GovernanceRule,
+  type ProtectedPathLists,
+} from "./governance.js";
 import { compute, ComputeError } from "./compute.js";
 import type { ImageAttachment, McpRegistry, McpToolInfo } from "./mcp.js";
 import { computeObservationHash, evaluateComputerUseCall, type ComputerUsePolicy } from "./computer_use.js";
@@ -198,7 +208,14 @@ export interface ToolGovernance {
   rule: PolicyRule | "approval" | null;
   family: GovernanceFamily | null;
   level: GovernanceLevel | null;
-  levelled?: Array<{ rule: PolicyRule | "approval"; family: GovernanceFamily; level: GovernanceLevel; verdict: "deny" | "ask" }>;
+  level_source: GovernanceLevelSource | null;
+  levelled?: Array<{
+    rule: PolicyRule | "approval";
+    family: GovernanceFamily;
+    level: GovernanceLevel;
+    level_source: GovernanceLevelSource;
+    verdict: "deny" | "ask";
+  }>;
   /** The advise warning was appended to the tool result. */
   advised?: true;
 }
@@ -3317,11 +3334,12 @@ export function ruleFamily(rule: PolicyRule | "approval", tool: string): Governa
   return t === "webfetch" ? "network" : null;
 }
 
-/** A verdict recorded rather than applied, because its family sits below prevent. */
+/** A verdict recorded rather than applied, because its effective level sits below prevent. */
 export interface LevelledHit {
   rule: PolicyRule | "approval";
   family: GovernanceFamily;
   level: GovernanceLevel;
+  level_source: GovernanceLevelSource;
   verdict: "deny" | "ask";
   reason: string;
   pattern?: string;
@@ -3329,17 +3347,26 @@ export interface LevelledHit {
 
 /**
  * Does this refusal apply? Always, unless this evaluation is levelling
- * (ctx.levelled) and the rule's family sits below prevent: then it is
- * recorded there and the caller carries on to the next rule, so a refusal
- * of a family still at prevent (the surface, say) is still found.
+ * (ctx.levelled) and the rule's effective level (from `[governance.rules]`,
+ * its family, or the default) sits below prevent: then it is recorded there
+ * and the caller carries on to the next rule, so a refusal of a rule or
+ * family still at prevent (the surface, say) is still found.
  */
 function applies(ctx: ToolContext, tool: string, r: Precheck): boolean {
   if (!ctx.levelled || !ctx.governance || !r.rule) return true;
   const family = ruleFamily(r.rule, tool);
   if (!family) return true;
-  const level = ctx.governance.levels[family];
-  if (levelAtLeast(level, "prevent")) return true;
-  ctx.levelled.push({ rule: r.rule, family, level, verdict: "deny", reason: r.content, ...(r.pattern ? { pattern: r.pattern } : {}) });
+  const resolved = resolveRuleLevel(ctx.governance, r.rule as GovernanceRule, family);
+  if (levelAtLeast(resolved.level, "prevent")) return true;
+  ctx.levelled.push({
+    rule: r.rule,
+    family,
+    level: resolved.level,
+    level_source: resolved.source,
+    verdict: "deny",
+    reason: r.content,
+    ...(r.pattern ? { pattern: r.pattern } : {}),
+  });
   return false;
 }
 
@@ -5098,10 +5125,10 @@ export function secretFilesInRoot(root: string, list: readonly string[] | undefi
   return out;
 }
 
-/** Secret files a docker command must not see: declared, in the root, secrets family at prevent or above. */
+/** Secret files a docker command must not see: declared, in the root, secret_path at prevent or above. */
 function hiddenSecretMounts(ctx: Pick<ToolContext, "root" | "protectedPaths" | "governance">): string[] {
   if (ctx.protectedPaths === undefined) return [];
-  if (ctx.governance && !levelAtLeast(ctx.governance.levels.secrets, "prevent")) return [];
+  if (ctx.governance && !levelAtLeast(resolveRuleLevel(ctx.governance, "secret_path", "secrets").level, "prevent")) return [];
   return secretFilesInRoot(ctx.root, ctx.protectedPaths.secrets);
 }
 
@@ -8135,10 +8162,12 @@ async function grepTool(
   const walked = walkFiles(ctx.root, scope.abs).filter(
     (f) => !protectedPath(ctx, join(ctx.root, f), ["record"]) && (!include || include.test(base ? f.slice(base.length) : f))
   );
-  // A protected secret is not searched where its family is at prevent or
+  // A protected secret is not searched where secret_path is at prevent or
   // above: `grep -r KEY .` must not read `.env` into the conversation.
   // Below prevent it is searched, as it would be read.
-  const skipSecrets = ctx.protectedPaths !== undefined && (!ctx.governance || levelAtLeast(ctx.governance.levels.secrets, "prevent"));
+  const skipSecrets =
+    ctx.protectedPaths !== undefined &&
+    (!ctx.governance || levelAtLeast(resolveRuleLevel(ctx.governance, "secret_path", "secrets").level, "prevent"));
   const files = skipSecrets ? walked.filter((f) => !protectedPath(ctx, join(ctx.root, f), ["secret_path"])) : walked;
   const unsearched = walked.length - files.length;
   const unsearchedNote =
@@ -9333,13 +9362,15 @@ export interface PolicyDecision {
   /**
    * Present only when `[governance]` (or a role's `governance`) is declared
    * (CONTRACTS.md §36). `verdict` is what the rules said; `decision` above is
-   * what the caller must do once the level is applied. `family` and `level`
-   * are those of `rule` (null: a structural rule, or an unlevelled read ask).
+   * what the caller must do once the level is applied. `family`, `level` and
+   * `level_source` ("rule" | "family" | "default") are those of `rule`
+   * (null: a structural rule, an allow with no rule, or an unlevelled read ask).
    */
   verdict?: "allow" | "deny" | "ask";
   family?: GovernanceFamily | null;
   level?: GovernanceLevel | null;
-  /** Verdicts recorded and not applied, because their family sits below prevent, in the order they were found. */
+  level_source?: GovernanceLevelSource | null;
+  /** Verdicts recorded and not applied, because their effective level sits below prevent, in the order they were found. */
   levelled?: LevelledHit[];
   /**
    * Present only when `[approval] readonly_bash = "allow"` is why the gate did
@@ -9398,9 +9429,16 @@ function applyLevels(
   const familyOf = (rule: PolicyDecision["rule"]) => (rule ? ruleFamily(rule, name) : null);
   if (said.decision === "ask" && said.rule) {
     const family = familyOf(said.rule);
-    const level = family ? governance.levels[family] : null;
-    if (family && level && !levelAtLeast(level, "prevent")) {
-      hits.push({ rule: said.rule, family, level, verdict: "ask", reason: said.reason });
+    const resolved = family ? resolveRuleLevel(governance, said.rule as GovernanceRule, family) : null;
+    if (family && resolved && !levelAtLeast(resolved.level, "prevent")) {
+      hits.push({
+        rule: said.rule,
+        family,
+        level: resolved.level,
+        level_source: resolved.source,
+        verdict: "ask",
+        reason: said.reason,
+      });
       said = { decision: "allow", rule: null, reason: said.reason };
     }
   }
@@ -9410,17 +9448,27 @@ function applyLevels(
   const extra = hits.length > 0 ? { levelled: hits } : {};
   if (said.decision !== "allow" || hits.length === 0) {
     const family = familyOf(said.rule);
-    return { ...said, verdict, family, level: family ? governance.levels[family] : null, ...extra };
+    const resolved = family && said.rule ? resolveRuleLevel(governance, said.rule as GovernanceRule, family) : null;
+    return {
+      ...said,
+      verdict,
+      family,
+      level: resolved ? resolved.level : null,
+      level_source: resolved ? resolved.source : null,
+      ...extra,
+    };
   }
   const first = hits[0]!;
+  const label = first.level_source === "rule" ? `[governance.rules] ${first.rule}` : `[governance] ${first.family}`;
   return {
     decision: "allow",
     rule: first.rule,
-    reason: `[governance] ${first.family} = "${first.level}": recorded, not applied. ${first.reason}`,
+    reason: `${label} = "${first.level}": recorded, not applied. ${first.reason}`,
     ...(first.pattern ? { pattern: first.pattern } : {}),
     verdict,
     family: first.family,
     level: first.level,
+    level_source: first.level_source,
     ...(said.exempt ? { exempt: said.exempt } : {}),
     ...extra,
   };
@@ -9617,7 +9665,18 @@ function withGovernance(outcome: ToolOutcome, p: PolicyDecision): ToolOutcome {
     rule: p.rule,
     family: p.family ?? null,
     level: p.level ?? null,
-    ...(p.levelled ? { levelled: p.levelled.map(({ rule, family, level, verdict }) => ({ rule, family, level, verdict })) } : {}),
+    level_source: p.level_source ?? null,
+    ...(p.levelled
+      ? {
+          levelled: p.levelled.map(({ rule, family, level, level_source, verdict }) => ({
+            rule,
+            family,
+            level,
+            level_source,
+            verdict,
+          })),
+        }
+      : {}),
     ...(advised.length > 0 ? { advised: true } : {}),
   };
   return {
