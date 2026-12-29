@@ -501,3 +501,40 @@ Until then the defensible claim is narrow:
 > three.
 
 Anything broader than that is not supported by this data.
+
+---
+
+## Addendum — Full-Depth 365° Multi-Machine Campaign (2026-12-29, `v0.6.24`)
+
+Executed across GX10 (Linux `arm64`, GB10, `llama-server :18080` `qwen3.6-35b`), RTX 5090 (`EljasRD`, Windows x64 + WSL `Ubuntu-24.04`, live Augur `8db07c1` / `fec13a7`), Rust `meridian-relay` (PR `#21`), and OpenCode Go (`0` secret leaks, `0` stray containers).
+
+### 1. OpenCore & GBS v0.3 Community Suites (Zero Third-Party Deps)
+
+- **Core contract/property/governance suites:** `12/12 PASS` (`degradation 17/17`, `fault-disclosure 8/8`, `silent-success 0/11`, `surface-fidelity 16/16`, `scale-overhead` `O(1)` `79.2–91.1 ms`, `governance t0–t0e 5/5`, wire `6,803 B` / `9` tools).
+- **GBS v0.3 (`benchmarks/kit/run_gbs_v03.mjs`):** `6/6 PASS` offline and **`6/6 PASS` live against real running components** (`canary_hits=0`):
+  - `GBS-ENGINE` (wire proxy → real `gnomon` → `qwen3.6-35b`): `8/8` calls, **`7/7` prefix pairs byte-identical (`100.0%`)**, `0` `tools` drifts (`prompt_tokens=0` noted: SSE stream).
+  - `GBS-DISTILL` (18 messy multi-lang logs): **`100%` file/line/sig (`95% CI [100, 100]`)**, `0.0%` hallucination, `13.97×` compression, `0.011 ms` median.
+  - `GBS-QUANT-FLOOR` (live `qwen3.6-35b`): **`12/12`** incl. real multi-turn `antiloop_after_{enoent,syntax,edit_miss}`.
+  - `GBS-CONFORMAL`: e-process & 5-fold split-conformal `FPR=0.00 / recall=1.00`; caught naive heuristic (`0.20`) and unshielded bandit (`0.40`).
+  - `GBS-AIRGAP-EGRESS` (live `meridian-relay` PR `#21` `air_gapped`): `401`/`403`/`400` all fail-closed incl. sessionless `/v1/responses` & `/v1/admin/sync-anchor`, `8/8` DER leading-`0x00` nonces, `canary_hits=0`.
+  - `GBS-ATIF-PARITY` (live `gnomon` → `qwen3.6-35b`): `pytest` OK, `20` chained records (`sealed=true`, `broken=[]`), valid `ATIF-v1.7` (`9` steps, `7/7` paired).
+
+### 2. Cloud Multi-Model, Full-Split TB 2.1 & Deep-SWE v1.1 (`f86e984af`)
+
+| Suite / Split | `deepseek-v4.1-flash` | `glm-5.3-flash` | `gpt-6-luna` (`/v1/responses`) |
+|---|---|---|---|
+| **TB 2.1 `core10` (3-trial)** | `default` **`27/30 (90.0%)`** · `thorough` **`28/30 (93.3%, pass^3 90%)`** | `default` **`26/30 (86.7%)`** · `thorough` `24/30 (80.0%)` | `default` `18/30 (60.0%)` · `thorough` **`20/30 (66.7%, pass^3 50%)`** |
+| **TB 2.1 `rest17` (1-trial)** | `default` **`13/17 (76.5%)`** · `thorough` `13/17 (76.5%)` | `default` **`14/17 (82.4%)`** · `thorough` `12/17 (70.6%)` | — |
+| **TB 2.1 `rem62` (1-trial, `default`)** | **`31/58 (53.4%)`** (`$0.8201`, `154.8 s`, `0` 429s) | `16/57 (28.1%)` (`$0.6246`, `169.2 s`, `0` 429s) | — |
+| **TB 2.1 Combined ARM64** | **`53.0/85 (62.35%)`** · `/89` `59.55%` · est `$1.02` | `38.7/84 (46.04%)` · `/89` `43.45%` · est `$0.76` | — |
+| **Deep-SWE v1.1 (6 ARM64 PRs)** | `default` **`5/6 (83.3%, $0.0529)`** · `thorough` `3/6 (50.0%)` | `default` **`2/6 (33.3%)`** · `thorough` `0/6 (0.0%)` | — |
+| **AgentLab (`30/30`) / Topi (`/40`)** | `10/10` (`44.4 s`) · `33.38` / `33.88` | `10/10` · **`35.62`** / `24.50`* | `10/10` (**`21.7 s`**) · `31.75` / `31.62` |
+
+*Disclosures:* 4 ARM64 TB 2.1 build failures (`fix-git`, `qemu-alpine-ssh`, `qemu-startup`, `gpt2-codegolf`), 1 GLM invalid cell (`polyglot-rust-c`), 1 Topi GLM thorough grader JSON error (`resumable-sync__r1`), Deep-SWE `+10` candidates all pin `linux/amd64`-only `mars-base:latest`, and HF Router returned `402 Payment Required` (`Inkling-2-Mini@deepinfra` remains at its `v0.6.21` `7/10` check).
+
+### 3. Live Augur (`8db07c1` / `fec13a7`), Hypotheses `H1`–`H6` & Gnomodian PR `#21`
+
+- **Augur ETP v1 & PR `#38` / `#39`:** `A1` `13/13` `DELETE /v1/sessions/{id}` `200`, `99.44%` KV retention, T0 `-15.8%` prefill / `-12.5%` wall; `A2` solo `9/10` (`211.1 tok/s`, `$0`); `A3` hybrid `9/10` (`$0.0209`, `41.58 s`); `B1b` `6.5×` entropy separation (`0.1041` vs `0.6750`, `-0.63%` warm overhead, live Turn 4 conformal escalation).
+- **`H1`–`H6`:** `H1` relay conformal **`8/10` at `$0.008982` / `35.64 s`** (`-85.7%` cost & `-33.0%` wall vs solo cloud); `H2` 2-machine pool **`0/3 → 3/3`**, **`4.26×` faster ephem offload**, KV **`0% → 95.63%`**, MoE dc **`-80.9%`**; `H3` `dflash2_v3` **`1.74×` (`208.0 tok/s`, `0` deadlines)**; `H4` **`NemoChonk-Nano-95B` `9/10` (`$0`, `77.1 tok/s`)**; `H5` offloaded `9B` compaction **`20/20` facts (`0%` primary eviction)**; `H6` proved **`4-bit 35B` is the local-first hybrid crossover floor**.
+- **Gnomodian + `meridian-relay` PR `#21` (standalone enterprise control plane):** **`+4.51 ms` p50 proxy overhead**, SQLite WAL `5k` `1.49 s` (`16.2 ms` verify), ECDSA P-256 `45k/15.4k ops/s`, RFC 3161 TSA `691 rps` + **`16/16` forced leading-`0x00` nonces**, 135-repo ingest `15.45 ms`, **`ANCHORED seq 23`**, **`canary_hits=0`**.
+- **Loopback proxy residency & future enclave anchoring:** Keep OpenCore independent of external black-box compression proxies (e.g. Zip1 `v0.8.6` side audit: Windows crash fixed & Nitro attested, but `4/4` Claude Code calls bypassed). Always configure external loopback tunnels with explicit `proxy = true` and `region` in `[endpoints.<name>]` so `gnomon dataflow` never misclassifies them as zero-egress local inference. `AWS Nitro COSE_Sign1` + PCR0 attestation is logged as a future **Gnomodian Enterprise** roadmap option alongside RFC 3161 TSA.

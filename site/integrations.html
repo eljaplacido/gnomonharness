@@ -353,7 +353,7 @@
             <td><strong>Basalt / MLX / Custom OpenAI</strong></td>
             <td>Any <code>https://</code> or loopback URL</td>
             <td><span class="badge">OpenAI API</span></td>
-            <td>Any server speaking OpenAI <code>/v1/chat/completions</code> or <code>/v1/responses</code> works with zero harness code changes; loopback proxy forwarding is tracked accurately in <code>gnomon dataflow</code>.</td>
+            <td>Any server speaking OpenAI <code>/v1/chat/completions</code> or <code>/v1/responses</code> works with zero harness code changes. For external loopback forwarding tunnels (e.g. <code>headroom</code>, Zip1, or custom corporate gateways), explicitly declare <code>proxy = true</code> and <code>region = "&lt;region&gt;"</code> in <code>[endpoints.&lt;name&gt;]</code> so <code>gnomon dataflow</code> and air-gap policies never misclassify a loopback tunnel as zero-egress local inference.</td>
           </tr>
         </tbody>
       </table>
@@ -523,7 +523,7 @@
           <tr><td><strong>Cloud Safety &amp; Local AWS</strong></td><td><code>--preset cloud-safe</code> &amp; <code>floci-local</code></td><td>Destructive cloud CLI guardrails + local Floci SigV4 emulation recipe for safe AWS-style testing without touching production.</td></tr>
           <tr><td><strong>Container Sandboxing</strong></td><td>Docker &amp; Podman-compatible</td><td><code>exec = "docker"</code> isolates bash execution to a container mounting only the project root.</td></tr>
           <tr><td><strong>OS Kernel Sandboxing</strong></td><td><code>exec = "os"</code></td><td>Native OS containment boundaries for tool and shell execution (Linux/macOS).</td></tr>
-          <tr><td><strong>External Audit Anchors</strong></td><td><code>git</code> ref, <code>rfc3161</code> TSA, custom command</td><td><code>[audit.anchor]</code> seals tamper-evident SHA-256 chain heads off-host (requires workspace trust).</td></tr>
+          <tr><td><strong>External Audit Anchors</strong></td><td><code>git</code> ref, <code>rfc3161</code> TSA, custom command</td><td><code>[audit.anchor]</code> seals tamper-evident SHA-256 chain heads off-host (requires workspace trust; RFC 3161 DER leading-<code>0x00</code> nonces normalized in <code>v0.6.24</code>).</td></tr>
           <tr><td><strong>Networking &amp; Mesh</strong></td><td>Loopback &amp; Tailscale</td><td>Used by <code>gnomon remote</code> / <code>/remote-control</code> for private cross-device sessions.</td></tr>
         </tbody>
       </table>
@@ -539,7 +539,7 @@
           <tr><td><strong>Governed LoRA Adapters</strong></td><td>SGLang / vLLM <code>--enable-lora</code></td><td><code>[roles.&lt;name&gt;]</code> <code>adapter</code>, <code>adapter_path</code>, and <code>adapter_sha256</code> fail closed before the first model call on a 1-hex mismatch (<code>docs/CONTRACTS.md &sect;65</code>).</td></tr>
           <tr><td><strong>Training &amp; Calibration</strong></td><td><code>scripts/lora/</code> &amp; <code>scripts/ml/</code></td><td>Anti-contaminated ATIF SFT/DPO exporter, secret-redacted <code>llama-imatrix</code> coding-trace corpus builder, T1 log-distiller dataset exporter, and phase-conditioned MoE expert-proxy bridge (compatible with <code>ailab</code>).</td></tr>
           <tr><td><strong>EU AI Act &amp; Security</strong></td><td><code>gnomon compliance</code>, <code>dataflow</code>, <code>security test</code></td><td>Maps surface controls to EU AI Act Articles <code>9, 11, 12, 14, 15, 17, 19, 26, 50, 53, 73</code>, tracks egress &amp; loopback proxy residency, and runs a 68-case OWASP security suite.</td></tr>
-          <tr><td><strong>Chaos &amp; Statistical Evals</strong></td><td><code>gnomon chaos</code>, <code>eval</code>, <code>improve</code></td><td>20-fault loopback chaos suite, paired e-process significance gates, and incident-to-trial drafting.</td></tr>
+          <tr><td><strong>Chaos &amp; Statistical Evals</strong></td><td><code>gnomon chaos</code>, <code>eval</code>, <code>improve</code>, <code>GBS v0.3</code></td><td>20-fault loopback chaos suite, paired e-process significance gates, incident-to-trial drafting, and 6 zero-dep GBS v0.3 community suites (<code>benchmarks/kit/run_gbs_v03.mjs</code>).</td></tr>
         </tbody>
       </table>
     </section>
