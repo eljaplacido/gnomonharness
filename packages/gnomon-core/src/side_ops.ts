@@ -27,8 +27,11 @@ export const DEFAULT_SIDE_OP_MIN_BYTES = 8192;
 export const DEFAULT_SIDE_OP_MAX_DIGEST_CHARS = 1800;
 
 const DIAGNOSTIC_LINE_RE =
-  /^(?:exit:\s*-?\d+)|\b(?:FAIL(?:ED|URE)?\b|AssertionError|Traceback \(most recent call last\)|error\[E\d+\]|error TS\d+|SyntaxError:|ReferenceError:|TypeError:|RangeError:|panic!|FATAL\b|×\s+|●\s+|Expected:|Received:|assert\s+)/i;
-const LOCATION_LINE_RE = /(?:[A-Za-z0-9_./\\-]+\.(?:ts|tsx|js|jsx|mjs|cjs|rs|py|go|java|c|cpp|h|toml|json|yaml|yml)):\d+(?::\d+)?/;
+  /^(?:exit:\s*-?\d+)|\b(?:FAIL(?:ED|URE)?\b|AssertionError|Traceback \(most recent call last\)|error\[E\d+\]|error TS\d+|(?:SyntaxError|ReferenceError|TypeError|RangeError|ValueError|KeyError|ImportError|ModuleNotFoundError|AttributeError|ZeroDivisionError|RuntimeError|IndexError|NameError):|panic!|FATAL\b|×\s+|●\s+|Expected:|Received:|assert\s+|command not found|Permission denied|Syntax error:|error: aborting due to)|^E\s+assert\b/i;
+const LOCATION_LINE_RE = /(?:[A-Za-z0-9_./\\-]+\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|rs|py|pyi|go|java|c|cpp|h|hpp|toml|json|yaml|yml|sh|bash|zsh)):\d+(?::\d+)?/;
+const PY_TRACE_LOC_RE = /File\s+"[^"]+",\s+line\s+\d+/;
+const RUST_LOC_RE = /-->\s+\S+:\d+(?::\d+)?/;
+const SHELL_LOC_RE = /[A-Za-z0-9_./\\-]+\.(?:sh|bash|zsh):\s*line\s+\d+/;
 
 export interface DeterministicLogDigest {
   digest: string;
@@ -47,10 +50,14 @@ export function extractDeterministicFailureLines(raw: string, maxLines = 48): st
   const picked = new Set<number>();
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i] ?? "";
-    if (DIAGNOSTIC_LINE_RE.test(ln) || LOCATION_LINE_RE.test(ln)) {
+    const isDiag = DIAGNOSTIC_LINE_RE.test(ln);
+    const isPyLoc = PY_TRACE_LOC_RE.test(ln);
+    const isRsLoc = RUST_LOC_RE.test(ln);
+    const isLoc = isPyLoc || isRsLoc || SHELL_LOC_RE.test(ln) || LOCATION_LINE_RE.test(ln);
+    if (isDiag || isLoc) {
       picked.add(i);
-      if (DIAGNOSTIC_LINE_RE.test(ln)) {
-        if (i + 1 < lines.length && (lines[i + 1] ?? "").trim().length > 0) picked.add(i + 1);
+      if ((isDiag || isPyLoc || isRsLoc) && i + 1 < lines.length && (lines[i + 1] ?? "").trim().length > 0) {
+        picked.add(i + 1);
       }
     }
   }

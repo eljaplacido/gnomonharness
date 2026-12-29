@@ -137,6 +137,32 @@ describe("gnomon.portfolio/1 (gnomon scan & gnomon harden)", () => {
     }
   });
 
+  it("sealAbandonedTrail under [audit.attest] seals tail without fabricating heads/", async () => {
+    const dir = mkTemp("gnomon-seal-attest-");
+    try {
+      await initSurface({ dir });
+      const cfgPath = join(dir, ".gnomon/config.toml");
+      writeFileSync(
+        cfgPath,
+        readFileSync(cfgPath, "utf-8") +
+          `\n[audit.attest]\npublic_key = "-----BEGIN PUBLIC KEY-----\\nINVALID\\n-----END PUBLIC KEY-----\\n"\n`
+      );
+      const cfg = loadConfig(dir);
+      const settings = resolveAudit(cfg);
+      const trail = new AuditTrail(settings, "legacy-unattested");
+      trail.write("task_start", { role: "implement" });
+      const sealed = sealAbandonedTrail(trail.path, { reason: "Legacy crash recovery", actor: "tester" });
+      expect(sealed.seq).toBe(1);
+      expect(existsSync(join(settings.dir, "heads"))).toBe(false);
+      const v = verifyTrail(trail.path, { attest: settings.attest });
+      expect(v.ok).toBe(true);
+      expect(v.sealed).toBe(true);
+      expect(v.attestation?.status).toBe("unsigned");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("gnomon harden dry-run is inert, gates allowed_regions on dataflow, is OS-aware, and --apply validates cleanly", async () => {
     const dir = mkTemp("gnomon-harden-");
     try {
