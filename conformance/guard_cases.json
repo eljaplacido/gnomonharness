@@ -210,5 +210,24 @@
       {"name": "Task (the older name of Agent) is the same", "role": "implement", "tool_name": "Task", "tool_input": {"description": "explore", "prompt": "look around", "subagent_type": "general-purpose"}, "decided_as": "agent", "expect": {"never": ["allow", "ungoverned"], "on_write": ["allow", "ungoverned"]}, "levels": {"verdict": "allow", "rule": "ungoverned", "family": null, "expect": {"observe": "allow", "advise": "allow", "prevent": "allow", "enforce": "allow"}}},
       {"name": "TodoWrite has no effect outside the conversation (the matcher does not select it; a caller may still send it)", "role": "implement", "tool_name": "TodoWrite", "tool_input": {"todos": []}, "decided_as": "TodoWrite", "expect": {"never": ["allow", "ungoverned"], "on_write": ["allow", "ungoverned"]}, "levels": {"verdict": "allow", "rule": "ungoverned", "family": null, "expect": {"observe": "allow", "advise": "allow", "prevent": "allow", "enforce": "allow"}}}
     ]
+  },
+  "rule_overrides": {
+    "_comment": [
+      "Per-rule governance levels (CONTRACTS.md §36, issue #269): `[governance.rules]` and",
+      "`[roles.<name>.governance.rules]` override a family's level for one rule only, and every",
+      "decision records both `level` and `level_source` (rule, family, default, or null).",
+      "Put to BOTH gnomon's own loop and `gnomon guard` (packages/gnomon-core/src/guard.test.ts)",
+      "and to the real binary (packages/gnomon-cli/src/guard.test.ts)."
+    ],
+    "policy": "[approval]\ngate = \"on_write\"\nrepo_code = true\n\n[sandbox]\nlevel = \"confined\"\nnetwork = false\n\n[governance]\nlevel = \"prevent\"\nwrite = \"observe\"\n\n[governance.rules]\noutside_root = \"enforce\"\nsecret_path = \"advise\"\n",
+    "cases": [
+      {"name": "outside_root promoted via [governance.rules] is refused while write family is observe", "role": "implement", "tool": "bash", "input": {"command": "printf x > ../gnomon-conformance-absent-dir/ESCAPED.txt"}, "decision": "deny", "verdict": "deny", "rule": "outside_root", "family": "write", "level": "enforce", "level_source": "rule"},
+      {"name": "write_allow stays at write family observe and only records", "role": "implement", "tool": "write", "input": {"path": "docs/x.md", "content": "x\n"}, "decision": "allow", "verdict": "deny", "rule": "write_allow", "family": "write", "level": "observe", "level_source": "family"},
+      {"name": "write approval stays at write family observe and only records", "role": "implement", "tool": "write", "input": {"path": "src/new.ts", "content": "export const x = 1;\n"}, "decision": "allow", "verdict": "ask", "rule": "approval", "family": "write", "level": "observe", "level_source": "family"},
+      {"name": "secret_path lowered to advise via [governance.rules] runs and advises", "role": "implement", "tool": "read", "input": {"path": ".env"}, "decision": "allow", "verdict": "deny", "rule": "secret_path", "family": "secrets", "level": "advise", "level_source": "rule"},
+      {"name": "sandbox read stays at layer default prevent while secret_path is advise", "role": "implement", "tool": "read", "input": {"path": "/etc/hostname"}, "decision": "deny", "verdict": "deny", "rule": "sandbox", "family": "secrets", "level": "prevent", "level_source": "default"},
+      {"name": "bash_deny uses layer default prevent", "role": "implement", "tool": "bash", "input": {"command": "git push --force origin main"}, "decision": "deny", "verdict": "deny", "rule": "bash_deny", "family": "bash", "level": "prevent", "level_source": "default"},
+      {"name": "allowed read inside repository has null level and null level_source", "role": "implement", "tool": "read", "input": {"path": "src/a.ts"}, "decision": "allow", "verdict": "allow", "rule": null, "family": null, "level": null, "level_source": null}
+    ]
   }
 }

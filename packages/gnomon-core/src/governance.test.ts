@@ -18,15 +18,22 @@ import {
   DEFAULT_LEVEL,
   GOVERNANCE_FAMILIES,
   GOVERNANCE_LEVELS,
+  GOVERNANCE_LEVEL_SOURCES,
+  GOVERNANCE_RULES,
   GovernanceError,
   LEVEL_FLOOR,
+  RULE_LEVEL_FLOOR,
   UNDECLARED_OFF,
   composeLevels,
+  declaredRuleNames,
   governanceGapLine,
   governanceGaps,
   levelAtLeast,
   readGovernanceLayer,
   resolveLevels,
+  resolveProtectedPaths,
+  resolveRuleLevel,
+  resolveUngovernedLevel,
   type GovernanceLayer,
 } from "./governance.js";
 import { POLICY_RULES, RULE_FAMILY, ruleFamily, toolCallPolicy, type ToolContext } from "./tools.js";
@@ -256,9 +263,11 @@ describe("auditSurface: [governance] and [roles.<name>.governance]", () => {
 // toolCallPolicy: undeclared is the decision as it was, field for field
 // ---------------------------------------------------------------------------
 
-function ctxFor(): { ctx: ToolContext; offered: Set<string> } {
+function ctxFor(roleName = "implement"): { ctx: ToolContext; offered: Set<string> } {
   const config = loadConfig(dir);
-  const role = config.roles.implement!;
+  const role = config.roles[roleName]!;
+  const governance = resolveLevels(config, roleName);
+  const protectedPaths = resolveProtectedPaths(config, governance);
   return {
     ctx: {
       config,
@@ -271,7 +280,8 @@ function ctxFor(): { ctx: ToolContext; offered: Set<string> } {
       timeoutMs: 0,
       maxOutputBytes: 0,
       allow: "strict",
-      ...((g) => (g ? { governance: g } : {}))(resolveLevels(config, "implement")),
+      ...(governance ? { governance } : {}),
+      ...(protectedPaths ? { protectedPaths } : {}),
     },
     offered: new Set(["read", "write", "edit", "bash"]),
   };
@@ -293,17 +303,18 @@ describe("toolCallPolicy without [governance]", () => {
     expect(plain.ctx.governance).toBeUndefined();
     const before = await Promise.all(calls.map(([t, a]) => toolCallPolicy(t, a, plain.ctx, plain.offered)));
     for (const d of before) {
-      expect(Object.keys(d).filter((k) => ["verdict", "family", "level", "levelled"].includes(k))).toEqual([]);
+      expect(Object.keys(d).filter((k) => ["verdict", "family", "level", "level_source", "levelled"].includes(k))).toEqual([]);
     }
     surface(`\n[governance]\nlevel = "prevent"\n`);
     const declared = ctxFor();
     const after = await Promise.all(calls.map(([t, a]) => toolCallPolicy(t, a, declared.ctx, declared.offered)));
     after.forEach((d, i) => {
-      const { verdict, family, level, levelled, ...rest } = d;
+      const { verdict, family, level, level_source, levelled, ...rest } = d;
       expect(rest).toEqual(before[i]);
       expect(verdict).toBe(before[i]!.decision);
       expect(levelled).toBeUndefined();
       expect(level === null || level === "prevent").toBe(true);
+      expect(level === null ? level_source === null : level_source === "default").toBe(true);
       void family;
     });
   });
@@ -368,9 +379,9 @@ describe("the loop, real tools", () => {
     const declared = await realTurn();
     expect(declared.bodies).toEqual(absent.bodies);
     expect(declared.records.map((r) => r.governance)).toEqual([
-      { verdict: "allow", decision: "allow", rule: null, family: null, level: null },
-      { verdict: "deny", decision: "deny", rule: "bash_deny", family: "bash", level: "prevent" },
-      { verdict: "deny", decision: "deny", rule: "write_allow", family: "write", level: "prevent" },
+      { verdict: "allow", decision: "allow", rule: null, family: null, level: null, level_source: null },
+      { verdict: "deny", decision: "deny", rule: "bash_deny", family: "bash", level: "prevent", level_source: "default" },
+      { verdict: "deny", decision: "deny", rule: "write_allow", family: "write", level: "prevent", level_source: "default" },
     ]);
   });
 
@@ -388,5 +399,167 @@ describe("the loop, real tools", () => {
     expect(records[2]!.governance).toMatchObject({ verdict: "deny", decision: "allow", level: "advise", advised: true });
     const last = JSON.parse(bodies[bodies.length - 1]!).messages.filter((m: any) => m.role === "tool").pop();
     expect(String(last.content)).toMatch(/gnomon ▸ advise: write_allow would refuse this under prevent/);
+  });
+});
+
+describe("per-rule governance levels (#269)", () => {
+  it("GOVERNANCE_RULES and RULE_LEVEL_FLOOR stay pinned against RULE_FAMILY", () => {
+    const levelledInTable = Object.entries(RULE_FAMILY)
+      .filter(([, fam]) => fam !== null)
+      .map(([rule]) => rule);
+    expect([...GOVERNANCE_RULES].sort()).toEqual([...levelledInTable, "ungoverned"].sort());
+    const rulesFamilyMembers = Object.entries(RULE_FAMILY)
+      .filter(([, fam]) => fam === "rules")
+      .map(([rule]) => rule)
+      .sort();
+    expect(Object.keys(RULE_LEVEL_FLOOR).sort()).toEqual(rulesFamilyMembers);
+    expect([...GOVERNANCE_LEVEL_SOURCES]).toEqual(["rule", "family", "default"]);
+  });
+
+  it("with write = observe and [governance.rules] outside_root = enforce, outside_root is refused while other write rules only record", async () => {
+    surface(`\n[governance]\nwrite = "observe"\n\n[governance.rules]\noutside_root = "enforce"\n`);
+    const { ctx, offered } = ctxFor();
+    const out = await toolCallPolicy("bash", { command: "printf x > ../gnomon-test-absent/ESCAPED.txt" }, ctx, offered);
+    expect(out.decision).toBe("deny");
+    expect(out.verdict).toBe("deny");
+    expect(out.rule).toBe("outside_root");
+    expect(out.family).toBe("write");
+    expect(out.level).toBe("enforce");
+    expect(out.level_source).toBe("rule");
+
+    const other = await toolCallPolicy("write", { path: "docs/x.md", content: "x" }, ctx, offered);
+    expect(other.decision).toBe("allow");
+    expect(other.verdict).toBe("deny");
+    expect(other.rule).toBe("write_allow");
+    expect(other.family).toBe("write");
+    expect(other.level).toBe("observe");
+    expect(other.level_source).toBe("family");
+
+    const sandboxWrite = await toolCallPolicy("write", { path: "../gnomon-test-absent/x.txt", content: "x" }, ctx, offered);
+    expect(sandboxWrite.decision).toBe("allow");
+    expect(sandboxWrite.verdict).toBe("deny");
+    expect(sandboxWrite.rule).toBe("sandbox");
+    expect(sandboxWrite.family).toBe("write");
+    expect(sandboxWrite.level).toBe("observe");
+    expect(sandboxWrite.level_source).toBe("family");
+
+    const bashDefault = await toolCallPolicy("bash", { command: "git push --force origin main" }, ctx, offered);
+    expect(bashDefault.decision).toBe("deny");
+    expect(bashDefault.rule).toBe("bash_deny");
+    expect(bashDefault.level).toBe("prevent");
+    expect(bashDefault.level_source).toBe("default");
+  });
+
+  it("within one layer, a rule override can sit below its family or layer default (e.g. secret_path = advise)", async () => {
+    surface(`\n[governance]\nlevel = "prevent"\n\n[governance.rules]\nsecret_path = "advise"\n`);
+    const { ctx, offered } = ctxFor();
+    const sec = await toolCallPolicy("read", { path: ".env" }, ctx, offered);
+    expect(sec.decision).toBe("allow");
+    expect(sec.verdict).toBe("deny");
+    expect(sec.rule).toBe("secret_path");
+    expect(sec.family).toBe("secrets");
+    expect(sec.level).toBe("advise");
+    expect(sec.level_source).toBe("rule");
+    expect(sec.reason).toContain('[governance.rules] secret_path = "advise"');
+
+    // Other rules in the same family (`secrets`) still use the layer default (`prevent`).
+    const outRead = await toolCallPolicy("read", { path: "/etc/hostname" }, ctx, offered);
+    expect(outRead.decision).toBe("deny");
+    expect(outRead.rule).toBe("sandbox");
+    expect(outRead.family).toBe("secrets");
+    expect(outRead.level).toBe("prevent");
+    expect(outRead.level_source).toBe("default");
+  });
+
+  it("works per role via [roles.<name>.governance.rules] and stays tighten-only across layers", async () => {
+    surface(
+      `\n[governance]\nwrite = "observe"\nbash = "prevent"\n`,
+      `\n[roles.implement.governance.rules]\noutside_root = "enforce"\nbash_deny = "observe"\n` +
+        `\n[roles.other]\nmodel = "m"\ntools = ["read", "write", "bash"]\nwrite_allow = ["src/**"]\n`
+    );
+    // Role `implement` tightens outside_root to enforce, but cannot loosen repo's bash = prevent.
+    const impl = ctxFor("implement");
+    const implOut = await toolCallPolicy("bash", { command: "printf x > ../gnomon-test-absent/ESCAPED.txt" }, impl.ctx, impl.offered);
+    expect(implOut).toMatchObject({ decision: "deny", rule: "outside_root", level: "enforce", level_source: "rule" });
+    const implWrite = await toolCallPolicy("write", { path: "docs/x.md", content: "x" }, impl.ctx, impl.offered);
+    expect(implWrite).toMatchObject({ decision: "allow", rule: "write_allow", level: "observe", level_source: "family" });
+    const implBash = await toolCallPolicy("bash", { command: "git push --force origin main" }, impl.ctx, impl.offered);
+    expect(implBash).toMatchObject({ decision: "deny", rule: "bash_deny", level: "prevent", level_source: "family" });
+
+    // Role `other` did not override outside_root, so it inherits repo's write = observe:
+    // outside_root is levelled away (recorded, not refused), and the bash approval gate
+    // (family bash = prevent) then asks.
+    const other = ctxFor("other");
+    const otherOut = await toolCallPolicy("bash", { command: "printf x > ../gnomon-test-absent/ESCAPED.txt" }, other.ctx, other.offered);
+    expect(otherOut).toMatchObject({
+      decision: "ask",
+      verdict: "deny",
+      rule: "approval",
+      family: "bash",
+      level: "prevent",
+      level_source: "family",
+      levelled: [expect.objectContaining({ rule: "outside_root", family: "write", level: "observe", level_source: "family", verdict: "deny" })],
+    });
+  });
+
+  it("rules family floor (prevent) holds even when [governance.rules] declares a lower level", () => {
+    surface(`\n[governance]\nlevel = "observe"\n\n[governance.rules]\nsurface = "observe"\nrecord = "enforce"\n`);
+    const g = resolveLevels(loadConfig(dir), "implement")!;
+    expect(resolveRuleLevel(g, "surface", "rules")).toEqual({ level: "prevent", source: "default" });
+    expect(resolveRuleLevel(g, "record", "rules")).toEqual({ level: "enforce", source: "rule" });
+    expect(declaredRuleNames(g)).toEqual(["record", "surface"]);
+  });
+
+  it("a standalone [governance.rules] table activates governance and resolves unspecified families to default", () => {
+    surface(`\n[governance.rules]\noutside_root = "enforce"\n`);
+    const g = resolveLevels(loadConfig(dir), "implement")!;
+    expect(resolveRuleLevel(g, "outside_root", "write")).toEqual({ level: "enforce", source: "rule" });
+    expect(resolveRuleLevel(g, "write_allow", "write")).toEqual({ level: "prevent", source: "default" });
+  });
+
+  it("resolves ungoverned overrides and by-tool rules across layers accurately", () => {
+    surface(
+      `\n[governance]\nlevel = "observe"\n\n[governance.rules]\nsandbox = "advise"\nungoverned = "enforce"\n`,
+      `\n[roles.implement.governance]\nsecrets = "prevent"\n`
+    );
+    const g = resolveLevels(loadConfig(dir), "implement")!;
+    // For write, repo rule override wins (advise, source rule).
+    expect(resolveRuleLevel(g, "sandbox", "write")).toEqual({ level: "advise", source: "rule" });
+    // For secrets, role tightened secrets family to prevent, which beats repo's advise rule override.
+    expect(resolveRuleLevel(g, "sandbox", "secrets")).toEqual({ level: "prevent", source: "family" });
+    // ungoverned overridden via [governance.rules].
+    expect(resolveUngovernedLevel(g)).toEqual({ level: "enforce", source: "rule" });
+  });
+
+  it("auditSurface validates [governance.rules] and [roles.<name>.governance.rules]", () => {
+    // Bad level value is fatal.
+    surface(`\n[governance]\nwrite = "observe"\n\n[governance.rules]\noutside_root = "enforc"\n`);
+    expect(problems()).toEqual([expect.objectContaining({ fatal: true, problem: expect.stringMatching(/enforc/) })]);
+
+    // Inline table for rules is fatal and names [governance.rules].
+    surface(`\n[governance]\nrules = '{ outside_root = "enforce" }'\n`);
+    expect(problems()).toEqual([expect.objectContaining({ fatal: true, problem: expect.stringMatching(/\[governance\.rules\]/) })]);
+
+    // Unknown rule key warns with did-you-mean; structural rule warns as non-levellable; floor rule warns.
+    surface(
+      `\n[governance]\nwrite = "prevent"\n\n[governance.rules]\noutisde_root = "enforce"\ntools = "observe"\nsurface = "observe"\n`,
+      "",
+      `[audit]\nenabled = true\n`
+    );
+    const all = problems();
+    expect(all.find((p) => p.problem.includes("outisde_root"))).toMatchObject({
+      fatal: false,
+      problem: expect.stringMatching(/Did you mean "outside_root"/),
+    });
+    expect(all.find((p) => p.problem.includes("tools is a structural rule"))).toMatchObject({ fatal: false });
+    expect(all.find((p) => p.problem.includes("surface (family rules) has a floor"))).toMatchObject({ fatal: false });
+
+    // Role-level [roles.<name>.governance.rules] unknown key warns too.
+    surface("", `\n[roles.implement.governance.rules]\nsecret_pat = "advise"\n`, `[audit]\nenabled = true\n`);
+    expect(problems().find((p) => p.problem.includes("secret_pat"))).toMatchObject({
+      fatal: false,
+      where: ".gnomon/roles.toml [roles.implement.governance.rules]",
+      problem: expect.stringMatching(/Did you mean "secret_path"/),
+    });
   });
 });

@@ -126,8 +126,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5719 TypeScript tests (4609 core, 1084 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5842 total**, verified against the
+> **Status: working, pre-1.0.** 5737 TypeScript tests (4626 core, 1085 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5860 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -3656,6 +3656,7 @@ target; never the text) when the surface keeps a trail. Contract:
 | `gnomon network [--watch] [--interval <sec>] [--nodes <url,...>] [--dir <path>] [--local-only] [--json]` | Unified live agent-network monitor across all trusted projects on this host (and optional peer Gnomon nodes over Tailscale/LAN): durable 4–24h worktree jobs, multi-agent team workers, active local agents & subagents, and external guarded harnesses. |
 | `gnomon chaos [--json] [--seed <n>] [--faults <id,...>] [--schedules <s,...>] [--out <file>]` | The fault-injection suite: a scripted model behind a loopback endpoint injects one fault per case into the fixed task set, and each fault is scored announced or silent for `task --json`. Exit 0 every fault announced, 1 one or more silent, 2 the run is void. `chaos list` prints the taxonomy; `chaos serve` runs the endpoint for another harness. See [docs/benchmarks/CHAOS.md](docs/benchmarks/CHAOS.md). |
 | `gnomon surface [hash\|manifest\|paths]` | Inspect the surface. |
+| `gnomon explain [topic] [--role <name>] [--dir <path>] [--json]` | Explain a feature (including `governance` family levels and per-rule overrides) as configured on this repository's surface. No model call. |
 | `gnomon enumerations` | The enumerations contract. |
 | `gnomon session <cmd>` | Run shell commands as recorded session steps. |
 | `gnomon apply\|simulate <patchset.json>` | Apply or dry-run a patch set. |

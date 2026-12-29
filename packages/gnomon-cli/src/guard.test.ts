@@ -240,6 +240,49 @@ describe("gnomon guard — governance levels, put to the real binary (guard_case
   }
 });
 
+describe("gnomon guard — per-rule governance levels, put to the real binary (guard_cases.json rule_overrides, #269)", () => {
+  it("every rule_overrides case gets its decision, verdict, rule, family, level, level_source and exit", () => {
+    governedRepo("on_write");
+    writeFileSync(join(repo, ".gnomon", "policy.toml"), CASES.rule_overrides.policy);
+    git("add", "-A");
+    git("commit", "-q", "-m", "governance rule_overrides");
+    for (const c of CASES.rule_overrides.cases) {
+      const r = guardBin(["--role", c.role], JSON.stringify({ tool: c.tool, input: c.input }));
+      const v = JSON.parse(r.stdout) as GuardVerdict;
+      for (const k of Object.keys(v)) expect([...fixture.verdict_keys.required, ...fixture.verdict_keys.optional]).toContain(k);
+      expect({
+        name: c.name,
+        decision: v.decision,
+        verdict: v.verdict,
+        rule: v.rule,
+        family: v.family,
+        level: v.level,
+        level_source: v.level_source,
+        exit: r.code,
+      }).toEqual({
+        name: c.name,
+        decision: c.decision,
+        verdict: c.verdict,
+        rule: c.rule,
+        family: c.family,
+        level: c.level,
+        level_source: c.level_source,
+        exit: guardExit(c.decision),
+      });
+    }
+    const exp = spawnSync(process.execPath, [LAUNCHER, "explain", "governance", "--role", "implement", "--dir", repo], {
+      encoding: "utf-8",
+    });
+    expect(exp.status, exp.stderr).toBe(0);
+    expect(exp.stdout).toContain("outside_root");
+    expect(exp.stdout).toContain("enforce");
+    expect(exp.stdout).toContain("rule override");
+    expect(exp.stdout).toContain("secret_path");
+    expect(exp.stdout).toContain("advise");
+    rmSync(repo, { recursive: true, force: true });
+  }, 180_000);
+});
+
 describe("gnomon guard — [approval] readonly_bash, put to the real binary (guard_cases.json readonly_bash)", () => {
   for (const column of ["on_write", "always", "prevent"] as const) {
     it(`every readonly_bash case in the "${column}" column gets its decision, rule, exit and exempt`, () => {

@@ -135,13 +135,21 @@ export * from "./trust.js";
 export {
   DEFAULT_SECRET_PATHS,
   GOVERNANCE_FIX,
+  GOVERNANCE_LEVEL_SOURCES,
+  GOVERNANCE_RULES,
   UNDECLARED_OFF,
+  declaredRuleNames,
   governanceGapLine,
   governanceGaps,
   resolveLevels,
   resolveProtectedPaths,
+  resolveRuleLevel,
+  resolveUngovernedLevel,
   type GovernanceGaps,
+  type GovernanceLevelSource,
   type GovernanceLevels,
+  type GovernanceRule,
+  type ResolvedLevel,
 } from "./governance.js";
 // The tool definitions a model was offered, hashed, and MCP servers' tools
 // against this machine's pins (GV10).

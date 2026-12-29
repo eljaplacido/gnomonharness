@@ -3,6 +3,9 @@
  */
 
 import { describe, it, expect } from "vitest";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { explain, explainTopics, topicNames } from "./explain.js";
 import { loadConfig } from "./config.js";
 
@@ -55,6 +58,46 @@ describe("explain", () => {
     const a = explain(config, "implement", "roles")!;
     const b = explain(config, "implement", "roles")!;
     expect(a).toEqual(b);
+  });
+
+  it("explains governance and names per-rule overrides (#269)", () => {
+    const g = explain(config, "implement", "governance");
+    expect(g).not.toBeNull();
+    expect(g!.here.join("\n")).toContain("write");
+
+    const dir = mkdtempSync(join(tmpdir(), "gnomon-explain-gov-"));
+    try {
+      mkdirSync(join(dir, ".gnomon"), { recursive: true });
+      writeFileSync(
+        join(dir, ".gnomon", "roles.toml"),
+        `[roles.implement]\nmodel = "m"\ntools = ["read", "write", "bash"]\n\n` +
+          `[roles.implement.governance.rules]\nsecret_path = "enforce"\n\n` +
+          `[roles.other]\nmodel = "m"\ntools = ["read"]\n`
+      );
+      writeFileSync(
+        join(dir, ".gnomon", "policy.toml"),
+        `[governance]\nlevel = "prevent"\nwrite = "observe"\n\n[governance.rules]\noutside_root = "enforce"\nsecret_path = "advise"\n`
+      );
+      writeFileSync(join(dir, ".gnomon", "tools.toml"), `[[tools]]\nname = "read"\nenabled = true\n`);
+      writeFileSync(join(dir, ".gnomon", "config.toml"), "");
+      const custom = loadConfig(dir);
+
+      const implText = explain(custom, "implement", "governance")!.here.join("\n");
+      expect(implText).toContain("outside_root");
+      expect(implText).toContain("enforce");
+      expect(implText).toContain("rule override");
+      expect(implText).toContain("family write is observe");
+      expect(implText).toContain("secret_path");
+      expect(implText).toContain("role:implement=enforce");
+
+      const otherText = explain(custom, "other", "governance")!.here.join("\n");
+      expect(otherText).toContain("outside_root");
+      expect(otherText).toContain("secret_path");
+      expect(otherText).toContain("advise");
+      expect(otherText).not.toContain("role:implement");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

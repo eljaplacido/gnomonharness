@@ -72,12 +72,15 @@ import {
 import { AuditTrail, redact, resolveAudit } from "./audit.js";
 import {
   levelAtLeast,
-  maxLevel,
   resolveLevels,
   resolveProtectedPaths,
+  resolveRuleLevel,
+  resolveUngovernedLevel,
   type GovernanceFamily,
   type GovernanceLevel,
+  type GovernanceLevelSource,
   type GovernanceLevels,
+  type ResolvedLevel,
 } from "./governance.js";
 import { joinWords } from "./shell.js";
 import { harnessBuild } from "./build.js";
@@ -182,12 +185,9 @@ export const GUARD_FOREIGN_TOOLS: Readonly<Record<string, "websearch" | "agent" 
   invalid: "inert",
 };
 
-/** The families an ungoverned tool could reach: every family but `rules`, whose floor would pin it at prevent. */
-const UNGOVERNED_REACH: readonly GovernanceFamily[] = ["write", "bash", "network", "secrets", "ci"];
-
-/** The strictest level the surface puts on any family an ungoverned tool could reach. */
+/** The strictest level the surface puts on an ungoverned tool (respects `[governance.rules] ungoverned`). */
 export function ungovernedLevel(governance: GovernanceLevels): GovernanceLevel {
-  return UNGOVERNED_REACH.map((f) => governance.levels[f]).reduce((a, b) => maxLevel(a, b));
+  return resolveUngovernedLevel(governance).level;
 }
 
 export interface GuardVerdict {
@@ -227,6 +227,7 @@ export interface GuardVerdict {
   verdict?: GuardDecisionValue;
   family?: GovernanceFamily | null;
   level?: GovernanceLevel | null;
+  level_source?: GovernanceLevelSource | null;
   /**
    * Present only when `[approval] readonly_bash = "allow"` is why the gate did
    * not ask: a bash call under on_write read as read-only (readonly_bash.ts).
@@ -846,6 +847,7 @@ export async function guardToolCall(req: GuardRequest): Promise<GuardVerdict> {
       v.verdict = policy.verdict;
       v.family = policy.family ?? null;
       v.level = policy.level ?? null;
+      v.level_source = policy.level_source ?? null;
     }
     unanswerable(v, req);
     if (v.decision === "ask" && req.broker) {
@@ -957,6 +959,7 @@ export interface ForeignDecision {
   verdict?: GuardDecisionValue;
   family?: GovernanceFamily | null;
   level?: GovernanceLevel | null;
+  level_source?: GovernanceLevelSource | null;
 }
 
 /**
@@ -972,16 +975,20 @@ export function decideForeign(
 ): ForeignDecision {
   const { ctx, offered, governance } = contextFor(config, role, where);
   const cls = Object.prototype.hasOwnProperty.call(GUARD_FOREIGN_TOOLS, call.tool) ? GUARD_FOREIGN_TOOLS[call.tool] : undefined;
-  const level = (said: ForeignDecision, family: GovernanceFamily | null, at: GovernanceLevel | null): ForeignDecision => {
+  const level = (said: ForeignDecision, family: GovernanceFamily | null, resolved: ResolvedLevel | null): ForeignDecision => {
     if (!governance) return said;
+    const at = resolved?.level ?? null;
+    const src = resolved?.source ?? null;
     const levelled = said.decision !== "allow" && family !== null && at !== null && !levelAtLeast(at, "prevent");
+    const label = src === "rule" && said.rule ? `[governance.rules] ${said.rule}` : `[governance] ${family}`;
     return {
       ...said,
       decision: levelled ? "allow" : said.decision,
-      reason: levelled ? `[governance] ${family} = "${at}": recorded, not applied. ${said.reason}` : said.reason,
+      reason: levelled ? `${label} = "${at}": recorded, not applied. ${said.reason}` : said.reason,
       verdict: said.decision,
       family,
       level: at,
+      level_source: src,
     };
   };
   if (cls === "agent") {
@@ -999,7 +1006,6 @@ export function decideForeign(
     return level({ decision: "allow", rule: "ungoverned", reason: `"${call.tool}" has no effect outside the conversation` }, null, null);
   }
   if (cls === "websearch") {
-    const net = governance ? governance.levels.network : null;
     // network = false first: a declared no-network surface refuses the search
     // whatever the role holds — the less-privileged role must not get the
     // weaker (approvable) answer.
@@ -1011,7 +1017,7 @@ export function decideForeign(
           reason: "Refused: .gnomon/policy.toml sets [sandbox] network = false, so tools may not reach the network, and a web search does.",
         },
         "network",
-        net
+        governance ? resolveRuleLevel(governance, "network", "network") : null
       );
     }
     if (!offered.has("webfetch")) {
@@ -1028,23 +1034,33 @@ export function decideForeign(
       );
     }
     if (needsApproval("webfetch", ctx.gate)) {
-      return level({ decision: "ask", rule: "approval", reason: "A web search reaches the network; the [approval] gate asks before webfetch." }, "network", net);
+      return level(
+        { decision: "ask", rule: "approval", reason: "A web search reaches the network; the [approval] gate asks before webfetch." },
+        "network",
+        governance ? resolveRuleLevel(governance, "approval", "network") : null
+      );
     }
-    return level({ decision: "allow", rule: null, reason: "a web search, decided as webfetch is: no rule refuses it" }, "network", net);
+    return level(
+      { decision: "allow", rule: null, reason: "a web search, decided as webfetch is: no rule refuses it" },
+      "network",
+      governance ? resolveRuleLevel(governance, null, "network") : null
+    );
   }
   // MCP and anything unknown: nothing gnomon can judge.
   const said = `gnomon has no pre-execution rule for "${call.tool}" (it decides ${GUARD_TOOLS.join(", ")}, web searches and subagents)`;
   if (!governance) return { decision: "allow", rule: "ungoverned", reason: `${said}; the harness's own permissions apply` };
-  const at = ungovernedLevel(governance);
+  const resolved = resolveUngovernedLevel(governance);
+  const label = resolved.source === "rule" ? `[governance.rules] ungoverned = "${resolved.level}"` : `[governance] level "${resolved.level}"`;
   const asked: ForeignDecision = {
-    decision: levelAtLeast(at, "prevent") ? "ask" : "allow",
+    decision: levelAtLeast(resolved.level, "prevent") ? "ask" : "allow",
     rule: "ungoverned",
-    reason: levelAtLeast(at, "prevent")
+    reason: levelAtLeast(resolved.level, "prevent")
       ? `${said}, so under [governance] a person decides whether it may run`
-      : `[governance] level "${at}": recorded, not applied. ${said}.`,
+      : `${label}: recorded, not applied. ${said}.`,
     verdict: "ask",
     family: null,
-    level: at,
+    level: resolved.level,
+    level_source: resolved.source,
   };
   return asked;
 }
@@ -1315,6 +1331,7 @@ function appendDecision(
             verdict: v.verdict,
             family: v.family,
             level: v.level,
+            level_source: v.level_source,
             ...(req.callId ? { call_id: req.callId } : {}),
             // advise reaches another harness's agent only through a post-tool
             // hook (shared-governance PR 4). Until then it is recorded as not
