@@ -2063,6 +2063,35 @@ safe.bareRepository explicit`, is [THREAT-MODEL-EXEC.md](THREAT-MODEL-EXEC.md);
 kernel and docker-runtime escapes are outside it. The control that binds
 everyone is branch protection on the remote.
 
+#### Browser automation, host browsers, and extensions
+
+gnomon does **not** ship or require a browser extension. If a website, message,
+or package asks you to install a "gnomon Chrome extension", do not install it.
+
+Browser automation stays outside the zero-dependency core behind an external
+MCP server (for example a Playwright/CDP MCP client) or companion middleware
+such as Rihmasto, governed by fail-closed `[computer_use]` policy rules
+([CONTRACTS.md §67](CONTRACTS.md)):
+
+```toml
+# .gnomon/policy.toml — optional, fail-closed browser / GUI contract
+[computer_use]
+enabled = false
+approval = "always"
+allow_authenticated_host_browser = false
+observation_taint_policy = "local_only"
+allow_origins = ["localhost"]
+deny_origins = ["admin.example.com"]
+require_observation_binding = true
+```
+
+Authenticated host-browser (BYOB) reuse is disabled by default because live
+cookies widen the indirect prompt-injection blast radius. Tainted GUI or
+authenticated-browser observations default to `observation_taint_policy =
+"local_only"`, which refuses cloud endpoints, LAN hosts, and loopback proxies
+that forward off-machine (`proxy = true` or a declared `region`). Neither
+`"warn_cloud"` nor `"allow"` can bypass `[compliance] allowed_regions`.
+
 ### 7.7 Team use
 
 1. **Commit `.gnomon/` and `.gitattributes`.** `init` adds

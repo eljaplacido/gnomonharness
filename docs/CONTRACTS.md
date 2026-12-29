@@ -6360,6 +6360,68 @@ Atomically commit records and the checkpoint, deduplicating by source, trail,
 sequence and hash. Do not advance on an error, a conflicting cursor, or a
 missing trail.
 
+## 68. Governed computer-use, browser origin boundaries & observation residency — `gnomon.computer_use/1`, `gnomon.observation_residency/1`
+
+Golden fixture: `conformance/computer_use.json`. Implementation:
+`packages/gnomon-core/src/computer_use.ts` (re-exported from `gnomon-core`).
+Policy section: `[computer_use]` in `.gnomon/policy.toml` (registered in
+`config.ts` schema validation).
+
+### 67.1 Computer-use & browser-bridge rules (`gnomon.computer_use/1`)
+
+All checks fail closed and emit a deterministic SHA-256 `auditDigest` without
+storing plaintext typed secrets (typed text is recorded as `len:<n>`):
+
+- `enabled = false` by default (`computer_use:disabled`).
+- `max_actions_per_turn` defaults to `25` (`computer_use:budget_exhausted`).
+- `DEFAULT_PROTECTED_APPS` (`1password`, `bitwarden`, `keepass`, `keepassxc`,
+  `keychain`, `keychain access`, `gnome-keyring`, `kwallet`, `polkit`, `sudo`)
+  plus `deny_apps` are always refused (`computer_use:protected_app`).
+- `allow_apps`, when non-empty, requires a matching `targetApp`
+  (`computer_use:app_not_allowed`).
+- **Authenticated host browser (BYOB):** calls with `authenticatedSession = true`
+  are refused unless `allow_authenticated_host_browser = true`
+  (`computer_use:host_browser_unapproved`).
+- **Origin boundaries:** `origin` must parse strictly as `http:` or `https:`
+  (`file:`, `chrome:`, `javascript:`, `data:`, and malformed URLs are refused
+  with `computer_use:invalid_origin`). `deny_origins` takes precedence over
+  `allow_origins` (`computer_use:origin_denied`). When `allow_origins` is
+  configured, a missing or non-matching `origin` is refused
+  (`computer_use:origin_not_allowed`). Rules with `://` require exact origin
+  match (scheme, host, port); hostname rules (with optional leading `*.`) match
+  only exact hostname or dot-separated subdomain (never suffix spoofs such as
+  `evil-corp.local` against `corp.local`).
+- Pointer actions check finite coordinate bounds (`computer_use:out_of_bounds`).
+- Raw secret-like typed inputs are refused (`computer_use:secret_input`).
+- When `require_observation_binding = true`, mutating actions must carry a
+  matching `expectedObservationHash` (`computer_use:observation_missing` /
+  `computer_use:observation_stale`).
+- Default approval mode is `"always"` (`computer_use:approval_always`);
+  `"on_input"` asks for mutating actions (`computer_use:approval_on_input`).
+
+### 67.2 Observation residency taint gate (`gnomon.observation_residency/1`)
+
+`evaluateObservationResidency(obs, target, surfaceHash)` gates whether a GUI or
+authenticated-browser observation may be sent to a model endpoint:
+
+- Untainted observations return `allow` (`observation_residency:untainted`).
+- Tainted observations sent to a genuine loopback endpoint
+  (`endpointLocality === "loopback"` and `!endpointForwardsOffMachine`) return
+  `allow` (`observation_residency:local_model_ok`).
+- Remote cloud endpoints, private/LAN hosts, and loopback proxies that declare
+  `proxy = true` or a forwarding `region` are treated as **off-machine**:
+  - Default `observation_taint_policy = "local_only"` returns `deny`
+    (`observation_residency:tainted_off_machine_blocked`).
+  - `"warn_cloud"` returns `ask`
+    (`observation_residency:tainted_cloud_confirm`) only after verifying
+    `[compliance] allowed_regions`.
+  - `"allow"` returns `allow`
+    (`observation_residency:explicitly_allowed`) only after verifying
+    `[compliance] allowed_regions`.
+- `[compliance] allowed_regions` supremacy: whenever `allowedRegions` is
+  configured, neither `"warn_cloud"` nor `"allow"` may admit an endpoint with a
+  missing or disallowed region (`observation_residency:region_refused`).
+
 **Fixture:** `conformance/audit_export_summary.json`; `audit_export_core.test.ts`,
 `audit_export_cmd.test.ts`, `audit_export_otlp.test.ts`, `audit_export_security.test.ts`
 and `audit_export_resume.test.ts` exercise the interface and real CLI resume path.
