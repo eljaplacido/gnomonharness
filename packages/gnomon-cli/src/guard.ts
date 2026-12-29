@@ -1181,6 +1181,12 @@ function recordInstall(project: string, host: string, file: string, bin: string[
  * finding: `modified` is kept for a hook that differs from what gnomon wrote.
  */
 export type HookState = "ok" | "outdated" | "missing" | "modified" | "disabled" | "not_installed";
+export interface CoexistingHook {
+  event: string;
+  matcher?: string;
+  command: string;
+  order: "before_gnomon" | "after_gnomon" | "same_entry" | "no_gnomon";
+}
 export interface HookStatus {
   host: string;
   state: HookState;
@@ -1189,6 +1195,8 @@ export interface HookStatus {
   detail: string;
   /** Cursor only, when its hook file is in place: each hook of a current install and whether it is there. */
   events?: CursorHookStatus[];
+  /** Non-Gnomon hooks present in the same hook config file, with order relative to Gnomon. */
+  coexisting_hooks?: CoexistingHook[];
 }
 export interface CursorHookStatus {
   event: string;
@@ -1578,6 +1586,12 @@ export function guardStatus(dir: string, expect: string[] = [], env: NodeJS.Proc
   );
   for (const h of optIn) if (h.state !== "not_installed") status.hosts.push(h);
   for (const h of status.hosts) {
+    if (h.host !== "opencode" && existsSync(h.file)) {
+      const coexisting = detectCoexistingHooks(h.file);
+      if (coexisting.length > 0) h.coexisting_hooks = coexisting;
+    }
+  }
+  for (const h of status.hosts) {
     const line = `${h.host}: ${h.state} — ${relative(repo.project, h.file) || h.file}: ${h.detail}`;
     if (h.state === "missing" || h.state === "modified" || h.state === "disabled") status.findings.push(line);
     else if (h.state === "outdated") status.warnings.push(line);
@@ -1619,6 +1633,58 @@ export function guardStatus(dir: string, expect: string[] = [], env: NodeJS.Proc
   return status;
 }
 
+/** Detect non-Gnomon hooks in a JSON hook file, noting order relative to Gnomon's hook. */
+export function detectCoexistingHooks(file: string): CoexistingHook[] {
+  const doc = readJson(file);
+  const hooks = doc?.hooks;
+  if (!hooks || typeof hooks !== "object" || Array.isArray(hooks)) return [];
+  const out: CoexistingHook[] = [];
+  const isGnomon = (cmd: string) => gnomonTail(cmd) !== null || COMMITTED_GUARD.test(cmd) || /\bgnomon\s+(?:guard|check|inbox)\b/.test(cmd);
+  const labelOf = (cmd: string): string => {
+    const trimmed = cmd.trim();
+    return trimmed.length > 80 ? `${trimmed.slice(0, 77)}...` : trimmed;
+  };
+  for (const [event, entries] of Object.entries(hooks as Record<string, unknown>)) {
+    if (!Array.isArray(entries)) continue;
+    let gnomonEntryIndex = -1;
+    entries.forEach((entry, idx) => {
+      if (gnomonEntryIndex !== -1 || !entry || typeof entry !== "object") return;
+      const e = entry as { command?: unknown; hooks?: Array<{ command?: unknown }> };
+      const cmds = [e.command, ...(Array.isArray(e.hooks) ? e.hooks.map((h) => h?.command) : [])];
+      if (cmds.some((c) => typeof c === "string" && isGnomon(c))) gnomonEntryIndex = idx;
+    });
+    entries.forEach((entry, idx) => {
+      if (!entry || typeof entry !== "object") return;
+      const e = entry as { command?: unknown; matcher?: unknown; hooks?: Array<{ command?: unknown }> };
+      const matcher = typeof e.matcher === "string" && e.matcher ? e.matcher : undefined;
+      const cmds = [e.command, ...(Array.isArray(e.hooks) ? e.hooks.map((h) => h?.command) : [])].filter(
+        (c): c is string => typeof c === "string" && c.trim().length > 0
+      );
+      const entryHasGnomon = cmds.some((c) => isGnomon(c));
+      for (const c of cmds) {
+        if (isGnomon(c)) continue;
+        const order: CoexistingHook["order"] =
+          gnomonEntryIndex === -1
+            ? "no_gnomon"
+            : idx < gnomonEntryIndex
+              ? "before_gnomon"
+              : idx > gnomonEntryIndex
+                ? "after_gnomon"
+                : entryHasGnomon
+                  ? "same_entry"
+                  : "after_gnomon";
+        out.push({
+          event,
+          ...(matcher ? { matcher } : {}),
+          command: labelOf(c),
+          order,
+        });
+      }
+    });
+  }
+  return out;
+}
+
 function statusGuard(args: GuardArgs, out: (s: string) => void): number {
   const dir = resolve(args.flags.dir ?? process.cwd());
   const expect = (args.flags.expect ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -1629,6 +1695,11 @@ function statusGuard(args: GuardArgs, out: (s: string) => void): number {
     for (const h of st.hosts) {
       out(`${h.host.padEnd(12)} ${h.state.padEnd(14)} ${relative(st.project!, h.file)}${h.detail ? `  ${h.detail}` : ""}${h.host === "claude-code" && st.inbox_hook ? `  [inbox hook: ${st.inbox_hook}]` : ""}`);
       if (h.events) out(`${"".padEnd(12)} hooks: ${h.events.map((e) => `${e.event} ${e.state}`).join(", ")}`);
+      if (h.coexisting_hooks?.length) {
+        for (const ch of h.coexisting_hooks) {
+          out(`${"".padEnd(12)} coexisting: ${ch.event} ${ch.command} (${ch.order})`);
+        }
+      }
     }
     out(st.findings.length ? `\n${st.findings.length} finding(s): a host is not governed the way it was set up to be.` : "\nevery installed hook is in place.");
     for (const w of st.warnings) out(`warning: ${w}`);

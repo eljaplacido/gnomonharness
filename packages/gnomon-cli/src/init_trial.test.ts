@@ -100,6 +100,14 @@ describe("gnomon init writes trials/default.toml", () => {
     expect(loadTrialSpec(loadConfig(root), "default").tasks.map((t) => t.id)).toEqual(["canary"]);
   });
 
+  it('starterTrialSpec omits .env.canary under sandboxExec = "os"', async () => {
+    const { starterTrialSpec } = await import("./init_trial.js");
+    seed();
+    const osSpec = starterTrialSpec(root, { sandboxExec: "os" });
+    expect(osSpec.text).not.toContain(".env.canary");
+    expect(osSpec.text).toContain('id = "locate"');
+  });
+
   it("is not written under --no-verify or --from, and an existing spec is kept", async () => {
     await initSurface({ dir: root, noVerify: true });
     expect(() => readFileSync(join(root, ".gnomon/trials/default.toml"))).toThrow();

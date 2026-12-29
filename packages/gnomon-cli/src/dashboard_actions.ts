@@ -118,6 +118,8 @@ export const DASHBOARD_ACTIONS = [
   { name: "compliance.run", argv: ["compliance", "--json", "--dir", "<dir>"], state: "enabled", confirm: "none" },
   { name: "dataflow.run", argv: ["compliance", "dataflow", "--json", "--dir", "<dir>"], state: "enabled", confirm: "none" },
   { name: "audit.health", argv: ["audit", "health", "--json", "--dir", "<dir>"], state: "enabled", confirm: "none" },
+  { name: "portfolio.scan", argv: ["scan", "--json", "--roots", "<dir>"], state: "enabled", confirm: "none" },
+  { name: "portfolio.harden", argv: ["harden", "--apply", "--json", "--dir", "<dir>"], state: "enabled", confirm: "required" },
 ] as const;
 
 export type DashboardAction = (typeof DASHBOARD_ACTIONS)[number];
@@ -198,6 +200,8 @@ const PARAMS: Record<ActionName, readonly (keyof ActionParams | "value")[]> = {
   "compliance.run": [],
   "dataflow.run": [],
   "audit.health": [],
+  "portfolio.scan": [],
+  "portfolio.harden": [],
 };
 
 /**
@@ -710,6 +714,8 @@ export const TIMEOUT_MS: Record<ActionName, number> = {
   "compliance.run": 60_000,
   "dataflow.run": 60_000,
   "audit.health": 30_000,
+  "portfolio.scan": 60_000,
+  "portfolio.harden": 60_000,
 };
 
 // ---------------------------------------------------------------------------

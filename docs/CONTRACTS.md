@@ -1873,6 +1873,8 @@ text only in `raw`.
 | `compliance.run` | `compliance --json --dir <dir>` | `enabled`: read-only compliance control report | `none` |
 | `dataflow.run` | `compliance dataflow --json --dir <dir>` | `enabled`: read-only destination & residency report (including `proxy = true` disclosure) | `none` |
 | `audit.health` | `audit health --json --dir <dir>` | `enabled`: read-only metadata-only project health & sensemaking summary (`gnomon.health/1`) | `none` |
+| `portfolio.scan` | `scan --json --roots <dir>` | `enabled`: read-only metadata-only portfolio & IDE scan (`gnomon.portfolio/1`) | `none` |
+| `portfolio.harden` | `harden --apply --json --dir <dir>` | `enabled`: applies OS-aware hardening edits after showing dry-run diff and validating via `loadConfig` + `auditSurface` | `required` |
 
 A state is `enabled` (runs now) or `planned` (shown, disabled, with the
 command it will run). Any action other than `audit.verify` and `doctor.scan`
@@ -6459,3 +6461,41 @@ and returns `value: null` (never `0`) when its denominator is `0`.
 low verification/recovery rate), `10` (`couldNotRun`: bad flags or unreadable input).
 
 **Fixture:** `conformance/health.json`; pinned by `packages/gnomon-cli/src/audit_health.test.ts` and `packages/gnomon-cli/src/dashboard.test.ts`.
+
+---
+
+## 69. Portfolio scan (`gnomon.portfolio/1`), hardening proposals & abandoned-trail sealing
+
+### `gnomon scan` (`gnomon.portfolio/1`)
+
+Read-only, metadata-only local portfolio and IDE scanner. Never emits source
+code, prompts, diffs, or secrets.
+
+- Classifications: `active_code`, `dormant_code`, `non_code`.
+- Six-dimension 100-point rubric caps: `V` (20, verify & surface), `C` (20,
+  containment), `G` (20, governance & guards), `A` (15, audit & attestation),
+  `L` (15, learning & trials), `F` (10, fleet & compliance).
+- Reports `uncommitted_surface_drift`, `dirty_surface_files`, `trails_total`,
+  `trails_unsealed`, `unsealed_stems`, installed hooks, and `coexisting_hooks`
+  with execution order relative to Gnomon (`before_gnomon`, `after_gnomon`,
+  `same_entry`, `no_gnomon`).
+- **Fixture:** `conformance/portfolio.json`.
+
+### `gnomon harden` (`gnomon.harden_proposal/1`)
+
+Proposal-driven remediation over a project surface. Dry-run by default: writes
+an inert `proposal.json` under `.gnomon-proposals/` without modifying
+`.gnomon/`. On Linux/macOS it proposes `exec = "os"` and `reads = "scoped"`; on
+Windows it emits manual Docker/WSL2 guidance. `[compliance] allowed_regions` is
+proposed only when `compliance dataflow` reports zero remote undeclared
+endpoints. `--apply` writes the edits, validates via `loadConfig` +
+`auditSurface`, and rolls back cleanly on any fatal error.
+
+### `gnomon audit seal`
+
+Explicit human-authored recovery for intact, unsealed trails whose writer was
+killed or crashed. Appends a chained `session_end` record carrying
+`abandoned_seal: true`, `seal_reason`, `sealed_by`, `recovered_at`,
+`original_last_seq`, and `original_last_kind`. Never rewrites prior records,
+and refuses empty `--reason`, missing/empty trails, broken chains,
+already-sealed trails, and trails with a live writer lock.

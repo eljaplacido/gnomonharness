@@ -1102,7 +1102,7 @@ describe("the dashboard contract (CONTRACTS §17, conformance/dashboard.json)", 
 
   it("an action that writes, downloads or may spend asks first; only reads and runs-with-no-effect do not", () => {
     const unconfirmed = DASHBOARD_ACTIONS.filter((a) => a.state === "enabled" && a.confirm === "none").map((a) => a.name);
-    expect(unconfirmed).toEqual(["audit.verify", "doctor.scan", "setup.plan", "setup.speed_check", "check.run", "security.test", "chaos.run", "compliance.run", "dataflow.run", "audit.health"]);
+    expect(unconfirmed).toEqual(["audit.verify", "doctor.scan", "setup.plan", "setup.speed_check", "check.run", "security.test", "chaos.run", "compliance.run", "dataflow.run", "audit.health", "portfolio.scan"]);
     // None of those carries --yes, a download, a key or a trust change.
     for (const a of DASHBOARD_ACTIONS.filter((x) => x.confirm === "none")) {
       expect(a.argv, a.name).not.toContain("--yes");

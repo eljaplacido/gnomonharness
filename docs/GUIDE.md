@@ -3436,6 +3436,22 @@ and stop and report at any failure. Do not improvise around a failed step.
 
 ---
 
+## 12. Portfolio scan, hardening proposals & abandoned-trail sealing
+
+- **`gnomon scan [--json] [--roots <dir1,dir2>] [--depth <n>] [roots...]`** — read-only,
+  metadata-only portfolio and IDE scanner emitting `gnomon.portfolio/1`. Classifies projects
+  (`active_code`, `dormant_code`, `non_code`), scores the 6-dimension 100-point rubric
+  (`V·C·G·A·L·F`), flags uncommitted `.gnomon/` drift and unsealed audit trails, and reports
+  detected IDE configs and coexisting hooks.
+- **`gnomon harden [--dir <path>] [--dry-run|--apply] [--external] [--region <code>]`** —
+  writes an inert hardening proposal under `.gnomon-proposals/` by default (OS-aware containment,
+  `readonly_bash = "allow"`, dataflow-gated residency, and OS-safe smoke trial). Pass `--apply`
+  to apply and validate (rolls back cleanly on any fatal finding).
+- **`gnomon audit seal --trail <stem-or-path> --reason "<why>" [--actor <who>]`** — appends a
+  chained `session_end` record marked `abandoned_seal: true` to an intact, unsealed trail so
+  `gnomon audit export` can succeed without rewriting history. Refuses empty reasons, broken
+  chains, already-sealed trails, and trails with a live lock.
+
 ## Appendix A: how this guide was verified
 
 - **Build:** `pnpm install --frozen-lockfile`, `pnpm -r run build` and

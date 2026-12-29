@@ -19,6 +19,7 @@
  * saw, and will these models fit it?".
  */
 
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { connect as netConnect } from "node:net";
 import { join, resolve } from "node:path";
@@ -205,6 +206,26 @@ export async function detectFlociEmulators(timeoutMs = 150): Promise<Array<{ nam
   return checks.filter((x): x is { name: string; port: number } => x !== null);
 }
 
+/** Return dirty repo-relative paths under `.gnomon/`, or `[]` if clean/not a git repo. */
+export function detectUncommittedSurfaceDrift(root: string): string[] {
+  try {
+    const r = spawnSync("git", ["status", "--porcelain", "--", ".gnomon"], {
+      cwd: root,
+      encoding: "utf-8",
+      timeout: 3000,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    if (r.status !== 0 || !r.stdout) return [];
+    return r.stdout
+      .split(/\r?\n/)
+      .filter((l) => l.length > 3)
+      .map((l) => l.slice(3).trim())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 export async function runDoctor(opts: { dir: string }, deps: DoctorDeps): Promise<{ report: DoctorReport; probe: MachineProbe }> {
   const root = resolve(opts.dir);
   const catalog = deps.catalog;
@@ -255,6 +276,17 @@ export async function runDoctor(opts: { dir: string }, deps: DoctorDeps): Promis
     }
     const rolesPath = join(gnomonDir, "roles.toml");
     provenance = readProvenance(existsSync(rolesPath) ? readFileSync(rolesPath, "utf-8") : undefined);
+    const dirtySurface = detectUncommittedSurfaceDrift(root);
+    if (dirtySurface.length > 0) {
+      const sample = dirtySurface.slice(0, 4).join(", ");
+      const more = dirtySurface.length > 4 ? ", …" : "";
+      add({
+        kind: "surface",
+        severity: "info",
+        message: `uncommitted changes in .gnomon/ (${dirtySurface.length} file${dirtySurface.length === 1 ? "" : "s"}: ${sample}${more}) — surface may drift or revert`,
+        fix: "git status .gnomon && git add .gnomon && git commit -m 'chore(gnomon): commit surface'",
+      });
+    }
     if (declared) {
       // Shared surface-usability check with `gnomon task` (#272, #274):
       // every fatal finding that makes `task` refuse the surface, plus any

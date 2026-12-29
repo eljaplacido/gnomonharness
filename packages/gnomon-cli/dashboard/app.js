@@ -517,6 +517,8 @@ function doneNote(d) {
     case "compliance.run": return `${exit}: compliance report ready.`;
     case "dataflow.run": return `${exit}: dataflow report ready.`;
     case "audit.health": return d.json && typeof d.json.overall_status === "string" ? `${exit}: health status ${d.json.overall_status}.` : exit;
+    case "portfolio.scan": return d.json && d.json.summary ? `${exit}: scanned ${d.json.summary.total} project(s), median ${d.json.summary.median_score}/100.` : exit;
+    case "portfolio.harden": return d.json && d.json.applied ? `${exit}: hardened ${d.json.before_score}/100 -> ${d.json.after_score}/100.` : `${exit}: no hardening changes applied.`;
     case "proposal.accept": return d.exit === 0 ? `${exit}: written. The surface hash changed; it applies from the next session. Decided in-process by the function \`gnomon proposals accept\` uses.` : `${exit}: nothing was written.`;
     case "proposal.reject": return d.exit === 0 ? `${exit}: rejected; .gnomon/ is untouched.` : `${exit}: not rejected.`;
     case "setup.pull": return d.job ? "Downloading: progress is on the Setup screen." : exit;
@@ -2516,8 +2518,10 @@ function posturePanel(d) {
       runBtn("security.test", "Run security tests"),
       runBtn("compliance.run", "Run compliance"),
       runBtn("dataflow.run", "Inspect dataflow"),
-      runBtn("chaos.run", "Run chaos suite")),
-    ["security.test", "compliance.run", "dataflow.run", "chaos.run"].map((k) => (bag[k] ? postureResult(k, bag[k]) : null)));
+      runBtn("chaos.run", "Run chaos suite"),
+      runBtn("portfolio.scan", "Scan portfolio"),
+      runBtn("portfolio.harden", "Review & Harden")),
+    ["security.test", "compliance.run", "dataflow.run", "chaos.run", "portfolio.scan", "portfolio.harden"].map((k) => (bag[k] ? postureResult(k, bag[k]) : null)));
 }
 async function runPosture(name, pid = S.pid) {
   const r = await perform(name, {}, { pid });
