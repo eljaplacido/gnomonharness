@@ -36,6 +36,7 @@ import { harnessBuild, loadTrust, trustPath as defaultTrustPath, getItem as getI
 import { touchesTrials, TRIAL_JUDGE_WARNING, acceptProposal, rejectProposal, readProposal, renderDiff, proposalPaths, sha256Hex, SkillRefusal } from "gnomon-core";
 import {
   contractsView,
+  discoverHarnessProjects,
   ensureProject,
   inboxView,
   proposalsView,
@@ -1083,6 +1084,7 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
         has_surface: p?.hasSurface ?? false,
         endpoints: p ? declaredEndpointNames(p) : [],
         harnesses: p ? detectHarnesses(p.root) : [],
+        discovered_projects: discoverHarnessProjects(projects.map((x) => x.root)),
         catalog: catalogInfo(),
         cloud_presets: cloudPresets(),
         key_store: keyStorePath(),

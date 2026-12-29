@@ -1151,6 +1151,7 @@ function setupScreen(d) {
       cloudQuick(d),
       projectPanel(),
       harnessPanel(d),
+      discoveredProjectsPanel(d),
       declared,
     ];
   }
@@ -2178,6 +2179,30 @@ function harnessPanel(d) {
       h("span", { class: "mono small muted", text: r.writes }),
       actionButton("guard.install", r.present ? "Update the hook…" : "Install the hook…", { params: { harness: r.harness }, primary: Boolean(r.detected && !r.present) })))));
 }
+function discoveredProjectsPanel(d) {
+  const rows = Array.isArray(d.discovered_projects) ? d.discovered_projects : [];
+  if (!rows.length) return null;
+  const ungoverned = rows.filter((r) => !r.has_gnomon && !r.has_external_shadow);
+  const shown = [...ungoverned, ...rows.filter((r) => r.has_gnomon || r.has_external_shadow)].slice(0, 15);
+  return h("section", { class: "panel", "aria-labelledby": "disc-h" },
+    h("div", { class: "sechead" },
+      h("h2", { id: "disc-h", text: `Discovered projects from harness registries (${ungoverned.length} ungoverned / ${rows.length} total)` }),
+      h("span", { class: "muted small", text: "observed · ADR 0008" })),
+    h("p", { class: "lede", text: "Metadata-only registry scan — never reads transcripts or source files; never installs automatically." }),
+    h("ul", { class: "harnesses" }, shown.map((r) => h("li", null,
+      h("span", { class: "hname" },
+        h("strong", { text: r.name }),
+        " ",
+        (r.sources || []).map((src) => h("span", { class: "pill outline", text: src })),
+        r.has_git ? h("span", { class: "pill outline", text: "git" }) : null,
+        r.has_gnomon || r.has_external_shadow
+          ? h("span", { class: "chip", text: r.has_gnomon ? "governed" : "external shadow" })
+          : h("span", { class: "chip bad", text: "ungoverned" })),
+      h("span", { class: "mono small muted", text: r.path }),
+      !r.has_gnomon && !r.has_external_shadow
+        ? h("code", { class: "mono small", text: r.external_init_command || r.init_command })
+        : null))));
+}
 
 // ── 3. Session ──────────────────────────────────────────────────────────────
 function niceStep(total) {
@@ -2511,7 +2536,21 @@ function posturePanel(d) {
       runBtn("compliance.run", "Run compliance"),
       runBtn("dataflow.run", "Inspect dataflow"),
       runBtn("chaos.run", "Run chaos suite")),
-    ["security.test", "compliance.run", "dataflow.run", "chaos.run"].map((k) => (bag[k] ? postureResult(k, bag[k]) : null)));
+    ["security.test", "compliance.run", "dataflow.run", "chaos.run"].map((k) => (bag[k] ? postureResult(k, bag[k]) : null)),
+    Array.isArray(d.audit_findings)
+      ? h("div", { class: "panel sunk", style: { marginTop: "12px" } },
+          h("h3", { text: `Surface & trail audit findings (${d.audit_findings.length})` }),
+          d.audit_findings.length === 0
+            ? h("p", { class: "muted small", text: "No open surface or trail audit findings on this project." })
+            : h("ul", { class: "clauses" }, d.audit_findings.map((f) => h("li", null,
+                h("span", { class: "c" },
+                  h("span", null,
+                    h("span", { class: `chip ${f.severity === "p0" ? "bad" : "muted"}`, text: `${f.severity.toUpperCase()} · ${f.provenance}` }),
+                    " ",
+                    h("strong", { text: f.title })),
+                  h("span", { class: "muted small", text: f.detail })),
+                h("span", { class: "f" }, h("code", { class: "mono small", text: f.cli_command }))))))
+      : null);
 }
 async function runPosture(name, pid = S.pid) {
   const r = await perform(name, {}, { pid });
@@ -2714,7 +2753,35 @@ function measurementsScreen(d) {
       h("h2", { id: "sr-h", text: "Why turns stopped" }),
       h("div", { class: "row" }, Object.entries(d.stop_reasons).sort((a, b) => b[1] - a[1]).map(([k, n]) => h("span", { class: "pill outline" }, h("span", { class: "mono", text: k }), ` ${fmtN(n)}`)))) : null,
     d.recent.length ? recentTable(d) : null,
+    d.granularity ? granularitySection(d.granularity) : null,
   ];
+}
+function granularitySection(g) {
+  const tr = g.trajectory || {};
+  const cx = g.context_health || {};
+  const gv = g.governance_engagement || {};
+  const rc = g.recovery || {};
+  const cd = g.cadence || {};
+  return h("section", { class: "panel", "aria-labelledby": "gran-h" },
+    h("div", { class: "sechead" },
+      h("h2", { id: "gran-h", text: "Project granularity (no composite score)" }),
+      h("span", { class: "muted small", text: "Every metric carries its provenance tag and honest limit" })),
+    h("div", { class: "tiles" },
+      tile("Tool trajectory", `${fmtN(tr.steps_total || 0)} steps`,
+        `${fmtN(tr.productive || 0)} edit · ${fmtN(tr.exploratory || 0)} read · ${fmtN(tr.execution || 0)} bash · ${fmtN(tr.corrective || 0)} retry · ${tr.provenance || "derived"}`),
+      tile("Exploration ratio", tr.exploration_ratio !== null && tr.exploration_ratio !== undefined ? `${tr.exploration_ratio}x` : "–",
+        `read/edit ratio · ${fmtN(tr.stuck_loops || 0)} stuck loop(s) · ${tr.provenance || "derived"}`),
+      tile("Failure recovery", rc.recovery_rate !== null && rc.recovery_rate !== undefined ? `${Math.round(rc.recovery_rate * 100)}%` : "–",
+        `${fmtN(rc.recovered_failures || 0)} healed · ${fmtN(rc.blocked_failures || 0)} stuck · ${fmtN(rc.undetermined_failures || 0)} shell/unjudgeable · ${rc.provenance || "derived"}`),
+      tile("Contract & Docs", gv.contract_engagement_rate !== null && gv.contract_engagement_rate !== undefined ? `${Math.round(gv.contract_engagement_rate * 100)}%` : (gv.contract_status || "unknown"),
+        `${fmtN(gv.doc_reads || 0)} doc reads · ${fmtN(gv.doc_edits || 0)} doc edits · ${fmtN(gv.skill_invocations || 0)} skill reads · ${gv.provenance || "observed"}`),
+      tile("File re-read (3x+)", cx.reread_rate !== null && cx.reread_rate !== undefined ? `${Math.round(cx.reread_rate * 100)}%` : "–",
+        `${fmtN(cx.files_read_3plus || 0)}/${fmtN(cx.distinct_files_read || 0)} files · ${cx.provenance || "proxy"}`),
+      tile("Project cadence", `${cd.freshness_confidence || "none"} confidence`,
+        `${cd.commits_30d !== null && cd.commits_30d !== undefined ? fmtN(cd.commits_30d) : "–"} commits/30d · ${fmtN(cd.open_inbox_items || 0)} inbox · ${fmtN(cd.open_proposals || 0)} proposals · ${cd.provenance || "observed"}`)),
+    cx.cannot_tell ? h("p", { class: "muted tiny", text: `Proxy limit (${cx.proxy_for || "context"}): cannot tell ${cx.cannot_tell}.` }) : null,
+    rc.cannot_tell ? h("p", { class: "muted tiny", text: `Recovery limit: cannot tell ${rc.cannot_tell}.` }) : null,
+    gv.cannot_tell ? h("p", { class: "muted tiny", text: `Governance limit: cannot tell ${gv.cannot_tell}.` }) : null);
 }
 function tableToggle(key) {
   const on = Boolean(S.tables[key]);

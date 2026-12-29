@@ -22,6 +22,7 @@
 
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -200,6 +201,13 @@ export interface EngineHudSummary {
   queue_bursts: number;
 }
 
+export interface ToolStepMeta {
+  tool: string;
+  target: string;
+  bucket: string;
+  seq: number;
+}
+
 export interface TrailSummary {
   name: string;
   /** session_start.mode; an interactive prompt session records none */
@@ -215,6 +223,7 @@ export interface TrailSummary {
   role: string | null;
   kinds: Record<string, number>;
   tool_calls: number;
+  tool_steps_meta: ToolStepMeta[];
   turns: TurnFact[];
   refusals: RefusalFact[];
   guard_allowed: number;
@@ -284,6 +293,7 @@ export function summarizeTrail(name: string, records: AuditRecord[], unreadable:
     role: null,
     kinds: {},
     tool_calls: 0,
+    tool_steps_meta: [],
     turns: [],
     refusals: [],
     guard_allowed: 0,
@@ -307,6 +317,12 @@ export function summarizeTrail(name: string, records: AuditRecord[], unreadable:
       s.turns.push(turnOf(name, r));
     } else if (kind === "tool_call") {
       s.tool_calls++;
+      s.tool_steps_meta.push({
+        tool: str(r.tool).toLowerCase(),
+        target: clip(str(r.target)),
+        bucket: str(r.bucket).toLowerCase(),
+        seq: r.seq,
+      });
       if (r.bucket === "refusal") {
         const c = classifyRefusal(r);
         s.refusals.push({
@@ -916,6 +932,95 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
       url: ep.url,
       region: typeof ep.region === "string" && ep.region.trim() ? ep.region.trim() : null,
     }));
+
+  // Surface & trail audit findings (read-only, provenance-tagged, no composite score — Rule 4)
+  const audit_findings: Array<{
+    id: string;
+    severity: "p0" | "p1" | "p2";
+    provenance: "observed";
+    title: string;
+    detail: string;
+    cli_command: string;
+  }> = [];
+  const dirtySurface = safeGit(["-C", p.root, "status", "--porcelain", "--", ".gnomon"], { cwd: p.root, timeout: 5000 });
+  if (dirtySurface.status === 0 && typeof dirtySurface.stdout === "string" && dirtySurface.stdout.trim()) {
+    audit_findings.push({
+      id: "rc3_uncommitted_surface",
+      severity: "p0",
+      provenance: "observed",
+      title: "Uncommitted .gnomon/ changes (RC-3 drift risk)",
+      detail: "gnomon guard reads rules committed at HEAD — working-tree edits remain inactive and can revert silently.",
+      cli_command: 'git diff .gnomon/ && git add .gnomon/ && git commit -m "chore(gnomon): commit hardened surface"',
+    });
+  }
+  const unsealed = trails.filter((t) => t.records > 0 && t.last_kind !== "session_end");
+  if (unsealed.length > 0) {
+    audit_findings.push({
+      id: "unsealed_trails",
+      severity: "p0",
+      provenance: "observed",
+      title: `${unsealed.length} unsealed audit trail(s)`,
+      detail: "Trails missing session_end fail closed on audit verify --sealed and block audit export.",
+      cli_command: "gnomon audit verify --sealed",
+    });
+  }
+  const trackedHooks = safeGit(["-C", p.root, "ls-files", ".cursor/hooks.json", ".codex/hooks.json"], { cwd: p.root, timeout: 5000 });
+  if (trackedHooks.status === 0 && typeof trackedHooks.stdout === "string" && trackedHooks.stdout.trim()) {
+    const files = trackedHooks.stdout.trim().split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    audit_findings.push({
+      id: "tracked_local_hooks",
+      severity: "p1",
+      provenance: "observed",
+      title: `Git-tracked local hook shim(s): ${files.join(", ")}`,
+      detail: "Tracked hook configs hardcode local machine paths and pollute team diffs.",
+      cli_command: `git rm --cached ${files.join(" ")}`,
+    });
+  }
+  if (settings.enabled && !settings.attest?.enabled) {
+    audit_findings.push({
+      id: "missing_attest",
+      severity: "p1",
+      provenance: "observed",
+      title: "No [audit.attest] external signer declared",
+      detail: "Internal hash chains alone cannot detect a full-file re-chain rewrite.",
+      cli_command: "gnomon audit verify --sealed",
+    });
+  }
+  const policyObj = config.policy as { compliance?: { allowed_regions?: unknown }; check?: { roles?: Record<string, unknown> } };
+  const allowedRegions = policyObj?.compliance?.allowed_regions;
+  if (!Array.isArray(allowedRegions) || allowedRegions.length === 0) {
+    audit_findings.push({
+      id: "missing_allowed_regions",
+      severity: "p1",
+      provenance: "observed",
+      title: "Missing [compliance] allowed_regions",
+      detail: "Declare endpoint region labels and allowed_regions for EU AI Act residency evidence.",
+      cli_command: "gnomon compliance dataflow",
+    });
+  }
+  const mappedHosts = Object.keys(policyObj?.check?.roles ?? {}).map((h) => h.toLowerCase());
+  const missingHosts = ["codex", "antigravity"].filter((h) => !mappedHosts.includes(h));
+  if (missingHosts.length > 0) {
+    audit_findings.push({
+      id: "missing_check_roles",
+      severity: "p1",
+      provenance: "observed",
+      title: `Missing [check.roles] mapping for: ${missingHosts.join(", ")}`,
+      detail: "Unmapped harnesses default to ask-on-every-call or lack explicit role scoping.",
+      cli_command: "gnomon guard status",
+    });
+  }
+  if (!existsSync(join(config.gnomonDir, "trials", "default.toml"))) {
+    audit_findings.push({
+      id: "missing_trial_spec",
+      severity: "p2",
+      provenance: "observed",
+      title: "No starter .gnomon/trials/default.toml",
+      detail: "Golden trial specs enable measurable Stage 3 regression evals via gnomon eval.",
+      cli_command: "gnomon eval --dry-run",
+    });
+  }
+
   return {
     rules,
     unnamed: { count: unnamed.length, examples: unnamed.slice(-5).reverse().map(example) },
@@ -927,6 +1032,7 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
     checks,
     mcp_servers,
     proxy_endpoints,
+    audit_findings,
     audit: {
       enabled: settings.enabled,
       dir: relativeTo(p.root, dir),
@@ -941,6 +1047,273 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
 }
 
 // ---------------------------------------------------------------------------
+// Shared granularity classifiers (ported cleanly from AI Architect Cockpit;
+// Rule 4: every metric stays un-folded with explicit provenance & cannot_tell)
+// ---------------------------------------------------------------------------
+
+const NON_PRODUCT_RE =
+  /(^|[\\/])(node_modules|\.git|dist|build|__pycache__|\.venv)([\\/]|$)|[\\/](AppData[\\/]Local[\\/]Temp|Temp|tmp)[\\/]/i;
+const CONTRACT_DOC_RE = /(^|[\\/])(AGENTS|CLAUDE)\.md$|(^|[\\/])\.gnomon[\\/]system\.md$/i;
+const SKILL_DOC_RE = /(^|[\\/])SKILL\.mdx?$|(^|[\\/])\.gnomon[\\/]skills[\\/][^\\/]+\.mdx?$/i;
+const ADR_DOC_RE = /[\\/]adr[\\/][^\\/]+\.mdx?$/i;
+const DOCS_TREE_RE = /(^|[\\/])docs[\\/].*\.mdx?$|(^|[\\/])README\.mdx?$/i;
+const TEST_PATH_RE = /(^|[\\/])(tests?|__tests__|spec|e2e)[\\/]|\.(test|spec)\.[a-z]+$|(^|[\\/])test_[^\\/]+$/i;
+const PROSE_RE = /\.mdx?$/i;
+const READ_TOOL_RE = /^(read|view|glob|grep|search|list)$/i;
+const WRITE_TOOL_RE = /^(write|edit|str_replace|apply_patch|create|multiedit|patch)$/i;
+const EXEC_TOOL_RE = /^(bash|shell|exec|command|powershell|terminal|run)$/i;
+
+type GovDocKind = "contract" | "skill" | "adr" | "doc";
+
+function classifyGovDoc(target: string): GovDocKind | null {
+  if (!target || NON_PRODUCT_RE.test(target)) return null;
+  if (CONTRACT_DOC_RE.test(target)) return "contract";
+  if (SKILL_DOC_RE.test(target)) return "skill";
+  if (ADR_DOC_RE.test(target)) return "adr";
+  if (DOCS_TREE_RE.test(target)) return "doc";
+  return null;
+}
+
+function isSourceEdit(tool: string, target: string): boolean {
+  if (!tool || !target || !WRITE_TOOL_RE.test(tool)) return false;
+  if (NON_PRODUCT_RE.test(target) || PROSE_RE.test(target)) return false;
+  return classifyGovDoc(target) === null;
+}
+
+function isTestPath(target: string): boolean {
+  return Boolean(target) && !NON_PRODUCT_RE.test(target) && TEST_PATH_RE.test(target);
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function round3(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
+
+export type FreshnessConfidence = "high" | "medium" | "low" | "none";
+
+function freshnessConfidence(isoStamp: string | null, nowMs: number = Date.now()): FreshnessConfidence {
+  if (!isoStamp) return "none";
+  const ts = Date.parse(isoStamp);
+  if (!Number.isFinite(ts)) return "none";
+  const ageMs = Math.max(0, nowMs - ts);
+  if (ageMs < 86_400_000) return "high";
+  if (ageMs < 7 * 86_400_000) return "medium";
+  return "low";
+}
+
+function defaultCursorStorageDir(): string {
+  if (process.platform === "win32") {
+    const appdata = process.env.APPDATA || join(homedir(), "AppData", "Roaming");
+    return join(appdata, "Cursor", "User", "workspaceStorage");
+  }
+  if (process.platform === "darwin") {
+    return join(homedir(), "Library", "Application Support", "Cursor", "User", "workspaceStorage");
+  }
+  return join(homedir(), ".config", "Cursor", "User", "workspaceStorage");
+}
+
+function hasExternalShadowFor(repoPath: string): boolean {
+  try {
+    const abs = repoPath.replace(/[\\/]+$/, "");
+    const base = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "gnomon", "workdirs");
+    if (!existsSync(base)) return false;
+    for (const c of [abs, abs.replaceAll("\\", "/")]) {
+      const h = createHash("sha256").update(c, "utf-8").digest("hex").slice(0, 16);
+      if (existsSync(join(base, h, ".gnomon"))) return true;
+    }
+  } catch {
+    // ignore unreadable state dir
+  }
+  return false;
+}
+
+/**
+ * Resolve a Claude Code encoded project directory name back to an existing
+ * directory on disk WITHOUT opening any `.jsonl` transcript file (ADR 0008).
+ * Claude replaces path separators (and on Windows `:`) with `-`.
+ */
+function decodeClaudeProjectDir(encodedName: string): string | null {
+  if (!encodedName || encodedName.startsWith(".")) return null;
+  let rootPrefix = "";
+  let rest = "";
+  const winDrive = /^([A-Za-z])--(.*)$/.exec(encodedName);
+  if (winDrive) {
+    rootPrefix = `${winDrive[1]!.toUpperCase()}:${sep}`;
+    rest = winDrive[2]!;
+  } else if (encodedName.startsWith("-")) {
+    rootPrefix = "/";
+    rest = encodedName.slice(1);
+  } else {
+    return null;
+  }
+  if (!rest) return null;
+
+  // Bounded backtracking: try matching `-` as either a path separator or a literal hyphen
+  const tokens = rest.split("-");
+  let visited = 0;
+  const MAX_VISITS = 512;
+
+  function resolveFrom(base: string, idx: number): string | null {
+    if (++visited > MAX_VISITS) return null;
+    if (idx >= tokens.length) {
+      try {
+        return statSync(base).isDirectory() ? base : null;
+      } catch {
+        return null;
+      }
+    }
+    // Prefer longest literal-hyphen segment that exists on disk first
+    for (let end = tokens.length; end > idx; end--) {
+      const seg = tokens.slice(idx, end).join("-");
+      if (!seg || seg === "." || seg === "..") continue;
+      const cand = join(base, seg);
+      if (!existsSync(cand)) continue;
+      if (end === tokens.length) {
+        try {
+          if (statSync(cand).isDirectory()) return cand;
+        } catch {
+          // continue
+        }
+      } else {
+        const hit = resolveFrom(cand, end);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+
+  return resolveFrom(rootPrefix, 0);
+}
+
+function decodeFileUri(uri: string): string | null {
+  if (typeof uri !== "string" || !uri.startsWith("file://")) return null;
+  try {
+    const parsed = new URL(uri);
+    let p = decodeURIComponent(parsed.pathname);
+    if (process.platform === "win32" && /^\/[A-Za-z]:/.test(p)) {
+      p = p.slice(1).replaceAll("/", "\\");
+    } else if (/^\/[A-Za-z]:/.test(p)) {
+      p = p.slice(1);
+    }
+    return p;
+  } catch {
+    return null;
+  }
+}
+
+export interface DiscoveredProject {
+  name: string;
+  path: string;
+  sources: Array<"claude-code" | "cursor">;
+  has_git: boolean;
+  has_gnomon: boolean;
+  has_external_shadow: boolean;
+  tracked_in_dashboard: boolean;
+  init_command: string;
+  external_init_command: string;
+  provenance: "observed";
+}
+
+/**
+ * Metadata-only harness-registry discovery (ADR 0008).
+ * Reads directory names from Claude Code's projects registry and `workspace.json`
+ * from Cursor's `workspaceStorage`. Never opens transcripts or source files, and
+ * never writes or installs anything.
+ */
+export function discoverHarnessProjects(
+  knownRoots: string[],
+  opts: { claudeProjectsDir?: string; cursorStorageDir?: string } = {}
+): DiscoveredProject[] {
+  const knownNorm = new Set(knownRoots.map((r) => real(r).toLowerCase()));
+  const byPath = new Map<string, { path: string; sources: Set<"claude-code" | "cursor"> }>();
+
+  const record = (candidate: string | null, source: "claude-code" | "cursor") => {
+    if (!candidate) return;
+    let resolvedPath: string;
+    try {
+      if (!statSync(candidate).isDirectory()) return;
+      resolvedPath = real(candidate);
+    } catch {
+      return;
+    }
+    const key = resolvedPath.toLowerCase();
+    const existing = byPath.get(key);
+    if (existing) existing.sources.add(source);
+    else byPath.set(key, { path: resolvedPath, sources: new Set([source]) });
+  };
+
+  // 1. Claude Code registry — directory names only, NEVER open `.jsonl` files
+  const claudeDir = opts.claudeProjectsDir ?? process.env.GNOMON_CLAUDE_PROJECTS_DIR ?? join(homedir(), ".claude", "projects");
+  if (claudeDir && existsSync(claudeDir)) {
+    let entries: import("node:fs").Dirent[] = [];
+    try {
+      entries = readdirSync(claudeDir, { withFileTypes: true });
+    } catch {
+      entries = [];
+    }
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      record(decodeClaudeProjectDir(e.name), "claude-code");
+    }
+  }
+
+  // 2. Cursor registry — `workspaceStorage/<id>/workspace.json` only
+  const cursorDir = opts.cursorStorageDir ?? process.env.GNOMON_CURSOR_STORAGE_DIR ?? defaultCursorStorageDir();
+  if (cursorDir && existsSync(cursorDir)) {
+    let entries: import("node:fs").Dirent[] = [];
+    try {
+      entries = readdirSync(cursorDir, { withFileTypes: true });
+    } catch {
+      entries = [];
+    }
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      const wsJson = join(cursorDir, e.name, "workspace.json");
+      if (!existsSync(wsJson)) continue;
+      try {
+        const parsed = JSON.parse(readFileSync(wsJson, "utf-8")) as { folder?: unknown };
+        if (typeof parsed.folder === "string") {
+          record(decodeFileUri(parsed.folder), "cursor");
+        }
+      } catch {
+        // ignore unreadable workspace.json
+      }
+    }
+  }
+
+  const out: DiscoveredProject[] = [];
+  for (const [key, entry] of byPath) {
+    const p = entry.path;
+    const hasGit = existsSync(join(p, ".git"));
+    const hasGnomon = existsSync(join(p, ".gnomon"));
+    const hasShadow = hasExternalShadowFor(p);
+    out.push({
+      name: basename(p) || p,
+      path: p,
+      sources: [...entry.sources].sort(),
+      has_git: hasGit,
+      has_gnomon: hasGnomon,
+      has_external_shadow: hasShadow,
+      tracked_in_dashboard: knownNorm.has(key),
+      init_command: `gnomon init --dir "${p}"`,
+      external_init_command: `gnomon init --external --preset adaptive --dir "${p}"`,
+      provenance: "observed",
+    });
+  }
+  return out
+    .sort((a, b) => {
+      const aGov = a.has_gnomon || a.has_external_shadow ? 1 : 0;
+      const bGov = b.has_gnomon || b.has_external_shadow ? 1 : 0;
+      if (aGov !== bGov) return aGov - bGov;
+      return a.name.localeCompare(b.name);
+    })
+    .slice(0, 100);
+}
+
+// ---------------------------------------------------------------------------
 // Measurements: the user's own turn records
 // ---------------------------------------------------------------------------
 
@@ -948,6 +1321,221 @@ export function measurementsView(p: DashboardProject): Record<string, unknown> {
   const config = configOf(p);
   const { trails } = projectTrails(config);
   const turns = trails.flatMap((t) => t.turns);
+
+  // Per-project tool/context/governance/recovery/cadence granularity
+  // (Rule 4: no composite score; every metric carries provenance & cannot_tell).
+  let productive = 0;
+  let exploratory = 0;
+  let execution = 0;
+  let corrective = 0;
+  let other = 0;
+  let stuckLoops = 0;
+  let earlyFailures = 0;
+  let lateFailures = 0;
+  let docReads = 0;
+  let docEdits = 0;
+  let sourceEdits = 0;
+  let skillInvocations = 0;
+  let sessionsTouchingCode = 0;
+  let sessionsReadingContract = 0;
+  let sessionsContractFirst = 0;
+  let sessionsEditingWithoutTests = 0;
+  let toolFailures = 0;
+  let recoveredFailures = 0;
+  let blockedFailures = 0;
+  let undeterminedFailures = 0;
+  let testEvents = 0;
+  const distinctFilesRead = new Set<string>();
+  const rereadFiles3Plus = new Set<string>();
+  for (const t of trails) {
+    const steps = t.tool_steps_meta;
+    const readsInTrail = new Map<string, number>();
+    const toolTargetCounts = new Map<string, number>();
+    const third = Math.max(1, Math.floor(steps.length / 3));
+    let firstContractReadIdx = -1;
+    let firstSourceEditIdx = -1;
+    let editedSource = false;
+    let touchedTests = false;
+    for (let i = 0; i < steps.length; i++) {
+      const st = steps[i]!;
+      const isErr = st.bucket === "refusal" || st.bucket === "apparatus_failure";
+      if (isErr && steps.length >= 6) {
+        if (i < third) earlyFailures++;
+        else if (i >= steps.length - third) lateFailures++;
+      }
+      if (isErr) {
+        toolFailures++;
+        if (!st.target) {
+          undeterminedFailures++;
+        } else {
+          const healed = steps.slice(i + 1).some(
+            (later) =>
+              later.tool === st.tool &&
+              later.target === st.target &&
+              later.bucket !== "refusal" &&
+              later.bucket !== "apparatus_failure"
+          );
+          if (healed) recoveredFailures++;
+          else blockedFailures++;
+        }
+      }
+      if (st.bucket === "refusal") corrective++;
+      else if (WRITE_TOOL_RE.test(st.tool)) productive++;
+      else if (READ_TOOL_RE.test(st.tool)) exploratory++;
+      else if (EXEC_TOOL_RE.test(st.tool)) execution++;
+      else other++;
+
+      const docKind = classifyGovDoc(st.target);
+      if (docKind) {
+        if (READ_TOOL_RE.test(st.tool)) {
+          docReads++;
+          if (docKind === "skill") skillInvocations++;
+          if (docKind === "contract" && firstContractReadIdx === -1) firstContractReadIdx = i;
+        } else if (WRITE_TOOL_RE.test(st.tool)) {
+          docEdits++;
+        }
+      }
+      if (isSourceEdit(st.tool, st.target)) {
+        sourceEdits++;
+        editedSource = true;
+        if (firstSourceEditIdx === -1) firstSourceEditIdx = i;
+      }
+      if (st.target && isTestPath(st.target)) {
+        testEvents++;
+        touchedTests = true;
+      }
+      if (/^(read|view)$/i.test(st.tool) && st.target) {
+        distinctFilesRead.add(st.target);
+        const n = (readsInTrail.get(st.target) ?? 0) + 1;
+        readsInTrail.set(st.target, n);
+        if (n >= 3) rereadFiles3Plus.add(st.target);
+      }
+      if (st.tool && st.target) {
+        const k = `${st.tool}\u0000${st.target}`;
+        toolTargetCounts.set(k, (toolTargetCounts.get(k) ?? 0) + 1);
+      }
+    }
+    if (firstContractReadIdx !== -1) sessionsReadingContract++;
+    if (editedSource) {
+      sessionsTouchingCode++;
+      if (firstContractReadIdx !== -1 && firstContractReadIdx < firstSourceEditIdx) {
+        sessionsContractFirst++;
+      }
+      if (!touchedTests) sessionsEditingWithoutTests++;
+    }
+    for (const cnt of toolTargetCounts.values()) {
+      if (cnt >= 3) stuckLoops++;
+    }
+  }
+  const stepsTotal = productive + exploratory + execution + corrective + other;
+  const skillsDir = join(config.gnomonDir, "skills");
+  const skillsCount = existsSync(skillsDir)
+    ? readdirSync(skillsDir).filter((f) => f.endsWith(".md") && !f.startsWith(".")).length
+    : 0;
+  const contractPresent =
+    existsSync(join(p.root, "AGENTS.md")) ||
+    existsSync(join(p.root, "CLAUDE.md")) ||
+    existsSync(join(config.gnomonDir, "system.md"));
+
+  // Repo-local cadence (Rule 1: no external machine DB in gnomonharness)
+  let commits30d: number | null = null;
+  let lastCommitAt: string | null = null;
+  if (existsSync(join(p.root, ".git"))) {
+    const cv = safeGit(["-C", p.root, "rev-list", "--count", "--since=30.days", "HEAD"], { cwd: p.root, timeout: 4000 });
+    if (cv.status === 0 && typeof cv.stdout === "string" && /^\d+$/.test(cv.stdout.trim())) {
+      commits30d = Number(cv.stdout.trim());
+    }
+    const lc = safeGit(["-C", p.root, "log", "-1", "--format=%cI"], { cwd: p.root, timeout: 4000 });
+    if (lc.status === 0 && typeof lc.stdout === "string" && lc.stdout.trim()) {
+      lastCommitAt = lc.stdout.trim().split(/\r?\n/)[0] ?? null;
+    }
+  }
+  const lastTrailAt = trails.reduce<string | null>((acc, t) => {
+    const stamp = t.ended || t.started || null;
+    return stamp && (!acc || stamp > acc) ? stamp : acc;
+  }, null);
+  const latestStamp =
+    lastTrailAt && lastCommitAt ? (lastTrailAt > lastCommitAt ? lastTrailAt : lastCommitAt) : (lastTrailAt || lastCommitAt);
+  let openInboxItems = 0;
+  try {
+    openInboxItems = listInboxItems(p.root).items.filter((i) => i.status === "open").length;
+  } catch {
+    openInboxItems = 0;
+  }
+  let openProposals = 0;
+  try {
+    openProposals = listProposals(config).proposals.filter((x) => x.status === "pending").length;
+  } catch {
+    openProposals = 0;
+  }
+
+  const granularity = {
+    trajectory: {
+      steps_total: stepsTotal,
+      productive,
+      exploratory,
+      execution,
+      corrective,
+      other,
+      exploration_ratio: productive > 0 ? round2(exploratory / productive) : null,
+      stuck_loops: stuckLoops,
+      provenance: "derived" as const,
+      cannot_tell: "shell command intent (command strings are not classified here)",
+    },
+    context_health: {
+      distinct_files_read: distinctFilesRead.size,
+      files_read_3plus: rereadFiles3Plus.size,
+      reread_rate: distinctFilesRead.size > 0 ? round3(rereadFiles3Plus.size / distinctFilesRead.size) : null,
+      late_drift_ratio: earlyFailures > 0 ? round2(lateFailures / earlyFailures) : null,
+      provenance: "proxy" as const,
+      proxy_for: "context loss and late-session degradation",
+      cannot_tell: "whether a file changed between reads or whether late steps were simply harder",
+    },
+    governance_engagement: {
+      contract_status: contractPresent ? ("present" as const) : ("absent" as const),
+      skills_status: skillsCount > 0 ? ("present" as const) : ("absent" as const),
+      skills_count: skillsCount,
+      verify_runs: trails.reduce((n, t) => n + t.checks.length, 0),
+      sessions_touching_code: sessionsTouchingCode,
+      sessions_reading_contract: sessionsReadingContract,
+      sessions_contract_first: sessionsContractFirst,
+      sessions_contract_after_or_unseen: Math.max(0, sessionsTouchingCode - sessionsContractFirst),
+      contract_engagement_rate:
+        contractPresent && sessionsTouchingCode > 0 ? round3(sessionsContractFirst / sessionsTouchingCode) : null,
+      doc_reads: docReads,
+      doc_edits: docEdits,
+      source_edits: sourceEdits,
+      doc_to_code_ratio: sourceEdits > 0 ? round2(docReads / sourceEdits) : null,
+      skill_invocations: skillInvocations,
+      provenance: "observed" as const,
+      cannot_tell: "whether the contract or skills were injected silently into the system prompt without an explicit read tool call, or whether consulted rules were followed",
+    },
+    recovery: {
+      tool_failures: toolFailures,
+      recovered_failures: recoveredFailures,
+      blocked_failures: blockedFailures,
+      undetermined_failures: undeterminedFailures,
+      recovery_rate:
+        recoveredFailures + blockedFailures > 0
+          ? round3(recoveredFailures / (recoveredFailures + blockedFailures))
+          : null,
+      test_events: testEvents,
+      test_activity_share: stepsTotal > 0 ? round3(testEvents / stepsTotal) : null,
+      sessions_editing_without_tests: sessionsEditingWithoutTests,
+      provenance: "derived" as const,
+      cannot_tell: "whether shell failures recovered (shell steps carry no file target and are excluded as undetermined_failures) or whether a later tool success was semantically correct",
+    },
+    cadence: {
+      commits_30d: commits30d,
+      last_commit_at: lastCommitAt,
+      last_trail_at: lastTrailAt,
+      freshness_confidence: freshnessConfidence(latestStamp),
+      open_inbox_items: openInboxItems,
+      open_proposals: openProposals,
+      provenance: "observed" as const,
+      cannot_tell: "external project trackers (Jira, Planner, M365) outside git history and .gnomon-inbox/",
+    },
+  };
   const byLocality = Object.fromEntries(
     (["local", "cloud", "unknown"] as const).map((loc) => {
       const mine = turns.filter((t) => t.locality === loc);
@@ -1000,6 +1588,7 @@ export function measurementsView(p: DashboardProject): Record<string, unknown> {
       tokens_in: t.tokens_in,
       tokens_out: t.tokens_out,
     })),
+    granularity,
     spend: {
       recorded: false,
       note: "No gnomon record carries a price, so spend is unknown, never $0. Tokens per model are below to price yourself.",

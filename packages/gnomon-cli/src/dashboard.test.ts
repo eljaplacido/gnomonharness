@@ -21,6 +21,8 @@ import { initSurface } from "./init.js";
 import {
   knownProjects,
   summarizeTrail,
+  measurementsView,
+  discoverHarnessProjects,
   readmeTestCounts,
   contractClauses,
   harnessSourceRoot,
@@ -1007,6 +1009,169 @@ describe("actions: each one is a gnomon command, and one that changes anything a
     const body = JSON.parse(res.body);
     expect(Array.isArray(body.mcp_servers)).toBe(true);
     expect(Array.isArray(body.proxy_endpoints)).toBe(true);
+  });
+
+  it("/api/p/<id>/governance returns observed audit_findings for missing surface hardening", async () => {
+    const res = await httpReq(d.port, `/api/p/${P}/governance`, { headers: { Authorization: `Bearer ${tok}` } });
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(Array.isArray(body.audit_findings)).toBe(true);
+    const ids = (body.audit_findings as Array<{ id: string; provenance: string }>).map((f) => f.id);
+    expect(ids).toContain("missing_allowed_regions");
+    expect(ids).toContain("missing_check_roles");
+    expect((body.audit_findings as Array<{ provenance: string }>).every((f) => f.provenance === "observed")).toBe(true);
+    // Test fixture project enables audit without external attestation unless configured.
+    if (body.audit?.enabled) {
+      expect(ids).toContain("missing_attest");
+    }
+  });
+
+  it("/api/p/<id>/measurements returns provenance-tagged granularity with no composite score", async () => {
+    const res = await httpReq(d.port, `/api/p/${P}/measurements`, { headers: { Authorization: `Bearer ${tok}` } });
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.granularity).toBeDefined();
+    expect(body.granularity.trajectory.provenance).toBe("derived");
+    expect(body.granularity.context_health.provenance).toBe("proxy");
+    expect(typeof body.granularity.context_health.cannot_tell).toBe("string");
+    expect(body.granularity.context_health.cannot_tell.length).toBeGreaterThan(0);
+    expect(body.granularity.governance_engagement.provenance).toBe("observed");
+    expect("score" in body.granularity).toBe(false);
+    expect("composite_score" in body.granularity).toBe(false);
+    expect(body.granularity.recovery.provenance).toBe("derived");
+    expect(body.granularity.cadence.provenance).toBe("observed");
+  });
+
+  it("measurementsView computes contract-first engagement, doc_reads vs doc_edits, same-target recovery, and cadence", async () => {
+    const projRoot = realpathSync(tmp("gnomon-dash-gran-"));
+    await initSurface({ dir: projRoot });
+    writeFileSync(join(projRoot, "AGENTS.md"), "# Agent Rules\n");
+    mkdirSync(join(projRoot, ".gnomon", "skills"), { recursive: true });
+    writeFileSync(join(projRoot, ".gnomon", "skills", "verify.md"), "# Verify\n");
+    const cfg = loadConfig(projRoot);
+    const settings = resolveAudit(cfg);
+    const surface_hash = recomputeManifest(cfg.gnomonDir).surface_hash;
+
+    // Trail 1: reads AGENTS.md before editing src/a.ts, reads skill, touches test, fails edit on src/a.ts then recovers.
+    const t1 = new AuditTrail(settings, "trail-1");
+    t1.write("session_start", { surface_hash, mode: "task" });
+    t1.write("tool_call", { tool: "read", target: "AGENTS.md", bucket: "result" });
+    t1.write("tool_call", { tool: "read", target: ".gnomon/skills/verify.md", bucket: "result" });
+    t1.write("tool_call", { tool: "edit", target: "src/a.ts", bucket: "refusal" });
+    t1.write("tool_call", { tool: "edit", target: "src/a.ts", bucket: "result" });
+    t1.write("tool_call", { tool: "read", target: "tests/a.test.ts", bucket: "result" });
+    t1.write("session_end", { exit: 0 });
+
+    // Trail 2: edits AGENTS.md (doc_edits=1, NOT doc_reads), edits src/b.ts with no tests, blocked edit failure, undetermined bash failure.
+    const t2 = new AuditTrail(settings, "trail-2");
+    t2.write("session_start", { surface_hash, mode: "task" });
+    t2.write("tool_call", { tool: "edit", target: "AGENTS.md", bucket: "result" });
+    t2.write("tool_call", { tool: "edit", target: "src/b.ts", bucket: "result" });
+    t2.write("tool_call", { tool: "edit", target: "src/b.ts", bucket: "refusal" });
+    t2.write("tool_call", { tool: "bash", target: "", bucket: "apparatus_failure" });
+    t2.write("session_end", { exit: 1 });
+
+    const dp: DashboardProject = { id: "0123456789ab", root: projRoot, name: "gran", source: "here", exists: true, hasSurface: true };
+    const mv = measurementsView(dp) as {
+      granularity: {
+        governance_engagement: {
+          sessions_touching_code: number;
+          sessions_contract_first: number;
+          contract_engagement_rate: number | null;
+          doc_reads: number;
+          doc_edits: number;
+          source_edits: number;
+          skill_invocations: number;
+          provenance: string;
+          cannot_tell: string;
+        };
+        recovery: {
+          tool_failures: number;
+          recovered_failures: number;
+          blocked_failures: number;
+          undetermined_failures: number;
+          recovery_rate: number | null;
+          test_events: number;
+          sessions_editing_without_tests: number;
+          provenance: string;
+          cannot_tell: string;
+        };
+        cadence: {
+          freshness_confidence: string;
+          open_inbox_items: number;
+          open_proposals: number;
+          provenance: string;
+        };
+      };
+    };
+    const gv = mv.granularity.governance_engagement;
+    const rc = mv.granularity.recovery;
+    const cd = mv.granularity.cadence;
+    expect(gv.doc_reads).toBeGreaterThanOrEqual(2);
+    expect(gv.doc_edits).toBe(1);
+    expect(gv.source_edits).toBe(4);
+    expect(gv.sessions_touching_code).toBe(2);
+    expect(gv.sessions_contract_first).toBe(1);
+    expect(gv.contract_engagement_rate).toBe(0.5);
+    expect(gv.skill_invocations).toBe(1);
+    expect(gv.provenance).toBe("observed");
+    expect(gv.cannot_tell.length).toBeGreaterThan(10);
+
+    expect(rc.tool_failures).toBe(3);
+    expect(rc.recovered_failures).toBe(1);
+    expect(rc.blocked_failures).toBe(1);
+    expect(rc.undetermined_failures).toBe(1);
+    expect(rc.recovery_rate).toBe(0.5);
+    expect(rc.test_events).toBe(1);
+    expect(rc.sessions_editing_without_tests).toBe(1);
+    expect(rc.provenance).toBe("derived");
+    expect(rc.cannot_tell.length).toBeGreaterThan(10);
+
+    expect(["high", "medium", "low", "none"]).toContain(cd.freshness_confidence);
+    expect(cd.provenance).toBe("observed");
+    expect("score" in mv.granularity).toBe(false);
+    expect("composite_score" in mv.granularity).toBe(false);
+  });
+
+  it("discoverHarnessProjects decodes Claude Code & Cursor registries metadata-only without reading transcripts", () => {
+    const base = realpathSync(tmp("gnomon-dash-disc-"));
+    const claudeApp = join(base, "claude-my-app");
+    const cursorApp = join(base, "cursor-app");
+    mkdirSync(join(claudeApp, ".git"), { recursive: true });
+    mkdirSync(join(cursorApp, ".gnomon"), { recursive: true });
+
+    const claudeReg = join(base, "fake-claude-projects");
+    const encoded = claudeApp.replace(/^([A-Za-z]):[\\/]/, "$1--").replace(/[\\/]/g, "-");
+    const encodedDir = join(claudeReg, encoded);
+    mkdirSync(encodedDir, { recursive: true });
+    writeFileSync(join(encodedDir, "session-secret.jsonl"), '{"prompt":"SECRET_SENTINEL_NEVER_READ"}\n');
+
+    const cursorReg = join(base, "fake-cursor-storage");
+    const wsDir = join(cursorReg, "ws1");
+    mkdirSync(wsDir, { recursive: true });
+    const uriPath = cursorApp.replaceAll("\\", "/").replace(/^([A-Za-z]:)/, "/$1");
+    writeFileSync(join(wsDir, "workspace.json"), JSON.stringify({ folder: `file://${uriPath}` }));
+
+    const found = discoverHarnessProjects([], { claudeProjectsDir: claudeReg, cursorStorageDir: cursorReg });
+    const c = found.find((x) => x.name === "claude-my-app");
+    const k = found.find((x) => x.name === "cursor-app");
+    expect(c).toBeTruthy();
+    expect(c!.sources).toEqual(["claude-code"]);
+    expect(c!.has_git).toBe(true);
+    expect(c!.has_gnomon).toBe(false);
+    expect(c!.provenance).toBe("observed");
+    expect(c!.external_init_command).toContain("gnomon init --external");
+    expect(k).toBeTruthy();
+    expect(k!.sources).toEqual(["cursor"]);
+    expect(k!.has_gnomon).toBe(true);
+    expect(JSON.stringify(found)).not.toContain("SECRET_SENTINEL_NEVER_READ");
+  });
+
+  it("/api/setup includes discovered_projects array", async () => {
+    const res = await httpReq(d.port, `/api/setup?project=${P}`, { headers: { Authorization: `Bearer ${tok}` } });
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(Array.isArray(body.discovered_projects)).toBe(true);
   });
 
   it("/api/setup lists the harnesses detected in the project across all 6 supported hosts", async () => {
