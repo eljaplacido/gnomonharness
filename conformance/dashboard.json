@@ -30,7 +30,10 @@
     { "name": "security.test", "argv": ["security", "test", "--json", "--dir", "<dir>"], "state": "enabled", "confirm": "none" },
     { "name": "chaos.run", "argv": ["chaos", "--json"], "state": "enabled", "confirm": "none" },
     { "name": "compliance.run", "argv": ["compliance", "--json", "--dir", "<dir>"], "state": "enabled", "confirm": "none" },
-    { "name": "dataflow.run", "argv": ["compliance", "dataflow", "--json", "--dir", "<dir>"], "state": "enabled", "confirm": "none" }
+    { "name": "dataflow.run", "argv": ["compliance", "dataflow", "--json", "--dir", "<dir>"], "state": "enabled", "confirm": "none" },
+    { "name": "audit.health", "argv": ["audit", "health", "--json", "--dir", "<dir>"], "state": "enabled", "confirm": "none" },
+    { "name": "portfolio.scan", "argv": ["scan", "--json", "--roots", "<dir>"], "state": "enabled", "confirm": "none" },
+    { "name": "portfolio.harden", "argv": ["harden", "--apply", "--json", "--dir", "<dir>"], "state": "enabled", "confirm": "required" }
   ],
   "choices": ["model", "cloud_endpoint", "cloud_model", "cloud_key_env", "mode", "hybrid_control"],
   "confirm_status": 428,
@@ -40,6 +43,7 @@
     "api": [
       "GET /api/meta",
       "GET /api/projects",
+      "GET /api/portfolio",
       "GET /api/network",
       "GET /api/live",
       "GET /api/live/stream",
@@ -52,6 +56,7 @@
       "GET /api/p/<id>/trail?name=<trail>",
       "GET /api/p/<id>/governance",
       "GET /api/p/<id>/measurements",
+      "GET /api/p/<id>/health",
       "GET /api/p/<id>/contracts",
       "GET /api/p/<id>/lens?trail=<trail>",
       "GET /api/p/<id>/lens/run?name=<trail>",

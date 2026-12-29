@@ -50,7 +50,9 @@ import {
   verifyProject,
   type DashboardProject,
 } from "./dashboard_data.js";
+import { buildProjectHealthReport } from "./audit_health.js";
 import { lensView, lensRun } from "./dashboard_lens.js";
+import { planHardening, scanPortfolio } from "./portfolio.js";
 import { BrokerQueue, brokerFile, removeBrokerAdvert, sameSecret as sameBrokerSecret, view as brokerView, writeBrokerAdvert } from "./dashboard_broker.js";
 import {
   CHAT_TIMEOUT_MS,
@@ -118,6 +120,7 @@ export const DASHBOARD_ROUTES = {
   api: [
     "GET /api/meta",
     "GET /api/projects",
+    "GET /api/portfolio",
     "GET /api/network",
     "GET /api/live",
     "GET /api/live/stream",
@@ -130,6 +133,7 @@ export const DASHBOARD_ROUTES = {
     "GET /api/p/<id>/trail?name=<trail>",
     "GET /api/p/<id>/governance",
     "GET /api/p/<id>/measurements",
+    "GET /api/p/<id>/health",
     "GET /api/p/<id>/contracts",
     "GET /api/p/<id>/lens?trail=<trail>",
     "GET /api/p/<id>/lens/run?name=<trail>",
@@ -551,6 +555,23 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
           { digest: proposal.digest }
         );
       }
+      case "portfolio.harden": {
+        const proposal = planHardening(p.root, { noWrite: true });
+        if (proposal.edits.filter((e) => e.action === "update" || e.action === "create").length === 0) {
+          return fail(res, 422, proposal.notes[0] ?? "no hardening changes needed for this project", {
+            action: action.name,
+            proposal,
+          });
+        }
+        return ask(
+          { proposal },
+          [
+            `Applies hardening edits to .gnomon/ (${proposal.before_score}/100 -> projected ${proposal.projected_score}/100).`,
+            ...proposal.edits.map((e) => `[${e.action}] ${e.file}: ${e.summary}`),
+            "Validates with loadConfig + auditSurface after writing and rolls back on any fatal error.",
+          ]
+        );
+      }
       case "trust.grant":
       case "trust.revoke": {
         const hash = surfaceHashOf(p);
@@ -925,6 +946,11 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
       projects.forEach(refresh);
       return json(res, 200, { projects: projects.map((p) => projectOverview(p, { trustPath: opts.trustPath })) });
     }
+    if (req.method === "GET" && path === "/api/portfolio") {
+      projects.forEach(refresh);
+      const roots = projects.map((p) => p.root);
+      return json(res, 200, scanPortfolio(roots.length > 0 ? roots : [process.cwd()], { maxDepth: 0 }));
+    }
     if (req.method === "GET" && path === "/api/network") {
       projects.forEach(refresh);
       const local = collectLocalNetworkSnapshot({ projectRoots: projects.map((p) => p.root) });
@@ -1088,7 +1114,7 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
         key_store: keyStorePath(),
       });
     }
-    const m = /^\/api\/p\/([0-9a-f]{12})\/(surface|sessions|trail|governance|measurements|contracts|lens|lens\/run|inbox|proposals)$/.exec(path);
+    const m = /^\/api\/p\/([0-9a-f]{12})\/(surface|sessions|trail|governance|measurements|health|contracts|lens|lens\/run|inbox|proposals)$/.exec(path);
     if (req.method === "GET" && m) {
       const p = projectById(m[1]!);
       if (!p) return fail(res, 404, "no such project");
@@ -1107,6 +1133,8 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
           return json(res, 200, governanceView(p, t));
         case "measurements":
           return json(res, 200, measurementsView(p));
+        case "health":
+          return json(res, 200, buildProjectHealthReport(p.root));
         case "contracts":
           return json(res, 200, contractsView(p, { sourceRoot: opts.sourceRoot }));
         case "lens":

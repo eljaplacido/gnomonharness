@@ -316,4 +316,28 @@ describe("a sealed trail that grew afterwards", () => {
     writeFileSync(p, ["session_start", "session_end", "turn"].map((kind) => JSON.stringify({ kind })).join("\n") + "\n");
     expect(verifyTrail(p).after_seal).toBeUndefined();
   });
+
+  it("sealAbandonedTrail explicitly seals an intact unsealed trail and refuses invalid cases", async () => {
+    const { sealAbandonedTrail } = await import("./audit.js");
+    const unsealed = build("unsealed-ok", ["session_start", "tool_call", "turn"]);
+    const before = readFileSync(unsealed, "utf-8");
+    expect(() => sealAbandonedTrail(unsealed, { reason: "   " })).toThrow(/non-empty --reason/);
+    const res = sealAbandonedTrail(unsealed, { reason: "Killed during deploy", actor: "op-1" });
+    expect(res.actor).toBe("op-1");
+    expect(res.original_last_seq).toBe(2);
+    expect(res.original_last_kind).toBe("turn");
+    const after = readFileSync(unsealed, "utf-8");
+    expect(after.startsWith(before)).toBe(true);
+    const v = verifyTrail(unsealed);
+    expect(v.ok).toBe(true);
+    expect(v.sealed).toBe(true);
+    const last = JSON.parse(after.trim().split("\n").pop()!) as Record<string, unknown>;
+    expect(last.abandoned_seal).toBe(true);
+    expect(last.seal_reason).toBe("Killed during deploy");
+    expect(() => sealAbandonedTrail(unsealed, { reason: "again" })).toThrow(/already sealed/);
+
+    const broken = build("broken-trail", ["session_start", "turn"]);
+    writeFileSync(broken, readFileSync(broken, "utf-8").replace("turn", "tampered"));
+    expect(() => sealAbandonedTrail(broken, { reason: "nope" })).toThrow(/broken/);
+  });
 });

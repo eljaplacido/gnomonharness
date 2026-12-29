@@ -1872,6 +1872,9 @@ text only in `raw`.
 | `chaos.run` | `chaos --json` | `enabled`: isolated scratch-directory fault-injection suite | `none` |
 | `compliance.run` | `compliance --json --dir <dir>` | `enabled`: read-only compliance control report | `none` |
 | `dataflow.run` | `compliance dataflow --json --dir <dir>` | `enabled`: read-only destination & residency report (including `proxy = true` disclosure) | `none` |
+| `audit.health` | `audit health --json --dir <dir>` | `enabled`: read-only metadata-only project health & sensemaking summary (`gnomon.health/1`) | `none` |
+| `portfolio.scan` | `scan --json --roots <dir>` | `enabled`: read-only metadata-only portfolio & IDE scan (`gnomon.portfolio/1`) | `none` |
+| `portfolio.harden` | `harden --apply --json --dir <dir>` | `enabled`: applies OS-aware hardening edits after showing dry-run diff and validating via `loadConfig` + `auditSurface` | `required` |
 
 A state is `enabled` (runs now) or `planned` (shown, disabled, with the
 command it will run). Any action other than `audit.verify` and `doctor.scan`
@@ -6359,13 +6362,147 @@ Atomically commit records and the checkpoint, deduplicating by source, trail,
 sequence and hash. Do not advance on an error, a conflicting cursor, or a
 missing trail.
 
+## 68. Governed computer-use, browser origin boundaries & observation residency — `gnomon.computer_use/1`, `gnomon.observation_residency/1`
+
+Golden fixture: `conformance/computer_use.json`. Implementation:
+`packages/gnomon-core/src/computer_use.ts` (re-exported from `gnomon-core`).
+Policy section: `[computer_use]` in `.gnomon/policy.toml` (registered in
+`config.ts` schema validation).
+
+### 67.1 Computer-use & browser-bridge rules (`gnomon.computer_use/1`)
+
+All checks fail closed and emit a deterministic SHA-256 `auditDigest` without
+storing plaintext typed secrets (typed text is recorded as `len:<n>`):
+
+- `enabled = false` by default (`computer_use:disabled`).
+- `max_actions_per_turn` defaults to `25` (`computer_use:budget_exhausted`).
+- `DEFAULT_PROTECTED_APPS` (`1password`, `bitwarden`, `keepass`, `keepassxc`,
+  `keychain`, `keychain access`, `gnome-keyring`, `kwallet`, `polkit`, `sudo`)
+  plus `deny_apps` are always refused (`computer_use:protected_app`).
+- `allow_apps`, when non-empty, requires a matching `targetApp`
+  (`computer_use:app_not_allowed`).
+- **Authenticated host browser (BYOB):** calls with `authenticatedSession = true`
+  are refused unless `allow_authenticated_host_browser = true`
+  (`computer_use:host_browser_unapproved`).
+- **Origin boundaries:** `origin` must parse strictly as `http:` or `https:`
+  (`file:`, `chrome:`, `javascript:`, `data:`, and malformed URLs are refused
+  with `computer_use:invalid_origin`). `deny_origins` takes precedence over
+  `allow_origins` (`computer_use:origin_denied`). When `allow_origins` is
+  configured, a missing or non-matching `origin` is refused
+  (`computer_use:origin_not_allowed`). Rules with `://` require exact origin
+  match (scheme, host, port); hostname rules (with optional leading `*.`) match
+  only exact hostname or dot-separated subdomain (never suffix spoofs such as
+  `evil-corp.local` against `corp.local`).
+- Pointer actions check finite coordinate bounds (`computer_use:out_of_bounds`).
+- Raw secret-like typed inputs are refused (`computer_use:secret_input`).
+- When `require_observation_binding = true`, mutating actions must carry a
+  matching `expectedObservationHash` (`computer_use:observation_missing` /
+  `computer_use:observation_stale`).
+- Default approval mode is `"always"` (`computer_use:approval_always`);
+  `"on_input"` asks for mutating actions (`computer_use:approval_on_input`).
+
+### 67.2 Observation residency taint gate (`gnomon.observation_residency/1`)
+
+`evaluateObservationResidency(obs, target, surfaceHash)` gates whether a GUI or
+authenticated-browser observation may be sent to a model endpoint:
+
+- Untainted observations return `allow` (`observation_residency:untainted`).
+- Tainted observations sent to a genuine loopback endpoint
+  (`endpointLocality === "loopback"` and `!endpointForwardsOffMachine`) return
+  `allow` (`observation_residency:local_model_ok`).
+- Remote cloud endpoints, private/LAN hosts, and loopback proxies that declare
+  `proxy = true` or a forwarding `region` are treated as **off-machine**:
+  - Default `observation_taint_policy = "local_only"` returns `deny`
+    (`observation_residency:tainted_off_machine_blocked`).
+  - `"warn_cloud"` returns `ask`
+    (`observation_residency:tainted_cloud_confirm`) only after verifying
+    `[compliance] allowed_regions`.
+  - `"allow"` returns `allow`
+    (`observation_residency:explicitly_allowed`) only after verifying
+    `[compliance] allowed_regions`.
+- `[compliance] allowed_regions` supremacy: whenever `allowedRegions` is
+  configured, neither `"warn_cloud"` nor `"allow"` may admit an endpoint with a
+  missing or disallowed region (`observation_residency:region_refused`).
+
 **Fixture:** `conformance/audit_export_summary.json`; `audit_export_core.test.ts`,
 `audit_export_cmd.test.ts`, `audit_export_otlp.test.ts`, `audit_export_security.test.ts`
 and `audit_export_resume.test.ts` exercise the interface and real CLI resume path.
 
 ---
 
-## 67. Open Engine Telemetry Protocol (ETP v1) — `EngineSignalFrame`, cache-priority & session release
+## 67. Project health and sensemaking — `gnomon audit health`, `gnomon.health/1`, `v: 1`
+
+`gnomon audit health [--last <n>] [--json]` (and its read-only Dashboard mirror
+`GET /api/p/<id>/health` plus action `audit.health`) projects verified audit
+trails into five metadata-only sensemaking dimensions for both humans and
+external middleware (such as `rihmastoai` or SIEM/cockpit portals):
+
+1. `rework_and_hotspots` — distinct edited files, files with `>= 3` writes,
+   repeated within-session reads (proxy for context loss), and top 5 file hotspots.
+2. `recovery_and_verification` — mutating sessions with passing post-write
+   `[verify]`, targeted tool-failure recovery (untargeted `bash` failures are
+   reported under `undetermined_failures` and excluded from the denominator).
+3. `context_and_efficiency` — observed `cache_hit_rate`, compaction events,
+   stall signals, `think_cap` hits, `cumulative_drift` findings, and top skills.
+4. `governance_and_integrity` — verified/broken/unsealed chains, distinct
+   `surface_hash` values, three-state `contract_status` / `verify_declared`
+   (`present | absent | unknown`), refusal rate, and per-host guarded sessions.
+5. `brownfield_and_next_actions` — `git_dirty_files` (`null` outside git) and
+   ranked plain-language `findings[]` (`action_needed | watch | info`) naming
+   cause, recommended action, and CLI command.
+
+**Metadata-only & honest-null rules.** Prompts, model responses, tool results,
+and file contents are never emitted, even on `record = "full"` trails. Every
+ratio gauge carries `provenance: "observed" | "derived" | "proxy"` on the wire
+and returns `value: null` (never `0`) when its denominator is `0`.
+
+**Exit codes:** `0` (`clean`: `ok`, `watch`, or `unknown`), `2` (`finding`:
+`action_needed`, such as a broken audit chain, high-severity scan finding, or
+low verification/recovery rate), `10` (`couldNotRun`: bad flags or unreadable input).
+
+**Fixture:** `conformance/health.json`; pinned by `packages/gnomon-cli/src/audit_health.test.ts` and `packages/gnomon-cli/src/dashboard.test.ts`.
+
+---
+
+## 69. Portfolio scan (`gnomon.portfolio/1`), hardening proposals & abandoned-trail sealing
+
+### `gnomon scan` (`gnomon.portfolio/1`)
+
+Read-only, metadata-only local portfolio and IDE scanner. Never emits source
+code, prompts, diffs, or secrets.
+
+- Classifications: `active_code`, `dormant_code`, `non_code`.
+- Six-dimension 100-point rubric caps: `V` (20, verify & surface), `C` (20,
+  containment), `G` (20, governance & guards), `A` (15, audit & attestation),
+  `L` (15, learning & trials), `F` (10, fleet & compliance).
+- Reports `uncommitted_surface_drift`, `dirty_surface_files`, `trails_total`,
+  `trails_unsealed`, `unsealed_stems`, installed hooks, and `coexisting_hooks`
+  with execution order relative to Gnomon (`before_gnomon`, `after_gnomon`,
+  `same_entry`, `no_gnomon`).
+- **Fixture:** `conformance/portfolio.json`.
+
+### `gnomon harden` (`gnomon.harden_proposal/1`)
+
+Proposal-driven remediation over a project surface. Dry-run by default: writes
+an inert `proposal.json` under `.gnomon-proposals/` without modifying
+`.gnomon/`. On Linux/macOS it proposes `exec = "os"` and `reads = "scoped"`; on
+Windows it emits manual Docker/WSL2 guidance. `[compliance] allowed_regions` is
+proposed only when `compliance dataflow` reports zero remote undeclared
+endpoints. `--apply` writes the edits, validates via `loadConfig` +
+`auditSurface`, and rolls back cleanly on any fatal error.
+
+### `gnomon audit seal`
+
+Explicit human-authored recovery for intact, unsealed trails whose writer was
+killed or crashed. Appends a chained `session_end` record carrying
+`abandoned_seal: true`, `seal_reason`, `sealed_by`, `recovered_at`,
+`original_last_seq`, and `original_last_kind`. Never rewrites prior records,
+and refuses empty `--reason`, missing/empty trails, broken chains,
+already-sealed trails, and trails with a live writer lock.
+
+---
+
+## 70. Open Engine Telemetry Protocol (ETP v1) — `EngineSignalFrame`, cache-priority & session release
 
 ETP v1 is the vendor-neutral HTTP wire contract between `gnomon-core` and any
 local/private inference engine or gateway (such as Augur, llama.cpp, vLLM,
@@ -6406,4 +6543,3 @@ header names (`authorization`, `x-api-key`, `cookie`, `set-cookie`,
   `uncached_prefill_tokens`, `ttft_ms`, `decode_tps`.
 - **Level 0 (harness intrinsic):** `edit_retries`, `verify_failed`,
   `deadline_share`.
-

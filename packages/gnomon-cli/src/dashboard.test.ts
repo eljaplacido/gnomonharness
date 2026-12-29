@@ -140,7 +140,7 @@ const FAKE_DIGEST = "d".repeat(64);
  * runs the way their --json contracts say, and leaves a `marker` for anything
  * else, which the tests assert never appears.
  */
-function writeFakeCli(dir: string, help = ["setup", "doctor", "key", "endpoint", "trust", "check", "dashboard", "launch", "init", "guard", "security", "chaos", "compliance"]) {
+function writeFakeCli(dir: string, help = ["setup", "doctor", "key", "endpoint", "trust", "check", "dashboard", "launch", "init", "guard", "security", "chaos", "compliance", "audit"]) {
   const entry = join(dir, "fake-gnomon.mjs");
   const log = join(dir, "spawns.jsonl");
   const marker = join(dir, "spawned-something-else");
@@ -161,6 +161,7 @@ if (a[0] === "doctor") { out({ schema: "gnomon.doctor/1", os: "testos", cwd: pro
 if (a[0] === "security") { out({ schema: "gnomon.security_test/1", passed: 68, total: 68, not_covered: [], exit: 0 }); process.exit(0); }
 if (a[0] === "chaos") { out({ schema: "gnomon.chaos/1", faults: 20, faults_announced: 20, cases: 37, cases_fired: 37, silent_failures: 0, exit: 0 }); process.exit(0); }
 if (a[0] === "compliance") { out(a[1] === "dataflow" ? { schema: "gnomon.dataflow/2", destinations: [], exit: 0 } : { schema: "gnomon.compliance/1", controls: [], exit: 0 }); process.exit(0); }
+if (a[0] === "audit" && a[1] === "health") { out({ schema: "gnomon.health/1", overall_status: "unknown", metadata_only: true, exit: 0 }); process.exit(0); }
 if (a[0] === "setup") {
   const tag = flag("--pull") || flag("--model");
   const r = { schema: "gnomon.setup/1", dir: flag("--dir"), catalog: { as_of: "2026-11", label: "test" }, local: tag ? { tag, runtime: "ollama", installed: true, small: tag } : null,
@@ -993,12 +994,25 @@ describe("actions: each one is a gnomon command, and one that changes anything a
       ["chaos.run", ["chaos", "--json"]],
       ["compliance.run", ["compliance", "--json", "--dir", root]],
       ["dataflow.run", ["compliance", "dataflow", "--json", "--dir", root]],
+      ["audit.health", ["audit", "health", "--json", "--dir", root]],
     ] as Array<[string, string[]]>) {
       expect((await post(name, { project: P, rev: "HEAD" })).status, name).toBe(400);
       const r = await post(name, { project: P });
       expect(r.status, `${name}: ${r.raw}`).toBe(200);
       expect(last().argv, name).toEqual(argv);
     }
+  });
+
+  it("/api/p/<id>/health returns metadata-only gnomon.health/1 report", async () => {
+    const res = await httpReq(d.port, `/api/p/${P}/health`, { headers: { Authorization: `Bearer ${tok}` } });
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.schema).toBe("gnomon.health/1");
+    expect(body.metadata_only).toBe(true);
+    expect(body.rework_and_hotspots.rework_rate.provenance).toBe("derived");
+    expect(body.rework_and_hotspots.reread_ratio.provenance).toBe("proxy");
+    expect(body.context_and_efficiency.cache_hit_rate.provenance).toBe("observed");
+    expect(Array.isArray(body.brownfield_and_next_actions.findings)).toBe(true);
   });
 
   it("/api/p/<id>/governance includes declared mcp_servers and proxy_endpoints", async () => {
@@ -1088,7 +1102,7 @@ describe("the dashboard contract (CONTRACTS §17, conformance/dashboard.json)", 
 
   it("an action that writes, downloads or may spend asks first; only reads and runs-with-no-effect do not", () => {
     const unconfirmed = DASHBOARD_ACTIONS.filter((a) => a.state === "enabled" && a.confirm === "none").map((a) => a.name);
-    expect(unconfirmed).toEqual(["audit.verify", "doctor.scan", "setup.plan", "setup.speed_check", "check.run", "security.test", "chaos.run", "compliance.run", "dataflow.run"]);
+    expect(unconfirmed).toEqual(["audit.verify", "doctor.scan", "setup.plan", "setup.speed_check", "check.run", "security.test", "chaos.run", "compliance.run", "dataflow.run", "audit.health", "portfolio.scan"]);
     // None of those carries --yes, a download, a key or a trust change.
     for (const a of DASHBOARD_ACTIONS.filter((x) => x.confirm === "none")) {
       expect(a.argv, a.name).not.toContain("--yes");

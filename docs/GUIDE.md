@@ -2063,6 +2063,35 @@ safe.bareRepository explicit`, is [THREAT-MODEL-EXEC.md](THREAT-MODEL-EXEC.md);
 kernel and docker-runtime escapes are outside it. The control that binds
 everyone is branch protection on the remote.
 
+#### Browser automation, host browsers, and extensions
+
+gnomon does **not** ship or require a browser extension. If a website, message,
+or package asks you to install a "gnomon Chrome extension", do not install it.
+
+Browser automation stays outside the zero-dependency core behind an external
+MCP server (for example a Playwright/CDP MCP client) or companion middleware
+such as Rihmasto, governed by fail-closed `[computer_use]` policy rules
+([CONTRACTS.md §67](CONTRACTS.md)):
+
+```toml
+# .gnomon/policy.toml — optional, fail-closed browser / GUI contract
+[computer_use]
+enabled = false
+approval = "always"
+allow_authenticated_host_browser = false
+observation_taint_policy = "local_only"
+allow_origins = ["localhost"]
+deny_origins = ["admin.example.com"]
+require_observation_binding = true
+```
+
+Authenticated host-browser (BYOB) reuse is disabled by default because live
+cookies widen the indirect prompt-injection blast radius. Tainted GUI or
+authenticated-browser observations default to `observation_taint_policy =
+"local_only"`, which refuses cloud endpoints, LAN hosts, and loopback proxies
+that forward off-machine (`proxy = true` or a declared `region`). Neither
+`"warn_cloud"` nor `"allow"` can bypass `[compliance] allowed_regions`.
+
 ### 7.7 Team use
 
 1. **Commit `.gnomon/` and `.gitattributes`.** `init` adds
@@ -3407,6 +3436,22 @@ and stop and report at any failure. Do not improvise around a failed step.
   code, the `[verify]` result and the audit trail.
 
 ---
+
+## 12. Portfolio scan, hardening proposals & abandoned-trail sealing
+
+- **`gnomon scan [--json] [--roots <dir1,dir2>] [--depth <n>] [roots...]`** — read-only,
+  metadata-only portfolio and IDE scanner emitting `gnomon.portfolio/1`. Classifies projects
+  (`active_code`, `dormant_code`, `non_code`), scores the 6-dimension 100-point rubric
+  (`V·C·G·A·L·F`), flags uncommitted `.gnomon/` drift and unsealed audit trails, and reports
+  detected IDE configs and coexisting hooks.
+- **`gnomon harden [--dir <path>] [--dry-run|--apply] [--external] [--region <code>]`** —
+  writes an inert hardening proposal under `.gnomon-proposals/` by default (OS-aware containment,
+  `readonly_bash = "allow"`, dataflow-gated residency, and OS-safe smoke trial). Pass `--apply`
+  to apply and validate (rolls back cleanly on any fatal finding).
+- **`gnomon audit seal --trail <stem-or-path> --reason "<why>" [--actor <who>]`** — appends a
+  chained `session_end` record marked `abandoned_seal: true` to an intact, unsealed trail so
+  `gnomon audit export` can succeed without rewriting history. Refuses empty reasons, broken
+  chains, already-sealed trails, and trails with a live lock.
 
 ## Appendix A: how this guide was verified
 

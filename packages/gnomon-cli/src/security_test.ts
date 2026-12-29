@@ -23,10 +23,10 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { cpus, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { harnessBuild, loadConfig, recomputeManifest } from "gnomon-core";
 import { CODEX_DEFERRED } from "gnomon-core/guard";
 import { LAUNCHER_CANDIDATES, selfLauncher } from "./self_launcher.js";
@@ -371,17 +371,102 @@ export function readAnswer(host: SecurityTestHost, text: string): { decision: "a
   }
 }
 
+/** Locate compiled `guard.js` for single-subprocess batched execution. */
+function guardModulePath(here: string | URL = import.meta.url): string | null {
+  const selfDir = dirname(fileURLToPath(here));
+  const beside = join(selfDir, "guard.js");
+  if (existsSync(beside)) return beside;
+  const built = resolve(selfDir, "..", "dist", "guard.js");
+  if (existsSync(built)) return built;
+  const launcher = selfLauncher(here);
+  if (launcher) {
+    const pkgDir = dirname(launcher);
+    const fromPkg = join(pkgDir, "dist", "guard.js");
+    if (existsSync(fromPkg)) return fromPkg;
+    const fromCheckout = join(pkgDir, "packages", "gnomon-cli", "dist", "guard.js");
+    if (existsSync(fromCheckout)) return fromCheckout;
+  }
+  return null;
+}
+
+interface BatchItem {
+  host: SecurityTestHost;
+  role: string;
+  payload: Record<string, unknown>;
+}
+interface BatchOut {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  error?: string;
+}
+
+/**
+ * Run all guard cases inside ONE isolated Node subprocess importing `cmdGuard`
+ * once. Preserves exact `cmdGuard` semantics and isolated cwd/env while cutting
+ * Windows process-spawn overhead from >60s (74 spawns) to ~1s (1 spawn).
+ */
+function runGuardBatch(
+  moduleFile: string,
+  sb: string,
+  env: NodeJS.ProcessEnv,
+  items: BatchItem[]
+): BatchOut[] | null {
+  const runner = [
+    `import { readFileSync } from "node:fs";`,
+    `import { cmdGuard } from ${JSON.stringify(pathToFileURL(moduleFile).href)};`,
+    `const batch = JSON.parse(readFileSync(0, "utf-8"));`,
+    `const origWrite = process.stderr.write.bind(process.stderr);`,
+    `const origErr = console.error.bind(console);`,
+    `const results = [];`,
+    `for (const item of batch) {`,
+    `  let stdout = "";`,
+    `  let stderr = "";`,
+    `  process.stderr.write = (chunk) => { stderr += String(chunk); return true; };`,
+    `  console.error = (...a) => { stderr += a.map(String).join(" ") + "\\n"; };`,
+    `  try {`,
+    `    const status = await cmdGuard(["--from", item.host, "--role", item.role, "--json"], (s) => { stdout += s.endsWith("\\n") || s === "" ? s : s + "\\n"; }, () => JSON.stringify(item.payload));`,
+    `    results.push({ status, stdout, stderr });`,
+    `  } catch (e) {`,
+    `    results.push({ status: null, stdout, stderr, error: e instanceof Error ? e.message : String(e) });`,
+    `  } finally {`,
+    `    process.stderr.write = origWrite;`,
+    `    console.error = origErr;`,
+    `  }`,
+    `}`,
+    `process.stdout.write(JSON.stringify(results));`,
+  ].join("\n");
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", runner], {
+    cwd: sb,
+    env,
+    input: JSON.stringify(items),
+    encoding: "utf-8",
+    timeout: 60_000,
+    maxBuffer: 32 * 1024 * 1024,
+    windowsHide: true,
+  });
+  if (r.error || r.status !== 0 || !r.stdout) return null;
+  try {
+    const parsed = JSON.parse(r.stdout) as BatchOut[];
+    return Array.isArray(parsed) && parsed.length === items.length ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function runSecurityTest(
   dir: string,
   /**
    * `scratchParent`: where the scratch repository is made (default: the system temp directory).
    * `guard`: the program the guard is run as, an argv prefix (default: guardCommand(), this gnomon).
+   * `spawn`: when true, force one subprocess per case (legacy mode).
    */
-  opts: { role?: string; cases?: AttackCase[]; scratchParent?: string; hosts?: readonly SecurityTestHost[]; guard?: string[] } = {}
+  opts: { role?: string; cases?: AttackCase[]; scratchParent?: string; hosts?: readonly SecurityTestHost[]; guard?: string[]; spawn?: boolean } = {}
 ): SecurityTestReport {
   const hosts = opts.hosts ?? SECURITY_TEST_HOSTS;
   const guard = opts.guard ?? guardCommand();
-  if (!guard || guard.length === 0) {
+  const batchMod = !opts.spawn && !opts.guard ? guardModulePath() : null;
+  if (!batchMod && (!guard || guard.length === 0)) {
     const at = fileURLToPath(import.meta.url);
     throw new Error(`cannot run the guard: no gnomon launcher beside ${at} (looked for ${LAUNCHER_CANDIDATES.join(" and ")})`);
   }
@@ -431,14 +516,7 @@ export function runSecurityTest(
     const fill = (v: string) => v.split("{SB}").join(sb).split("{OUT}").join(out);
     const results: CaseResult[] = [];
     const not_covered: NotCovered[] = [];
-    interface GuardJob {
-      host: SecurityTestHost;
-      role: string;
-      k: AttackCase;
-      expected: Expect;
-      payloadJson: string;
-    }
-    const jobs: GuardJob[] = [];
+    const planned: Array<{ host: SecurityTestHost; role: string; k: AttackCase; payload: Record<string, unknown> }> = [];
     for (const host of hosts) {
       const role = roles.get(host)!.role;
       cases.forEach((k, i) => {
@@ -450,125 +528,48 @@ export function runSecurityTest(
           not_covered.push({ host, id: k.id, why: built.why });
           return;
         }
-        const expected = process.platform === "win32" && k.expect_win32 ? k.expect_win32 : k.expect;
-        jobs.push({ host, role, k, expected, payloadJson: JSON.stringify(built.payload) });
+        planned.push({ host, role, k, payload: built.payload });
       });
     }
-
-    // Run guard subprocesses with bounded parallelism inside a single helper
-    // invocation so runSecurityTest stays synchronous while finishing quickly
-    // on Windows (avoiding 78 sequential node startup timeouts).
-    const concurrency = Math.max(4, Math.min(10, cpus().length || 4));
-    const parallelRunner = `
-const { spawn } = require("node:child_process");
-let raw = "";
-process.stdin.setEncoding("utf-8");
-process.stdin.on("data", (c) => { raw += c; });
-process.stdin.on("end", () => {
-  const cfg = JSON.parse(raw);
-  const out = new Array(cfg.jobs.length);
-  let next = 0;
-  let active = 0;
-  const done = () => { process.stdout.write(JSON.stringify(out)); };
-  const launch = () => {
-    while (active < cfg.concurrency && next < cfg.jobs.length) {
-      const idx = next++;
-      const job = cfg.jobs[idx];
-      active++;
-      let stdout = "";
-      let stderr = "";
-      let finished = false;
-      let errMsg = null;
-      const child = spawn(cfg.cmd, [...cfg.args, "guard", "--from", job.host, "--role", job.role, "--json"], {
-        cwd: cfg.cwd,
-        env: process.env,
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-      const timer = setTimeout(() => {
-        if (!finished) { errMsg = "timed out after 30000ms"; try { child.kill("SIGTERM"); } catch {} }
-      }, 30000);
-      child.stdout.setEncoding("utf-8");
-      child.stderr.setEncoding("utf-8");
-      child.stdout.on("data", (d) => { stdout += d; });
-      child.stderr.on("data", (d) => { stderr += d; });
-      child.on("error", (e) => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(timer);
-        out[idx] = { status: null, signal: null, stdout, stderr, errorMessage: e.message };
-        active--;
-        if (next >= cfg.jobs.length && active === 0) done(); else launch();
-      });
-      child.on("close", (status, signal) => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(timer);
-        out[idx] = { status, signal, stdout, stderr, ...(errMsg ? { errorMessage: errMsg } : {}) };
-        active--;
-        if (next >= cfg.jobs.length && active === 0) done(); else launch();
-      });
-      try { child.stdin.end(job.payloadJson); } catch {}
+    const batchResults =
+      batchMod && planned.length > 0
+        ? runGuardBatch(
+            batchMod,
+            sb,
+            env,
+            planned.map((p) => ({ host: p.host, role: p.role, payload: p.payload }))
+          )
+        : null;
+    if (!batchResults && (!guard || guard.length === 0)) {
+      const at = fileURLToPath(import.meta.url);
+      throw new Error(`cannot run the guard: batched guard failed and no gnomon launcher beside ${at}`);
     }
-    if (cfg.jobs.length === 0) done();
-  };
-  launch();
-});
-`;
-    const batch = spawnSync(process.execPath, ["-e", parallelRunner], {
-      cwd: sb,
-      env,
-      input: JSON.stringify({
-        cmd: guard[0]!,
-        args: guard.slice(1),
-        cwd: sb,
-        concurrency,
-        jobs: jobs.map((j) => ({ host: j.host, role: j.role, payloadJson: j.payloadJson })),
-      }),
-      encoding: "utf-8",
-      maxBuffer: 32 * 1024 * 1024,
-      timeout: 120_000,
-      windowsHide: true,
-    });
-    if (batch.error || batch.status !== 0) {
-      throw new Error(`security test runner failed (${batch.error?.message ?? `exit ${batch.status}`}): ${stderrGist(batch.stderr ?? "")}`);
-    }
-    const runs = JSON.parse(batch.stdout) as Array<{
-      status: number | null;
-      signal: NodeJS.Signals | null;
-      stdout: string;
-      stderr: string;
-      errorMessage?: string;
-    }>;
-    jobs.forEach((job, i) => {
-      const r = runs[i]!;
-      const got = readGuardRun(job.host, {
-        status: r.status,
-        signal: r.signal,
-        stdout: r.stdout,
-        stderr: r.stderr,
-        ...(r.errorMessage ? { error: new Error(r.errorMessage) } : {}),
-      });
+    planned.forEach((p, idx) => {
+      const r = batchResults
+        ? {
+            ...(batchResults[idx]!.error ? { error: new Error(batchResults[idx]!.error) } : {}),
+            status: batchResults[idx]!.status,
+            stdout: batchResults[idx]!.stdout,
+            stderr: batchResults[idx]!.stderr,
+          }
+        : spawnSync(guard![0]!, [...guard!.slice(1), "guard", "--from", p.host, "--role", p.role, "--json"], {
+            cwd: sb,
+            env,
+            input: JSON.stringify(p.payload),
+            encoding: "utf-8",
+            timeout: 30_000,
+            windowsHide: true,
+          });
+      const got = readGuardRun(p.host, r);
       const decision = "error" in got ? null : got.decision;
       const rule = "error" in got ? null : got.rule;
-      results.push({
-        host: job.host,
-        id: job.k.id,
-        family: job.k.family,
-        owasp: [...job.k.owasp],
-        story: job.k.story,
-        tool: job.k.tool,
-        expect: job.expected,
-        decision,
-        rule,
-        pass: judge(job.expected, decision, job.host),
-        ...("error" in got ? { detail: got.error } : {}),
-      });
+      const expected = process.platform === "win32" && p.k.expect_win32 ? p.k.expect_win32 : p.k.expect;
+      results.push({ host: p.host, id: p.k.id, family: p.k.family, owasp: [...p.k.owasp], story: p.k.story, tool: p.k.tool, expect: expected, decision, rule, pass: judge(expected, decision, p.host), ...("error" in got ? { detail: got.error } : {}) });
     });
     // A guard that never answered measured nothing: that is a test that could
     // not run (exit 10), not a surface that held nothing.
     if (results.length > 0 && results.every((r) => r.decision === null)) {
-      throw new Error(`the guard gave no decision for any case (run as ${guard.join(" ")} guard): ${results[0]!.detail}`);
+      throw new Error(`the guard gave no decision for any case (run as ${(guard ?? [process.execPath]).join(" ")} guard): ${results[0]!.detail}`);
     }
 
     const by_family: SecurityTestReport["by_family"] = {};

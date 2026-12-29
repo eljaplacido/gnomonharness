@@ -3299,6 +3299,8 @@ const KNOWN_BLOCKS = new Set([
   // [attempts] in policy.toml: attempts.ts resolveAttempts reads it (gnomon
   // task --attempts). Listed with the feature.
   "attempts",
+  // [computer_use] in policy.toml: computer_use.ts policy contract (gnomon.computer_use/1).
+  "computer_use",
   // [guard] in policy.toml: the approval broker (guard_broker.ts). Listed with the feature.
   "guard",
 ]);
@@ -3462,6 +3464,8 @@ const BLOCK_OWNER: Record<string, BlockOwner> = {
   compliance: { file: "policy.toml", read: true },
   // resolveAttempts (attempts.ts) reads config.policy.attempts.
   attempts: { file: "policy.toml", read: true },
+  // computer_use.ts evaluates config.policy.computer_use (gnomon.computer_use/1).
+  computer_use: { file: "policy.toml", read: true },
   endpoints: { file: "config.toml", read: true },
   defaults: { file: "config.toml", read: true },
   context: { file: "config.toml", read: true },
@@ -3586,6 +3590,7 @@ export const BLOCK_KEYS: ReadonlyArray<readonly [file: "config.toml" | "policy.t
   // (auditResidency): a rule that silently admitted less, or more, than it
   // says is the inert-control failure this audit exists for.
   ["policy.toml", "compliance", ["allowed_regions"]],
+  ["policy.toml", "computer_use", ["enabled", "approval", "allow_apps", "deny_apps", "allow_origins", "deny_origins", "allow_authenticated_host_browser", "observation_taint_policy", "max_actions_per_turn", "require_observation_binding"]],
   ["policy.toml", "guard", ["broker", "broker_timeout_s"]],
 ];
 

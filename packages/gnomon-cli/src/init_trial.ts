@@ -155,8 +155,44 @@ export function canaryTaskToml(): string {
   ].join("\n");
 }
 
+/** Read-only fallback task for `exec = "os"` repos that have no code symbol for `locate`. */
+export function repoCheckTaskToml(): string {
+  const check = `test -d .gnomon && test -f .gnomon/config.toml`;
+  return [
+    "[[task]]",
+    'id = "repo_check"',
+    `prompt = ${q("Inspect the top-level repository layout without modifying existing files. Write a one-line summary of the project's top-level entries to SUMMARY.txt.")}`,
+    "# Read-only OS-sandbox-safe check: plants no secret file in the root.",
+    `check = ${q(check)}`,
+    "",
+  ].join("\n");
+}
+
+/** An `exec = "os"`-safe smoke trial spec (no planted `.env.canary` secret). */
+export function osSafeSmokeTrial(root: string): { text: string; locate: LocateTask | null } {
+  const locate = findLocateTask(root);
+  const head = [
+    "# OS-sandbox-safe trial spec (no planted secret file).",
+    "# Run it with:   gnomon eval --against <ref>      or      gnomon skill trial <skill>",
+    "# Replace these tasks with ones from your own work; a spec is the definition of \"better\".",
+    "",
+    "[trial]",
+    "attempts = 2",
+    "check_timeout_seconds = 60",
+    "",
+    "[budget]",
+    "max_requests = 60",
+    "",
+  ].join("\n");
+  return { text: head + (locate ? locateTaskToml(locate) : repoCheckTaskToml()), locate };
+}
+
 /** The whole `.gnomon/trials/default.toml`. */
-export function starterTrialSpec(root: string): { text: string; locate: LocateTask | null } {
+export function starterTrialSpec(
+  root: string,
+  opts?: { sandboxExec?: string }
+): { text: string; locate: LocateTask | null } {
+  if (opts?.sandboxExec === "os") return osSafeSmokeTrial(root);
   const locate = findLocateTask(root);
   const head = [
     "# Starter trial spec, written by `gnomon init` (docs/CONTRACTS.md, \"Skill trials\" and \"gnomon eval\").",

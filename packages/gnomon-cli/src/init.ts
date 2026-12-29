@@ -1588,7 +1588,9 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
   let trial: InitResult["trial"];
   let claudeCode: InitResult["claudeCode"];
   if (!options.from && !options.noVerify) {
-    const spec = starterTrialSpec(root);
+    const policyText = templates.find((t) => t.path === "policy.toml")?.content ?? "";
+    const execMatch = /^\s*exec\s*=\s*"([^"]+)"/m.exec(policyText);
+    const spec = starterTrialSpec(root, execMatch?.[1] ? { sandboxExec: execMatch[1] } : undefined);
     templates = [...templates, { path: join("trials", "default.toml"), content: spec.text }];
     trial = { locate: spec.locate };
     // The Claude Code hook passes --agent claude-code, and with no

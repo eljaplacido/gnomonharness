@@ -131,6 +131,7 @@ function buildItems(ex) {
   act("Actions", "Run security tests", "security.test", {}, { needsSurface: true });
   act("Actions", "Run compliance report", "compliance.run", {}, { needsSurface: true });
   act("Actions", "Inspect dataflow residency", "dataflow.run", {}, { needsSurface: true });
+  act("Actions", "Run project health summary", "audit.health", {}, { needsSurface: true });
   act("Actions", "Run chaos fault-injection suite", "chaos.run", {});
   act("Actions", "Run a check against HEAD~1", "check.run", { rev: "HEAD~1" }, { needsSurface: true });
   act("Actions", "Trust this surface…", "trust.grant", {}, { needsSurface: true });
