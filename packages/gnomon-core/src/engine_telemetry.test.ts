@@ -126,9 +126,16 @@ describe("generic engine telemetry & KV-pressure compaction", () => {
   it("captures SSE engine telemetry into model_calls/audit, sends x-session-id on local endpoints, and compacts on KV pressure", async () => {
     const seenSessionHeaders: Array<string | undefined> = [];
     const seenClientSessionIds: Array<string | undefined> = [];
+    const deletedSessions: string[] = [];
     let callIdx = 0;
 
     const server = http.createServer((req, res) => {
+      if (req.method === "DELETE" && req.url?.startsWith("/v1/sessions/")) {
+        deletedSessions.push(req.url);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
       seenSessionHeaders.push(req.headers["x-augur-session-id"] as string | undefined);
       seenClientSessionIds.push(req.headers["x-session-id"] as string | undefined);
       req.resume();
@@ -219,6 +226,7 @@ describe("generic engine telemetry & KV-pressure compaction", () => {
     expect(seenClientSessionIds[0]).toBeTruthy();
     expect(seenClientSessionIds).toEqual([seenClientSessionIds[0], seenClientSessionIds[0], seenClientSessionIds[0]]);
     expect(seenSessionHeaders).toEqual([undefined, "aug-sess-77", "aug-sess-77"]);
+    expect(deletedSessions).toEqual(["/v1/sessions/aug-sess-77"]);
     // Telemetry persisted on model_calls received records.
     const recv = rec.volatile?.model_calls;
     expect(recv?.calls[0]?.engine_telemetry?.["x-augur-session-id"]).toBe("aug-sess-77");

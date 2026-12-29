@@ -242,6 +242,34 @@ export function pruneVisionFrames(
  * Pure apart from the in-place rewrite: the same list, metadata and numbers
  * give the same batch on every machine.
  */
+/** Keep-scoring tiers for observations. */
+export type KeepTier = "high" | "medium" | "low";
+
+const HIGH_KEEP_SCORE_RE =
+  /^exit:\s*(?:-[1-9]|[1-9])|\b(?:Traceback \(most recent call last\)|AssertionError|FAILED\b|error\[E\d+\]|error TS\d+|SyntaxError:|ReferenceError:|TypeError:|panic!)|^@@\s+-\d+/m;
+const LOW_KEEP_TOOL_RE = /^(?:ls|glob|find|git_status|list_dir)$/i;
+const LOW_KEEP_CONTENT_RE = /^exit:\s*0\s*\nstdout:\s*(?:On branch |nothing to commit|\.\.?\/)/m;
+
+/**
+ * Score how strongly a tool observation should be retained during tail
+ * compaction or observation masking (`keep`-scored retention).
+ */
+export function scoreObservationKeep(
+  content: string,
+  toolName?: string,
+  superseded = false
+): { tier: KeepTier; score: number } {
+  if (superseded) return { tier: "low", score: 0.1 };
+  if (toolName === "task" || toolName === "todo" || toolName === "note") {
+    return { tier: "high", score: 0.99 };
+  }
+  if (HIGH_KEEP_SCORE_RE.test(content)) return { tier: "high", score: 0.95 };
+  if (toolName && LOW_KEEP_TOOL_RE.test(toolName)) return { tier: "low", score: 0.15 };
+  if (LOW_KEEP_CONTENT_RE.test(content)) return { tier: "low", score: 0.2 };
+  if (toolName === "edit" || toolName === "write") return { tier: "high", score: 0.85 };
+  return { tier: "medium", score: 0.55 };
+}
+
 export function maskObservations(
   working: ChatMessage[],
   meta: WeakMap<ChatMessage, ObservationMeta>,
@@ -264,7 +292,20 @@ export function maskObservations(
   });
   const recent = new Set(spec.keep_last > 0 ? toolAt.slice(-spec.keep_last) : []);
 
-  const eligible: Array<{ i: number; placeholder: string; saved: number }> = [];
+  const keepScored = spec.keep_scored === true;
+  const seenReadDigest = new Set<string>();
+  const latestSeqByDigest = new Map<string, number>();
+  if (keepScored) {
+    for (const i of toolAt) {
+      const info = meta.get(working[i]!);
+      if (info && info.tool === "read") {
+        const prev = latestSeqByDigest.get(info.digest) ?? -1;
+        if (info.seq > prev) latestSeqByDigest.set(info.digest, info.seq);
+      }
+    }
+  }
+
+  const eligible: Array<{ i: number; placeholder: string; saved: number; keepScore: number }> = [];
   for (const i of toolAt) {
     if (recent.has(i)) continue;
     const m = working[i]!;
@@ -272,13 +313,28 @@ export function maskObservations(
     if (!info) continue;
     if (info.tool === "task" || info.tool === "todo" || info.tool === "note") continue;
     if (info.failed && info.seq >= lastChangeSeq) continue;
+    const superseded =
+      keepScored &&
+      info.tool === "read" &&
+      (latestSeqByDigest.get(info.digest) ?? info.seq) > info.seq &&
+      !seenReadDigest.has(`${info.digest}:${info.seq}`);
+    if (superseded) seenReadDigest.add(`${info.digest}:${info.seq}`);
+    const scored = keepScored
+      ? scoreObservationKeep(m.content, info.tool, superseded)
+      : { tier: "medium" as const, score: 0.5 };
+    // Under keep-scoring, spare high-keep failing/verify observations unless
+    // masking everything else still fails to reach the batch floor.
+    if (keepScored && scored.tier === "high") continue;
     const placeholder = cacheAware
       ? `${observationPlaceholder(info)} First line: ${JSON.stringify(firstLine(m.content))}`
       : observationPlaceholder(info);
     const imgTokens = Array.isArray(m.images) && m.images.length > 0 ? m.images.length * IMAGE_TOKENS_ESTIMATE : 0;
     const saved = estimate(m.content) + imgTokens - estimate(placeholder);
     if (saved <= 0) continue;
-    eligible.push({ i, placeholder, saved });
+    eligible.push({ i, placeholder, saved, keepScore: scored.score });
+  }
+  if (keepScored) {
+    eligible.sort((a, b) => a.keepScore - b.keepScore || a.i - b.i);
   }
   if (eligible.length === 0 || eligible.length < minBatch) return null;
 

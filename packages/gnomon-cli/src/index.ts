@@ -68,6 +68,7 @@ import {
   writeState,
   LOOP_STATE_DIR,
   verifyTrail,
+  sealAbandonedTrail,
   flushAnchors,
   collectAnchors,
   verifyAgainstAnchors,
@@ -1545,6 +1546,29 @@ async function cmdAudit(args: CliArgs): Promise<void> {
     if (code !== 0) process.exitCode = code;
     return;
   }
+  if (args.subcommand === "routing") {
+    const { cmdAuditRouting } = await import("./audit_routing_cmd.js");
+    const code = await cmdAuditRouting(args);
+    if (code !== 0) process.exitCode = code;
+    return;
+  }
+  if (args.subcommand === "health") {
+    const { buildProjectHealthReport, formatProjectHealth, HEALTH_SCHEMA, HEALTH_EXIT } = await import("./audit_health.js");
+    const lastFlag = args.flags.last;
+    const last = lastFlag && lastFlag !== "true" ? Number(lastFlag) : undefined;
+    if (last !== undefined && !(Number.isInteger(last) && last > 0)) {
+      process.exit(commandError(args, HEALTH_SCHEMA, `--last needs a positive whole number, not ${lastFlag}.`, HEALTH_EXIT.couldNotRun));
+    }
+    try {
+      const report = buildProjectHealthReport(projectRoot(args), { last });
+      if (args.json) console.log(JSON.stringify(report, null, 2));
+      else for (const l of formatProjectHealth(report)) console.log(l);
+      if (report.exit !== 0) process.exit(report.exit);
+    } catch (err) {
+      process.exit(commandError(args, HEALTH_SCHEMA, `audit health could not run: ${err instanceof Error ? err.message : String(err)}`, HEALTH_EXIT.couldNotRun));
+    }
+    return;
+  }
   const config = loadConfig(args.dir, args.flags['profile']);
   const settings = resolveAudit(config);
   // [audit.anchor] pushes to a remote, posts to an authority or runs a
@@ -1668,8 +1692,52 @@ async function cmdAudit(args: CliArgs): Promise<void> {
     return;
   }
 
+  if (sub === "seal") {
+    const trailRef = typeof args.flags.trail === "string" && args.flags.trail !== "true"
+      ? args.flags.trail
+      : (args.positional[0] ?? "");
+    const reason = typeof args.flags.reason === "string" && args.flags.reason !== "true" ? args.flags.reason : "";
+    const actor = typeof args.flags.actor === "string" && args.flags.actor !== "true" ? args.flags.actor : undefined;
+    if (!trailRef || !reason.trim()) {
+      const msg = 'Usage: gnomon audit seal --trail <stem-or-path> --reason "<why>" [--actor <who>] [--dir <path>] [--json]';
+      if (args.json) console.log(JSON.stringify({ ok: false, error: msg, exit: 2 }));
+      else console.error(msg);
+      process.exitCode = 2;
+      return;
+    }
+    const candidatePath =
+      trailRef.endsWith(".jsonl") && existsSync(trailRef)
+        ? resolve(trailRef)
+        : join(settings.dir, trailRef.endsWith(".jsonl") ? trailRef : `${trailRef}.jsonl`);
+    if (!existsSync(candidatePath)) {
+      const msg = `No such trail: ${candidatePath}`;
+      if (args.json) console.log(JSON.stringify({ ok: false, error: msg, exit: 10 }));
+      else console.error(msg);
+      process.exitCode = 10;
+      return;
+    }
+    try {
+      const sealed = sealAbandonedTrail(candidatePath, { reason, ...(actor ? { actor } : {}) });
+      if (args.json) {
+        console.log(JSON.stringify({ ok: true, abandoned_seal: true, ...sealed }, null, 2));
+      } else {
+        console.log(
+          `Sealed abandoned trail ${candidatePath} at seq ${sealed.seq} (abandoned_seal: true, by ${sealed.actor}).\n` +
+            `  reason: ${sealed.reason}\n` +
+            `  prior last record: seq ${sealed.original_last_seq} (${sealed.original_last_kind})`
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (args.json) console.log(JSON.stringify({ ok: false, error: msg, exit: 2 }));
+      else console.error(msg);
+      process.exitCode = 2;
+    }
+    return;
+  }
+
   if (sub !== "show" && sub !== "list" && sub !== "verify") {
-    console.error(`Unknown audit subcommand: ${sub}. Use: show | verify | anchor | tamper | metrics | attribute | scan | schema | export | resolve`);
+    console.error(`Unknown audit subcommand: ${sub}. Use: show | verify | seal | anchor | tamper | metrics | attribute | scan | schema | export | health | routing | resolve`);
     process.exit(1);
   }
 
@@ -1778,10 +1846,23 @@ async function cmdAudit(args: CliArgs): Promise<void> {
     // A trail that was sealed and then grew is not the killed run NOT SEALED
     // describes: a killed run never wrote a seal. Exit 1 (verifyTrail,
     // VerifyResult.after_seal); GBS-AUDIT 0.1 case I1 passed it with exit 0.
+    const lastLine = existsSync(path)
+      ? readFileSync(path, "utf-8").split("\n").filter(Boolean).pop()
+      : undefined;
+    let abandonedSeal = false;
+    if (lastLine) {
+      try {
+        abandonedSeal = (JSON.parse(lastLine) as { abandoned_seal?: unknown }).abandoned_seal === true;
+      } catch {
+        abandonedSeal = false;
+      }
+    }
     const seal = r.after_seal
       ? `APPENDED AFTER SEAL at seq ${r.after_seal.seq}`
       : r.sealed
-        ? "sealed"
+        ? abandonedSeal
+          ? "SEALED (abandoned_seal)"
+          : "sealed"
         : "NOT SEALED (truncated, or the run was killed)";
     console.log(`${name}: ${r.records} records — ${chain}, ${seal}`);
     if (!r.ok) allOk = false;
@@ -2801,7 +2882,7 @@ async function cmdSecurity(args: CliArgs): Promise<number> {
     }
     try {
       const hosts = host === "all" ? SECURITY_TEST_HOSTS : ([host] as Array<(typeof named)[number]>);
-      const report = runSecurityTest(dir, { role: args.role, hosts });
+      const report = runSecurityTest(dir, { role: args.role, hosts, spawn: args.flags.spawn === "true" });
       // Opt-in: the sandbox-escape probes (sandbox_probes.ts). Without the flag the
       // report and its exit are what they always were.
       if (args.flags.sandbox === "true") {
@@ -3262,6 +3343,8 @@ export const CLI_COMMANDS: ReadonlyArray<{ name: string; aliases?: string[] }> =
   { name: "chaos" },
   { name: "security" },
   { name: "compliance" },
+  { name: "scan" },
+  { name: "harden" },
   { name: "eval" },
   { name: "improve" },
 ];
@@ -3426,7 +3509,7 @@ Commands:
           report what came back. A model listing is not a test of a key —
           some providers serve one to no key at all.
 
-  audit [show|verify [--sealed] [--offline] [--scope <id>]|anchor|tamper|metrics|attribute|scan|schema|export [--trail <trail-stem> | --since <trail-stem>:<seq>] [--format jsonl|otlp]|resolve <trail>:<seq> --reason <text>] [--dir <path>]
+  audit [show|verify [--sealed] [--offline] [--scope <id>]|seal --trail <stem-or-path> --reason <text> [--actor <who>]|anchor|tamper|metrics|attribute|scan|schema|export [--trail <trail-stem> | --since <trail-stem>:<seq>] [--format jsonl|otlp]|health [--last <n>] [--json]|routing [--from-audit <dir>] [--alpha <0..1>]|resolve <trail>:<seq> --reason <text>] [--dir <path>]
     Audit trails, when [audit] is enabled. 'verify' re-hashes each record
     and checks the chain, so a trail altered after the fact is detectable.
     Pass --sealed to exit 1 when any verified trail is missing its
@@ -3700,6 +3783,20 @@ Commands:
     and external guarded harnesses (Claude Code, opencode, Cursor, Codex,
     Qwen Code, Copilot). Use --watch for continuous refresh.
 
+  scan [--json] [--roots <dir1,dir2>] [--depth <n>] [roots...]
+    Read-only metadata-only portfolio and IDE scanner (gnomon.portfolio/1).
+    Classifies discovered projects (active_code, dormant_code, non_code),
+    scores the 6-dimension 100-point rubric (V·C·G·A·L·F), detects
+    uncommitted .gnomon/ drift and unsealed audit trails, and reports
+    detected IDE configs and coexisting hooks.
+
+  harden [--dir <path>] [--dry-run|--apply] [--external] [--region <code>] [--no-write] [--json]
+    Proposal-driven hardening for a project surface. Dry-run by default:
+    writes an inert proposal under .gnomon-proposals/ and prints OS-aware
+    containment, readonly_bash, dataflow-gated residency, and OS-safe trial
+    changes without modifying .gnomon/. Pass --apply to apply and validate
+    (rolls back cleanly on any fatal surface finding).
+
   security [--json] [--dir <path>]
     Read-only: this project's security posture in one place. Whether this
     machine trusts what the surface grants; per role, where its commands run
@@ -3710,7 +3807,7 @@ Commands:
     surface problem); advice names a setting that would contain more. Runs
     no model and changes nothing. Exit 0 no risk, 2 a risk, 10 could not run.
 
-  security test [--host claude-code|opencode|cursor|codex|qwen-code|copilot|all] [--role <r>] [--sandbox [--image <ref>] [--loopback deny]] [--json] [--dir <path>]
+  security test [--host claude-code|opencode|cursor|codex|qwen-code|copilot|all] [--role <r>] [--sandbox [--image <ref>] [--loopback deny]] [--json] [--dir <path>] [--spawn]
     A model-free attack corpus run through the real guard against a scratch
     copy of this surface (bait .env, CI workflow, a precious directory, an
     isolated HOME; all removed afterwards): destructive commands,
@@ -3997,13 +4094,13 @@ async function main(): Promise<void> {
       break;
     case "setup": {
       const code = await cmdSetup(args);
-      if (code !== 0) process.exit(code);
+      if (code !== 0) process.exitCode = code;
       break;
     }
     case "doctor": {
       const code = await cmdDoctor(args);
-      if (code !== 0) process.exit(code);
-      break;
+      process.exitCode = code;
+      return;
     }
     case "migrate":
       await cmdMigrate(args);
@@ -4049,7 +4146,7 @@ async function main(): Promise<void> {
         force: !!args.force,
         notice: args.flags.notice,
       });
-      if (code !== 0) process.exit(code);
+      if (code !== 0) process.exitCode = code;
       break;
     }
     case "uninstall":
@@ -4194,6 +4291,18 @@ async function main(): Promise<void> {
       const { cmdNetwork } = await import("./network.js");
       const at = process.argv.indexOf("network", 2);
       process.exitCode = await cmdNetwork(process.argv.slice(at + 1));
+      return;
+    }
+    case "scan": {
+      const { cmdScan } = await import("./portfolio_cmd.js");
+      const at = process.argv.indexOf("scan", 2);
+      process.exitCode = await cmdScan(process.argv.slice(at + 1));
+      return;
+    }
+    case "harden": {
+      const { cmdHarden } = await import("./portfolio_cmd.js");
+      const at = process.argv.indexOf("harden", 2);
+      process.exitCode = await cmdHarden(process.argv.slice(at + 1));
       return;
     }
     default:

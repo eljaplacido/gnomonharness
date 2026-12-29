@@ -9,7 +9,7 @@
  * or the unified `gnomon mcp serve` MCP server.
  */
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 
 export const TEAM_STATE_DIR = ".gnomon-team";
@@ -69,13 +69,80 @@ function safeBoardName(board: string): string {
   return b;
 }
 
+function boardDir(projectRoot: string, board = "default"): string {
+  return join(projectRoot, TEAM_STATE_DIR, safeBoardName(board));
+}
+
 export function teamBoardFile(projectRoot: string, board = "default"): string {
-  return join(projectRoot, TEAM_STATE_DIR, safeBoardName(board), "board.jsonl");
+  return join(boardDir(projectRoot, board), "board.jsonl");
+}
+
+function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Serialize mutations across concurrent CLI/MCP/worker processes via an atomic
+ * exclusive lockfile (`O_CREAT | O_EXCL` -> `openSync(lockPath, "wx")`).
+ * Stale locks (older than 15s or owned by a dead PID) are evicted cleanly.
+ */
+function withBoardLock<T>(projectRoot: string, board: string, fn: () => T): T {
+  const dir = boardDir(projectRoot, board);
+  mkdirSync(dir, { recursive: true });
+  const lockPath = join(dir, "board.lock");
+  const deadline = Date.now() + 5_000;
+  let fd: number | null = null;
+  while (fd === null) {
+    try {
+      fd = openSync(lockPath, "wx");
+      writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() }));
+      closeSync(fd);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      let stale = false;
+      try {
+        const st = statSync(lockPath);
+        if (Date.now() - st.mtimeMs > 15_000) {
+          stale = true;
+        } else {
+          const raw = readFileSync(lockPath, "utf-8");
+          const parsed = JSON.parse(raw) as { pid?: number; at?: number };
+          if (typeof parsed.at === "number" && Date.now() - parsed.at > 15_000) stale = true;
+          else if (typeof parsed.pid === "number" && !isPidAlive(parsed.pid)) stale = true;
+        }
+      } catch {
+        stale = false;
+      }
+      if (stale) {
+        try { unlinkSync(lockPath); } catch { /* another waiter evicted it */ }
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(`timed out waiting for team board lock (${lockPath})`);
+      }
+      sleepSync(8);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    try { unlinkSync(lockPath); } catch { /* already cleaned */ }
+  }
 }
 
 function appendEvent(projectRoot: string, board: string, ev: TeamEvent): void {
   const file = teamBoardFile(projectRoot, board);
-  mkdirSync(join(projectRoot, TEAM_STATE_DIR, safeBoardName(board)), { recursive: true });
+  mkdirSync(boardDir(projectRoot, board), { recursive: true });
   appendFileSync(file, JSON.stringify(ev) + "\n", "utf-8");
 }
 
@@ -162,21 +229,23 @@ export function postTeamTask(
 ): TeamTask {
   const title = input.title.trim();
   if (!title) throw new Error("task title cannot be empty");
-  const cur = readTeamState(projectRoot, board);
-  const id = `t-${String(cur.tasks.length + 1).padStart(3, "0")}`;
-  const at = new Date().toISOString();
-  const ev: TeamEvent = {
-    kind: "task_post",
-    id,
-    title,
-    detail: input.detail?.trim() || undefined,
-    files: input.files ?? [],
-    author: input.author?.trim() || "coordinator",
-    harness: input.harness?.trim() || "gnomon",
-    at,
-  };
-  appendEvent(projectRoot, board, ev);
-  return readTeamState(projectRoot, board).tasks.find((t) => t.id === id)!;
+  return withBoardLock(projectRoot, board, () => {
+    const cur = readTeamState(projectRoot, board);
+    const id = `t-${String(cur.tasks.length + 1).padStart(3, "0")}`;
+    const at = new Date().toISOString();
+    const ev: TeamEvent = {
+      kind: "task_post",
+      id,
+      title,
+      detail: input.detail?.trim() || undefined,
+      files: input.files ?? [],
+      author: input.author?.trim() || "coordinator",
+      harness: input.harness?.trim() || "gnomon",
+      at,
+    };
+    appendEvent(projectRoot, board, ev);
+    return readTeamState(projectRoot, board).tasks.find((t) => t.id === id)!;
+  });
 }
 
 export function claimTeamTask(
@@ -186,21 +255,28 @@ export function claimTeamTask(
   worker: string,
   harness = "gnomon"
 ): { ok: true; task: TeamTask } | { ok: false; error: string } {
-  const cur = readTeamState(projectRoot, board);
-  const found = cur.tasks.find((t) => t.id === taskId);
-  if (!found) return { ok: false, error: `task "${taskId}" not found` };
-  if (found.status !== "open") {
-    return { ok: false, error: `task "${taskId}" is already ${found.status}${found.assignee ? ` by ${found.assignee}` : ""}` };
-  }
-  appendEvent(projectRoot, board, {
-    kind: "task_claim",
-    id: taskId,
-    worker: worker.trim() || "worker",
-    harness: harness.trim() || "gnomon",
-    at: new Date().toISOString(),
+  const w = worker.trim() || "worker";
+  const h = harness.trim() || "gnomon";
+  return withBoardLock(projectRoot, board, () => {
+    const cur = readTeamState(projectRoot, board);
+    const found = cur.tasks.find((t) => t.id === taskId);
+    if (!found) return { ok: false, error: `task "${taskId}" not found` };
+    if (found.status !== "open") {
+      return { ok: false, error: `task "${taskId}" is already ${found.status}${found.assignee ? ` by ${found.assignee}` : ""}` };
+    }
+    appendEvent(projectRoot, board, {
+      kind: "task_claim",
+      id: taskId,
+      worker: w,
+      harness: h,
+      at: new Date().toISOString(),
+    });
+    const after = readTeamState(projectRoot, board).tasks.find((t) => t.id === taskId)!;
+    if (after.assignee !== w || after.assigneeHarness !== h) {
+      return { ok: false, error: `task "${taskId}" was claimed concurrently by ${after.assignee ?? "another worker"}` };
+    }
+    return { ok: true, task: after };
   });
-  const after = readTeamState(projectRoot, board).tasks.find((t) => t.id === taskId)!;
-  return { ok: true, task: after };
 }
 
 export function updateTeamTask(
@@ -212,18 +288,20 @@ export function updateTeamTask(
   harness = "gnomon",
   note?: string
 ): { ok: true; task: TeamTask } | { ok: false; error: string } {
-  const cur = readTeamState(projectRoot, board);
-  if (!cur.tasks.some((t) => t.id === taskId)) return { ok: false, error: `task "${taskId}" not found` };
-  appendEvent(projectRoot, board, {
-    kind: "task_update",
-    id: taskId,
-    status,
-    worker: worker.trim() || "worker",
-    harness: harness.trim() || "gnomon",
-    note: note?.trim() || undefined,
-    at: new Date().toISOString(),
+  return withBoardLock(projectRoot, board, () => {
+    const cur = readTeamState(projectRoot, board);
+    if (!cur.tasks.some((t) => t.id === taskId)) return { ok: false, error: `task "${taskId}" not found` };
+    appendEvent(projectRoot, board, {
+      kind: "task_update",
+      id: taskId,
+      status,
+      worker: worker.trim() || "worker",
+      harness: harness.trim() || "gnomon",
+      note: note?.trim() || undefined,
+      at: new Date().toISOString(),
+    });
+    return { ok: true, task: readTeamState(projectRoot, board).tasks.find((t) => t.id === taskId)! };
   });
-  return { ok: true, task: readTeamState(projectRoot, board).tasks.find((t) => t.id === taskId)! };
 }
 
 export function postTeamMessage(

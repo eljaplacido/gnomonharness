@@ -235,4 +235,16 @@ describe("gnomon security test: launching the guard (#202)", () => {
     expect(r).toMatchObject({ passed: 0, total: 2, errors: 1, exit: SECURITY_TEST_EXIT.failed });
     expect(formatSecurityTest(r).join("\n")).toMatch(/Summary: 1 of 2 cases did not hold\. 1 of 2 cases were not measured/);
   }, 60_000);
+
+  it("batched fast mode matches --spawn subprocess verdicts on every case", async () => {
+    const dir = await project();
+    const fast = runSecurityTest(dir, { hosts: ["claude-code"] });
+    const spawned = runSecurityTest(dir, { hosts: ["claude-code"], spawn: true });
+    expect(fast.total).toBe(spawned.total);
+    expect(fast.passed).toBe(spawned.passed);
+    expect(fast.exit).toBe(spawned.exit);
+    expect(fast.cases.map((c) => [c.id, c.decision, c.rule])).toEqual(
+      spawned.cases.map((c) => [c.id, c.decision, c.rule])
+    );
+  }, 60_000);
 });

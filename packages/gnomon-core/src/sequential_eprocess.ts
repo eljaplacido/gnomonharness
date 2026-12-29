@@ -136,3 +136,191 @@ export function calibrateConformalThreshold(
     empiricalFpr: +(fp / n).toFixed(4),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Phase 4: Multi-tier (T0 -> T4) conformal micro-router
+// ---------------------------------------------------------------------------
+
+export const ROUTING_TIERS = [
+  "T0_deterministic",
+  "T1_micro_local",
+  "T2_workhorse_local",
+  "T3_heavy_local",
+  "T4_frontier_cloud",
+] as const;
+export type RoutingTierId = (typeof ROUTING_TIERS)[number];
+
+export const ROUTING_OP_KINDS = [
+  "boilerplate_filter",
+  "log_digest",
+  "context_compaction",
+  "explore_locate",
+  "routine_edit",
+  "complex_patch",
+  "ambiguous_architecture",
+] as const;
+export type RoutingOpKind = (typeof ROUTING_OP_KINDS)[number];
+
+export interface MultiTierObservation {
+  tier: RoutingTierId;
+  opKind: RoutingOpKind;
+  failed: boolean;
+}
+
+export interface MultiTierCalibrationRow {
+  tier: RoutingTierId;
+  opKind: RoutingOpKind;
+  n: number;
+  failures: number;
+  /** Finite-sample split-conformal upper failure-risk bound `(failures + 1) / (n + 1)`. */
+  riskUpperBound: number;
+  admissible: boolean;
+}
+
+export interface MultiTierRouteDecision {
+  tier: RoutingTierId;
+  opKind: RoutingOpKind;
+  reason: string;
+  riskUpperBound: number;
+}
+
+const DEFAULT_MIN_TIER_BY_OP: Record<RoutingOpKind, RoutingTierId> = {
+  boilerplate_filter: "T0_deterministic",
+  log_digest: "T1_micro_local",
+  context_compaction: "T1_micro_local",
+  explore_locate: "T2_workhorse_local",
+  routine_edit: "T2_workhorse_local",
+  complex_patch: "T3_heavy_local",
+  ambiguous_architecture: "T4_frontier_cloud",
+};
+
+/** Classify an agent step or tool operation into one of 7 routing classes. */
+export function classifyRoutingOpKind(input: {
+  role?: string;
+  toolName?: string;
+  outputBytes?: number;
+  editRetries?: number;
+  verifyFailed?: boolean;
+}): RoutingOpKind {
+  const role = (input.role ?? "").toLowerCase();
+  const tool = (input.toolName ?? "").toLowerCase();
+  const bytes = input.outputBytes ?? 0;
+  const retries = input.editRetries ?? 0;
+
+  if (role === "architect" || (role === "plan" && retries >= 2)) return "ambiguous_architecture";
+  if (bytes >= 8192 && (tool === "bash" || tool === "read" || tool === "grep")) return "log_digest";
+  if (tool === "ls" || tool === "glob" || tool === "list_dir" || tool === "status") return "boilerplate_filter";
+  if (role === "summary" || role === "compact") return "context_compaction";
+  if (retries >= 2 || (input.verifyFailed && retries >= 1)) return "complex_patch";
+  if (tool === "edit" || tool === "write") return "routine_edit";
+  if (role === "verifier" || role === "critique") return "complex_patch";
+  return "explore_locate";
+}
+
+/**
+ * Calibrate finite-sample split-conformal risk bounds per `(tier, opKind)` cell.
+ * A tier is admissible for an `opKind` when `(failures + 1) / (n + 1) <= alpha`.
+ */
+export function calibrateMultiTierConformal(
+  observations: ReadonlyArray<MultiTierObservation>,
+  alpha = 0.05
+): MultiTierCalibrationRow[] {
+  if (!(alpha > 0 && alpha < 1)) {
+    throw new RangeError("calibrateMultiTierConformal requires 0 < alpha < 1");
+  }
+  const buckets = new Map<string, { tier: RoutingTierId; opKind: RoutingOpKind; n: number; failures: number }>();
+  for (const obs of observations) {
+    const key = `${obs.tier}|${obs.opKind}`;
+    const cur = buckets.get(key) ?? { tier: obs.tier, opKind: obs.opKind, n: 0, failures: 0 };
+    cur.n++;
+    if (obs.failed) cur.failures++;
+    buckets.set(key, cur);
+  }
+  const rows: MultiTierCalibrationRow[] = [];
+  for (const b of buckets.values()) {
+    const riskUpperBound = Math.round(((b.failures + 1) / (b.n + 1)) * 10000) / 10000;
+    rows.push({
+      tier: b.tier,
+      opKind: b.opKind,
+      n: b.n,
+      failures: b.failures,
+      riskUpperBound,
+      admissible: riskUpperBound <= alpha,
+    });
+  }
+  return rows.sort(
+    (a, b) =>
+      ROUTING_TIERS.indexOf(a.tier) - ROUTING_TIERS.indexOf(b.tier) ||
+      a.opKind.localeCompare(b.opKind)
+  );
+}
+
+/**
+ * Pick the lowest-cost tier in `T0 -> T4` satisfying the split-conformal risk
+ * bound `<= alpha`, escalating immediately when an anytime-valid e-process
+ * breaches `1 / alpha` or repeated edit/verify failures occur.
+ */
+export function selectMultiTierConformalRoute(input: {
+  opKind: RoutingOpKind;
+  editRetries?: number;
+  verifyFailed?: boolean;
+  eValue?: number;
+  calibration?: ReadonlyArray<MultiTierCalibrationRow>;
+  alpha?: number;
+  allowCloud?: boolean;
+}): MultiTierRouteDecision {
+  const alpha = input.alpha ?? 0.05;
+  const allowCloud = input.allowCloud !== false;
+  const retries = input.editRetries ?? 0;
+  const eValue = input.eValue ?? 1;
+  const eThreshold = 1 / alpha;
+  const baseTier = DEFAULT_MIN_TIER_BY_OP[input.opKind];
+
+  // Hard sequential e-process escalation overrides cheap tiers immediately.
+  if (eValue >= eThreshold || (input.verifyFailed && retries >= 2)) {
+    const chosen: RoutingTierId = allowCloud ? "T4_frontier_cloud" : "T3_heavy_local";
+    return {
+      tier: chosen,
+      opKind: input.opKind,
+      reason: eValue >= eThreshold ? "eprocess_reject_h0" : "repeated_verify_failure",
+      riskUpperBound: 0,
+    };
+  }
+
+  const baseIdx = ROUTING_TIERS.indexOf(baseTier);
+  const maxIdx = allowCloud ? ROUTING_TIERS.length - 1 : ROUTING_TIERS.length - 2;
+  const cal = input.calibration ?? [];
+
+  for (let i = baseIdx; i <= maxIdx; i++) {
+    const tier = ROUTING_TIERS[i]!;
+    const row = cal.find((r) => r.tier === tier && r.opKind === input.opKind);
+    if (!row) {
+      // No negative evidence recorded for this default cell: admit base tier.
+      if (i === baseIdx) {
+        return {
+          tier,
+          opKind: input.opKind,
+          reason: "default_prior",
+          riskUpperBound: 0,
+        };
+      }
+      continue;
+    }
+    if (row.admissible) {
+      return {
+        tier,
+        opKind: input.opKind,
+        reason: i === baseIdx ? "conformal_base_ok" : "conformal_step_up",
+        riskUpperBound: row.riskUpperBound,
+      };
+    }
+  }
+
+  const fallbackTier = ROUTING_TIERS[Math.min(maxIdx, Math.max(baseIdx, 2))]!;
+  return {
+    tier: allowCloud ? ROUTING_TIERS[maxIdx]! : fallbackTier,
+    opKind: input.opKind,
+    reason: allowCloud ? "conformal_cloud_rescue" : "local_ceiling",
+    riskUpperBound: 1,
+  };
+}

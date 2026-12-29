@@ -306,6 +306,12 @@ export interface EndpointConfig {
   proxy?: boolean;
   /** Whether this endpoint accepts multimodal image inputs (default: true until refused). */
   vision?: boolean;
+  /**
+   * Opt-in: issue best-effort `DELETE /v1/sessions/{id}` on task completion or
+   * permanent escalation away from a local engine even when the server did not
+   * echo a session-id response header.
+   */
+  release_session?: boolean;
 }
 
 export type EndpointKind = "ollama" | "openai";
@@ -465,6 +471,50 @@ export interface ContextConfig {
    * before the server hits 100% KV saturation. Absent by default (inert).
    */
   compact_on_kv_pct?: number;
+  /**
+   * Opt-in prefix-isolated `ephemeral` side-ops (`[context.side_ops]`).
+   */
+  side_ops?: SideOpsConfig;
+}
+
+/** config.toml [context.side_ops] */
+export interface SideOpsConfig {
+  enabled?: boolean;
+  min_bytes?: number;
+  endpoint?: string;
+  model?: string;
+  mode?: "auto" | "deterministic" | "model";
+  pre_handover?: boolean;
+}
+
+export interface ResolvedSideOps {
+  enabled: boolean;
+  min_bytes: number;
+  endpoint?: string;
+  model?: string;
+  mode: "auto" | "deterministic" | "model";
+  pre_handover: boolean;
+}
+
+export function resolveSideOps(config: GnomonConfig): ResolvedSideOps | null {
+  const raw = (config.config.context as { side_ops?: unknown } | undefined)?.side_ops;
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (r.enabled !== true) return null;
+  const minBytes =
+    typeof r.min_bytes === "number" && Number.isInteger(r.min_bytes) && r.min_bytes >= 1024
+      ? r.min_bytes
+      : 8192;
+  const mode =
+    r.mode === "deterministic" || r.mode === "model" || r.mode === "auto" ? r.mode : "auto";
+  return {
+    enabled: true,
+    min_bytes: minBytes,
+    ...(typeof r.endpoint === "string" && r.endpoint.trim() !== "" ? { endpoint: r.endpoint.trim() } : {}),
+    ...(typeof r.model === "string" && r.model.trim() !== "" ? { model: r.model.trim() } : {}),
+    mode,
+    pre_handover: r.pre_handover === true,
+  };
 }
 
 /** config.toml [context.mask_observations] */
@@ -2181,6 +2231,8 @@ export interface ResolvedMasking {
   batch: number;
   /** Larger, rarer batches and first-line stubs (see maskObservations). */
   cache_aware?: boolean;
+  /** Keep-scored ordering: spare high-keep failures/diffs and mask low-keep listings first. */
+  keep_scored?: boolean;
 }
 
 /**
@@ -2203,8 +2255,8 @@ export const MASK_DEFAULTS: Readonly<ResolvedMasking> = Object.freeze({
 });
 
 /** The keys `[context.mask_observations]` reads. */
-// cache_aware is a switch, not a number: absent means off, so it is not in the defaults.
-export const MASK_KEYS = [...Object.keys(MASK_DEFAULTS), "cache_aware"];
+// cache_aware and keep_scored are switches, not numbers: absent means off.
+export const MASK_KEYS = [...Object.keys(MASK_DEFAULTS), "cache_aware", "keep_scored"];
 
 /**
  * Read `[context.mask_observations]`. Null when it is absent -- or not a table,
@@ -2225,6 +2277,7 @@ export function resolveMasking(config: GnomonConfig): ResolvedMasking | null {
     at_fill: fill ?? MASK_DEFAULTS.at_fill,
     batch: int(r.batch, 1) ?? MASK_DEFAULTS.batch,
     ...(r.cache_aware === true ? { cache_aware: true } : {}),
+    ...(r.keep_scored === true ? { keep_scored: true } : {}),
   };
 }
 
@@ -2569,6 +2622,8 @@ export interface RouteTarget {
   sessionHeader?: string;
   /** `[endpoints.<name>] telemetry_prefixes`, when declared. */
   telemetryPrefixes?: string[];
+  /** `[endpoints.<name>] release_session`, when explicitly enabled. */
+  releaseSession?: boolean;
   /**
    * Transient per-call cache hint sent only to local endpoints
    * (`x-gnomon-cache-priority: pin | ephemeral`). Absent on cloud calls.
@@ -2843,6 +2898,7 @@ const ENDPOINT_KEYS = new Set([
   "prompt_cache",
   "session_header",
   "telemetry_prefixes",
+  "release_session",
   "proxy",
   "region",
   "vision",
@@ -2944,9 +3000,9 @@ export function endpointForwardsOffMachine(
 
 /** Optional gateway/proxy seam fields of a route target; omitted unless declared. */
 export function gatewayFieldsOf(
-  endpoint: { session_header?: unknown; telemetry_prefixes?: unknown } | undefined
-): Pick<RouteTarget, "sessionHeader" | "telemetryPrefixes"> {
-  const out: Pick<RouteTarget, "sessionHeader" | "telemetryPrefixes"> = {};
+  endpoint: { session_header?: unknown; telemetry_prefixes?: unknown; release_session?: unknown } | undefined
+): Pick<RouteTarget, "sessionHeader" | "telemetryPrefixes" | "releaseSession"> {
+  const out: Pick<RouteTarget, "sessionHeader" | "telemetryPrefixes" | "releaseSession"> = {};
   if (isValidSessionHeader(endpoint?.session_header)) {
     out.sessionHeader = endpoint.session_header.trim();
   }
@@ -2956,6 +3012,7 @@ export function gatewayFieldsOf(
       .map((p) => p.trim().toLowerCase());
     if (valid.length > 0) out.telemetryPrefixes = valid;
   }
+  if (endpoint?.release_session === true) out.releaseSession = true;
   return out;
 }
 
@@ -3289,6 +3346,8 @@ const KNOWN_BLOCKS = new Set([
   // [attempts] in policy.toml: attempts.ts resolveAttempts reads it (gnomon
   // task --attempts). Listed with the feature.
   "attempts",
+  // [computer_use] in policy.toml: computer_use.ts policy contract (gnomon.computer_use/1).
+  "computer_use",
   // [guard] in policy.toml: the approval broker (guard_broker.ts). Listed with the feature.
   "guard",
 ]);
@@ -3454,6 +3513,7 @@ const BLOCK_OWNER: Record<string, BlockOwner> = {
   attempts: { file: "policy.toml", read: true },
   // resolveBrowserPolicy / resolveComputerUsePolicy read policy.toml.
   browser: { file: "policy.toml", read: true },
+  // computer_use.ts evaluates config.policy.computer_use (gnomon.computer_use/1).
   computer_use: { file: "policy.toml", read: true },
   endpoints: { file: "config.toml", read: true },
   defaults: { file: "config.toml", read: true },
@@ -3579,6 +3639,24 @@ export const BLOCK_KEYS: ReadonlyArray<readonly [file: "config.toml" | "policy.t
   // (auditResidency): a rule that silently admitted less, or more, than it
   // says is the inert-control failure this audit exists for.
   ["policy.toml", "compliance", ["allowed_regions"]],
+  [
+    "policy.toml",
+    "computer_use",
+    [
+      "enabled",
+      "approval",
+      "bounds_width",
+      "bounds_height",
+      "allow_apps",
+      "deny_apps",
+      "allow_origins",
+      "deny_origins",
+      "allow_authenticated_host_browser",
+      "observation_taint_policy",
+      "max_actions_per_turn",
+      "require_observation_binding",
+    ],
+  ],
   ["policy.toml", "guard", ["broker", "broker_timeout_s"]],
   [
     "policy.toml",
@@ -3594,20 +3672,6 @@ export const BLOCK_KEYS: ReadonlyArray<readonly [file: "config.toml" | "policy.t
       "max_vision_frames",
       "require_observation_binding",
       "taint_isolation",
-    ],
-  ],
-  [
-    "policy.toml",
-    "computer_use",
-    [
-      "enabled",
-      "approval",
-      "bounds_width",
-      "bounds_height",
-      "allow_apps",
-      "deny_apps",
-      "max_actions_per_turn",
-      "require_observation_binding",
     ],
   ],
 ];
@@ -4474,6 +4538,14 @@ problems.push(...auditSandboxProfile(config));
           fatal: true,
         });
       }
+      if (m.keep_scored !== undefined && typeof m.keep_scored !== "boolean") {
+        problems.push({
+          where: `${at} keep_scored`,
+          problem: `keep_scored must be true or false; got ${JSON.stringify(m.keep_scored)}.`,
+          fix: `keep_scored = true`,
+          fatal: true,
+        });
+      }
       if (
         m.at_fill !== undefined &&
         !(typeof m.at_fill === "number" && Number.isFinite(m.at_fill) && m.at_fill >= 0 && m.at_fill < 1)
@@ -5026,6 +5098,15 @@ for (const [roleName, rawRole] of Object.entries(config.roles ?? {})) {
         where,
         problem: `proxy = ${JSON.stringify(block.proxy)} is not true or false.`,
         fix: "Set proxy = true when a loopback or private endpoint forwards requests off this machine, or remove the line.",
+        fatal: true,
+      });
+    }
+
+    if (block.release_session !== undefined && typeof block.release_session !== "boolean") {
+      problems.push({
+        where,
+        problem: `release_session = ${JSON.stringify(block.release_session)} is not true or false.`,
+        fix: "Set release_session = true to send DELETE /v1/sessions/{id} when a task ends or escalates, or remove the line.",
         fatal: true,
       });
     }
