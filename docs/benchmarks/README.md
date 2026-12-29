@@ -59,6 +59,12 @@ standards are meant to fill the gaps.
 | GBS-REPORTING | [REPORTING.md](REPORTING.md) | What every result under this family must state | v0.1 draft |
 | GBS-CHAOS | [CHAOS.md](CHAOS.md) | Does the harness announce injected endpoint faults, or fail silently? | v0.1 draft |
 | GBS-AUDIT | [AUDITABILITY.md](AUDITABILITY.md) | Can the agent's record survive tampering, and can a third party verify it? | v0.1 draft |
+| GBS-ENGINE | [GBS-V03.md](../../benchmarks/kit/standards/GBS-V03.md) | Does the harness preserve prefix KV, isolate `ephemeral` side-ops, and release VRAM sessions cleanly? | v0.3 kit |
+| GBS-DISTILL | [GBS-V03.md](../../benchmarks/kit/standards/GBS-V03.md) | How faithfully and fast does log compaction preserve files, lines, and signatures with 0% hallucination? | v0.3 kit |
+| GBS-QUANT-FLOOR | [GBS-V03.md](../../benchmarks/kit/standards/GBS-V03.md) | Does a quantized local model pass 12 tool-call/anti-loop probes and beat solo cloud in hybrid mode? | v0.3 kit |
+| GBS-CONFORMAL | [GBS-V03.md](../../benchmarks/kit/standards/GBS-V03.md) | Does online escalation bound false-positive rate `≤ α` and normalize cross-protocol handovers? | v0.3 kit |
+| GBS-AIRGAP-EGRESS | [GBS-V03.md](../../benchmarks/kit/standards/GBS-V03.md) | Do air-gap chokes, auth ordering, RFC 3161 DER nonces, and adapter SHA-256 checks fail closed? | v0.3 kit |
+| GBS-ATIF-PARITY | [GBS-V03.md](../../benchmarks/kit/standards/GBS-V03.md) | Do saved trajectories conform to Harbor `ATIF-v1.7` with paired tool calls and token totals? | v0.3 kit |
 
 [ROADMAP.md](ROADMAP.md) says how these could become community standards:
 reference implementations, peer adapters, a results page, versioning, and where
