@@ -89,6 +89,8 @@ import {
   taskResilience,
   workRootOf,
   steerRoleOf,
+  resolveBrowserPolicy,
+  resolveComputerUsePolicy,
   type EscalateTrigger,
   type EscalateRoute,
 } from "./config.js";
@@ -230,7 +232,8 @@ import {
   type TurnLive,
   type TurnSoFar,
 } from "./live_record.js";
-import { connectMcp, type McpRegistry } from "./mcp.js";
+import { connectMcp, type ImageAttachment, type McpRegistry } from "./mcp.js";
+import { createBrowserTurnState, createTaintTurnState } from "./browser_policy.js";
 import { AFTER_REFUSAL_REASON, AfterRefusalWindow, resolveAfterRefusal } from "./after_refusal.js";
 import { governanceGapLine, governanceGaps, resolveLevels, resolveProtectedPaths } from "./governance.js";
 import { settleMcpTools, toolsHash } from "./tools_hash.js";
@@ -288,7 +291,9 @@ import {
 } from "./shadow.js";
 import { recordDegradation, type DegradationSink } from "./degradation.js";
 import {
+  DEFAULT_MAX_VISION_FRAMES,
   maskObservations,
+  pruneVisionFrames,
   resultLines,
   observationMeta,
   bootstrapSnapshot,
@@ -764,6 +769,8 @@ export function joinPastedBlock(held: string[], tail: string): string {
 export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
+  /** Validated multimodal image attachments (omitted unless images are present). */
+  images?: ImageAttachment[];
   /** Echoed back verbatim on an assistant turn that called tools */
   tool_calls?: unknown[];
   /**
@@ -1174,6 +1181,10 @@ interface InferenceResult {
    * `counters.prompt_cache_refused`.
    */
   promptCacheRefused?: boolean;
+  /** Internal to callEndpoint: request carried images and the endpoint refused vision input. */
+  visionRejected?: boolean;
+  /** True when vision input was rejected and resent text-only for the rest of the session. */
+  visionRefused?: boolean;
   /**
    * The content is the reasoning channel standing in for an empty reply: no
    * text and no tool call came back, only thinking. A loop that reads this as
@@ -1804,10 +1815,12 @@ export async function callEndpointWithRetry(
   // A refused set of cache breakpoints on any attempt, carried likewise, so
   // the loop counts it whichever attempt the answer came from.
   let cacheRefused = false;
+  let visRefused = false;
   const metered = (x: InferenceResult): InferenceResult => {
     let out = unmetered > 0 ? { ...x, unmeteredCalls: unmetered } : x;
     if (stalls.length > 0) out = { ...out, firstTokenStalls: [...stalls] };
     if (cacheRefused && !out.promptCacheRefused) out = { ...out, promptCacheRefused: true };
+    if (visRefused && !out.visionRefused) out = { ...out, visionRefused: true };
     return out;
   };
   for (let attempt = 1; attempt <= resilience.attempts; attempt++) {
@@ -1831,6 +1844,7 @@ export async function callEndpointWithRetry(
     }
     unmetered += r.unmeteredCalls ?? 0;
     if (r.promptCacheRefused) cacheRefused = true;
+    if (r.visionRefused) visRefused = true;
     if (r.code === 0 || !RETRYABLE.has(r.code)) return metered(r);
     last = r;
     if (signal?.aborted) return metered(r);
@@ -2119,6 +2133,38 @@ export function causeCode(err: unknown): string | undefined {
  */
 const PROCESS_SESSION = `gnomon-${process.pid}-${Date.now()}`;
 
+const visionRefusedTargets = new Set<string>();
+
+function visionTargetKey(target: Pick<RouteTarget, "url" | "model">): string {
+  return `${target.url}|${target.model}`;
+}
+
+export function visionRefused(target: Pick<RouteTarget, "url" | "model">): boolean {
+  return visionRefusedTargets.has(visionTargetKey(target));
+}
+
+export function refuseVision(target: Pick<RouteTarget, "url" | "model">): void {
+  visionRefusedTargets.add(visionTargetKey(target));
+}
+
+export function readVisionRefusal(status: number, detail: string): boolean {
+  if (status !== 400 && status !== 422) return false;
+  return /image_url|input_image|does not support image|images are not supported|\bvision\b|\bmultimodal\b/i.test(detail);
+}
+
+function extFromMime(mime: string): string {
+  switch (mime.toLowerCase()) {
+    case "image/jpeg":
+      return "jpg";
+    case "image/webp":
+      return "webp";
+    case "image/gif":
+      return "gif";
+    default:
+      return "png";
+  }
+}
+
 export async function callEndpoint(
   target: RouteTarget,
   messages: ChatMessage[],
@@ -2133,23 +2179,38 @@ export async function callEndpoint(
    */
   observe?: CallObserver
 ): Promise<InferenceResult> {
-  const r = await callEndpointObserved(target, messages, tools, timeoutMs, signal, session, observe);
-  if (!r.promptCacheRejected) return r;
-  // The endpoint refused the cache_control breakpoints by name. Sent once more
-  // without them, and none for the rest of the process: a gateway or a model
-  // that cannot take them should cost one refused request, not the turn. The
-  // refused request went out, so the observer was told about it too.
-  refusePromptCache(target);
-  const again = await callEndpointObserved(
-    { ...target, promptCache: false },
-    messages,
-    tools,
-    timeoutMs,
-    signal,
-    session,
-    observe
-  );
-  return { ...again, promptCacheRefused: true };
+  let r = await callEndpointObserved(target, messages, tools, timeoutMs, signal, session, observe);
+  let effTarget = target;
+  let cacheWasRefused = false;
+  let visionWasRefused = false;
+  if (r.visionRejected) {
+    refuseVision(effTarget);
+    visionWasRefused = true;
+    effTarget = { ...effTarget, vision: false };
+    r = await callEndpointObserved(effTarget, messages, tools, timeoutMs, signal, session, observe);
+  }
+  if (r.promptCacheRejected) {
+    // The endpoint refused the cache_control breakpoints by name. Sent once more
+    // without them, and none for the rest of the process: a gateway or a model
+    // that cannot take them should cost one refused request, not the turn. The
+    // refused request went out, so the observer was told about it too.
+    refusePromptCache(effTarget);
+    cacheWasRefused = true;
+    effTarget = { ...effTarget, promptCache: false };
+    r = await callEndpointObserved(effTarget, messages, tools, timeoutMs, signal, session, observe);
+    if (r.visionRejected && !visionWasRefused) {
+      refuseVision(effTarget);
+      visionWasRefused = true;
+      effTarget = { ...effTarget, vision: false };
+      r = await callEndpointObserved(effTarget, messages, tools, timeoutMs, signal, session, observe);
+    }
+  }
+  if (!cacheWasRefused && !visionWasRefused) return r;
+  return {
+    ...r,
+    ...(cacheWasRefused ? { promptCacheRefused: true } : {}),
+    ...(visionWasRefused ? { visionRefused: true } : {}),
+  };
 }
 
 /** One request, timed, traced and told to the observer. */
@@ -2350,12 +2411,34 @@ async function callEndpointOnce(
   // is sent the plain text, which is what it would have been sent before.
   const self = `${target.url}|${target.model}`;
   let sentProviderReasoning = false;
-  const wireMessages = outgoing.map((m) => {
+  const streamed = target.stream === true;
+  const useResponses = !isOllama && isResponsesUrl(target.url);
+  const allowVision = target.vision !== false && !visionRefused(target);
+  let sentVisionFrames = false;
+  const wireMessages: Array<Record<string, unknown>> = [];
+  let pendingToolImages: Array<{ toolCallId?: string; toolName?: string; images: ImageAttachment[] }> = [];
+  const flushToolImages = () => {
+    if (pendingToolImages.length === 0) return;
+    const labels = pendingToolImages.map((p) => p.toolName || p.toolCallId || "tool").join(", ");
+    const blocks: Array<Record<string, unknown>> = [
+      { type: "text", text: `[gnomon vision observation attached from preceding tool result(s): ${labels}]` },
+    ];
+    for (const p of pendingToolImages) {
+      for (const img of p.images) {
+        blocks.push({ type: "image_url", image_url: { url: `data:${img.mimeType};base64,${img.data}` } });
+      }
+    }
+    wireMessages.push({ role: "user", content: blocks });
+    pendingToolImages = [];
+    sentVisionFrames = true;
+  };
+  for (const m of outgoing) {
+    const msg = m as ChatMessage;
+    if (msg.role !== "tool") flushToolImages();
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(m as unknown as Record<string, unknown>)) {
       if (v !== undefined && allowedKeys.has(k)) out[k] = v;
     }
-    const msg = m as ChatMessage;
     if (!isOllama && !target.replayReasoningDeclined && msg.origin === self) {
       if (msg.reasoning_details) {
         out.reasoning_details = msg.reasoning_details;
@@ -2399,15 +2482,32 @@ async function callEndpointOnce(
     if (isOllama && target.replayReasoning && msg.role === "assistant" && msg.reasoning_content) {
       out.thinking = msg.reasoning_content;
     }
-    return out;
-  });
+    if (allowVision && Array.isArray(msg.images) && msg.images.length > 0) {
+      if (isOllama) {
+        out.images = msg.images.map((i) => i.data);
+        sentVisionFrames = true;
+      } else if (!useResponses) {
+        if (msg.role === "user") {
+          out.content = [
+            { type: "text", text: msg.content },
+            ...msg.images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mimeType};base64,${i.data}` } })),
+          ];
+          sentVisionFrames = true;
+        } else if (msg.role === "tool") {
+          pendingToolImages.push({ toolCallId: msg.tool_call_id, toolName: msg.tool_name, images: msg.images });
+        }
+      }
+    }
+    wireMessages.push(out);
+  }
+  flushToolImages();
+  if (useResponses && allowVision) {
+    sentVisionFrames = outgoing.some(
+      (m) => (m.role === "user" || m.role === "tool") && Array.isArray(m.images) && m.images.length > 0
+    );
+  }
+  const responsesTarget = useResponses && !allowVision ? { ...target, vision: false } : target;
 
-  // Streamed when the surface says so (resolveStream: the endpoint's `stream`,
-  // else `[defaults] stream`). Usage then arrives in a last chunk of its own, and only when it
-  // is asked for, so it is asked for: the token counts are what the benchmarks
-  // read, and a streamed call must report exactly what an unstreamed one did.
-  const streamed = target.stream === true;
-  const useResponses = !isOllama && isResponsesUrl(target.url);
   // Anthropic prompt-cache breakpoints, for an Anthropic-family target only
   // (prompt_cache.ts): the system prompt, the last tool and a rolling one on
   // the last message, at most four in all. Any other endpoint is sent the
@@ -2420,7 +2520,7 @@ async function callEndpointOnce(
       ? (session ?? PROCESS_SESSION)
       : undefined;
   const payload: Record<string, unknown> = useResponses
-    ? buildResponsesPayload(target, outgoing, tools, streamed, self, sentResponsesCacheKey)
+    ? buildResponsesPayload(responsesTarget, outgoing, tools, streamed, self, sentResponsesCacheKey)
     : {
         model: target.model,
         messages: sentMessages,
@@ -2586,6 +2686,14 @@ async function callEndpointOnce(
           code: 10,
           toolCalls: [],
           promptCacheRejected: true,
+        };
+      }
+      if (sentVisionFrames && readVisionRefusal(res.status, detail)) {
+        return {
+          content: `Model API error: ${res.status} ${res.statusText}` + (detail ? `\n${detail.slice(0, 500)}` : ""),
+          code: 10,
+          toolCalls: [],
+          visionRejected: true,
         };
       }
 
@@ -6038,6 +6146,11 @@ export interface TurnCounters {
    */
   prompt_cache_refused?: number;
   /**
+   * Calls resent because the endpoint rejected multimodal image inputs
+   * (HTTP 400/422); images are skipped for the rest of the process. Absent when none were.
+   */
+  vision_refused?: number;
+  /**
    * Requests whose endpoint reported 0 cached prompt tokens although the
    * request only appended to the previous one, whose prompt was there to
    * reuse (mediators.ts prefixCacheMiss): a re-prefill, by the endpoint's own
@@ -7086,6 +7199,20 @@ async function agenticTurn(
   // refused goes to a person (after_refusal.ts). Off unless declared, and then
   // nothing below reads it.
   const afterRefusal = new AfterRefusalWindow(resolveAfterRefusal(config));
+  const browserPolicy = resolveBrowserPolicy(config);
+  const computerUsePolicy = resolveComputerUsePolicy(config);
+  const browserState = browserPolicy || computerUsePolicy ? createBrowserTurnState() : undefined;
+  const taintState = browserPolicy || computerUsePolicy ? createTaintTurnState() : undefined;
+  const turnSurfaceHash =
+    browserPolicy || computerUsePolicy
+      ? (() => {
+          try {
+            return recomputeManifest(config.gnomonDir).surface_hash;
+          } catch {
+            return "unknown";
+          }
+        })()
+      : undefined;
 
   const ctx: ToolContext = {
     audit: deps.audit,
@@ -7165,6 +7292,12 @@ async function agenticTurn(
     },
     // Connected MCP servers (mcp__… calls route here); undefined if none.
     mcp: state.mcp,
+    ...(browserPolicy ? { browserPolicy } : {}),
+    ...(computerUsePolicy ? { computerUsePolicy } : {}),
+    ...(config.tools?.mcp_servers ? { mcpServerDefs: config.tools.mcp_servers } : {}),
+    ...(browserState ? { browserState } : {}),
+    ...(taintState ? { taintState } : {}),
+    ...(turnSurfaceHash ? { surfaceHash: turnSurfaceHash } : {}),
     // Surface-edit consent, human-set via /allow. A delegated sub-turn is
     // forced to strict here — its instruction was chosen by the parent model,
     // not the human, so it must never inherit the human's surface consent.
@@ -7695,6 +7828,19 @@ async function agenticTurn(
           `  [endpoint] the endpoint refused the prompt-cache breakpoints (cache_control) — ` +
             `resent without them, and none for the rest of this session. ` +
             `Declare prompt_cache = false on the endpoint to skip the refused call.`
+        )
+      );
+      deps.progress.start(`${route.target.model}`);
+    }
+    if (r.visionRefused) {
+      counters.vision_refused = (counters.vision_refused ?? 0) + 1;
+      deps.progress.stop();
+      warn(
+        paint(
+          deps.ui,
+          "yellow",
+          `  [endpoint] "${route.target.model}" rejected vision image input — resent text-only, ` +
+            `and skipping images for the rest of this session. Declare vision = false on the endpoint to skip the refused call.`
         )
       );
       deps.progress.start(`${route.target.model}`);
@@ -11153,6 +11299,10 @@ async function agenticTurn(
         ...(outcome.package_index ? { package_index: outcome.package_index } : {}),
         // `[governance]` (CONTRACTS.md §36): only when a level is declared.
         ...(outcome.governance ? { governance: outcome.governance } : {}),
+        ...(outcome.observationHash ? { observation_hash: outcome.observationHash } : {}),
+        ...(outcome.tainted ? { tainted: outcome.tainted } : {}),
+        ...(outcome.policyVerdict ? { policy_verdict: outcome.policyVerdict } : {}),
+        ...(outcome.images?.length ? { image_sha256s: outcome.images.map((i) => i.sha256) } : {}),
         args: deps.audit.text(JSON.stringify(call.args)),
         result: deps.audit.text(outcome.content),
       });
@@ -11258,6 +11408,12 @@ async function agenticTurn(
       }
       // think / off: no per-tool line — the spinner still shows activity.
 
+      if (outcome.images && outcome.images.length > 0 && ctx.spill?.writeBinary) {
+        for (const img of outcome.images) {
+          const saved = ctx.spill.writeBinary(Buffer.from(img.data, "base64"), call.name, extFromMime(img.mimeType));
+          if (saved) img.spillPath = saved;
+        }
+      }
       let observationContent = outcome.content;
       if (sideOps?.enabled && outcome.content.length >= sideOps.min_bytes) {
         const sideEp = sideOps.endpoint ? resolveEndpoint(config, sideOps.endpoint) : undefined;
@@ -11313,10 +11469,14 @@ async function agenticTurn(
       const observation: ChatMessage = {
         role: "tool",
         content: observationContent,
+        ...(outcome.images && outcome.images.length > 0 ? { images: outcome.images } : {}),
         tool_call_id: call.id,
         tool_name: call.name,
       };
       working.push(observation);
+      if (outcome.images && outcome.images.length > 0) {
+        pruneVisionFrames(working, browserPolicy?.maxVisionFrames ?? DEFAULT_MAX_VISION_FRAMES);
+      }
       recentCallOutputs.push(`${outcome.code}|${outcome.content.slice(0, 256)}|${outcome.content.slice(-256)}`);
       if (recentCallOutputs.length > Math.max(loop.stall_repeats * 2, STALL_WINDOW)) {
         recentCallOutputs.shift();

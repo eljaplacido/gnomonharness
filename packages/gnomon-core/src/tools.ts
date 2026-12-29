@@ -44,6 +44,7 @@ import { promisify } from "node:util";
 import {
   GnomonConfig,
   type ExecMode,
+  type McpServerDef,
   declaredTools,
   declaredKeyVars,
   isToolEnabled,
@@ -60,7 +61,17 @@ import { memoryProposeEnabled, memoryId, MEMORY_LIMITS } from "./memory.js";
 import { outputGlimpse } from "./render.js";
 import { adviseText, levelAtLeast, type GovernanceFamily, type GovernanceLevel, type GovernanceLevels, type ProtectedPathLists } from "./governance.js";
 import { compute, ComputeError } from "./compute.js";
-import type { McpRegistry, McpToolInfo } from "./mcp.js";
+import type { ImageAttachment, McpRegistry, McpToolInfo } from "./mcp.js";
+import { computeObservationHash, evaluateComputerUseCall, type ComputerUsePolicy } from "./computer_use.js";
+import {
+  classifyMcpTarget,
+  evaluateBrowserCall,
+  frameUntrustedBrowserOutput,
+  READ_ONLY_BROWSER_ACTIONS,
+  type BrowserPolicy,
+  type BrowserTurnState,
+  type TaintTurnState,
+} from "./browser_policy.js";
 import {
   COMPAT_EDIT_PARAMETERS,
   fuzzyEdit,
@@ -259,6 +270,14 @@ export interface ToolOutcome {
    * model, never recorded, never read by a gate. Absent for every tool but bash.
    */
   glimpse?: string;
+  /** Validated multimodal image attachments returned by an MCP tool. */
+  images?: ImageAttachment[];
+  /** SHA-256 observation digest for browser / computer-use steps. */
+  observationHash?: string;
+  /** Set when this call ingested untrusted browser output. */
+  tainted?: { source: string; origin?: string };
+  /** Governance verdict metadata for `[browser]` or `[computer_use]` policy checks. */
+  policyVerdict?: { schema: string; decision: "allow" | "ask" | "deny"; rule: string; auditDigest: string };
 }
 
 // ---------------------------------------------------------------------------
@@ -1412,6 +1431,18 @@ export interface ToolContext {
    * the loop, which owns the server processes' lifetime.
    */
   mcp?: McpRegistry;
+  /** Optional `[browser]` policy resolved from `.gnomon/policy.toml`. */
+  browserPolicy?: BrowserPolicy;
+  /** Optional `[computer_use]` policy resolved from `.gnomon/policy.toml`. */
+  computerUsePolicy?: ComputerUsePolicy;
+  /** Declared MCP server definitions (for `kind = "browser" | "computer_use"`). */
+  mcpServerDefs?: Record<string, McpServerDef>;
+  /** Turn-scoped observation digests and action counters for browser/computer-use. */
+  browserState?: BrowserTurnState;
+  /** Turn-scoped taint tracker for untrusted browser output. */
+  taintState?: TaintTurnState;
+  /** Surface hash stamped onto browser/computer-use audit digests. */
+  surfaceHash?: string;
   /**
    * Commands that already hit the bash timeout this turn.
    *
@@ -8928,6 +8959,8 @@ export interface SpillWriter {
 export type SpillSink = ((text: string, label: string) => string | null) & {
   /** Start a streamed spill file, or null when none can be made. */
   open?: (label: string, capBytes: number) => SpillWriter | null;
+  /** Save binary bytes (e.g. spilled vision frames), returning a root-relative path or null. */
+  writeBinary?: (bytes: Uint8Array, label: string, ext: string) => string | null;
 };
 
 /**
@@ -8947,7 +8980,7 @@ export function createSpillSink(
   let dir: string | null = null;
   let unusable = false;
   let n = 0;
-  const place = (label: string): { abs: string; rel: string } | null => {
+  const place = (label: string, ext = "txt"): { abs: string; rel: string } | null => {
     if (unusable) return null;
     if (!dir) {
       try {
@@ -8961,7 +8994,8 @@ export function createSpillSink(
       }
     }
     const safe = label.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
-    const name = `${String(++n).padStart(3, "0")}-${safe || "output"}.txt`;
+    const safeExt = ext.replace(/[^A-Za-z0-9]+/g, "").toLowerCase().slice(0, 12) || "bin";
+    const name = `${String(++n).padStart(3, "0")}-${safe || "output"}.${safeExt}`;
     // Forward slashes: this string is handed to the model to pass back to
     // `read`, and a Windows separator would come back as an escape.
     return { abs: join(dir, name), rel: `${OVERFLOW_DIR}/${safeSession}/${name}` };
@@ -8976,6 +9010,16 @@ export function createSpillSink(
     }
     return at.rel;
   }) as SpillSink;
+  sink.writeBinary = (bytes, label, ext) => {
+    const at = place(label, ext);
+    if (!at) return null;
+    try {
+      writeFileIn(root, at.abs, Buffer.from(bytes));
+    } catch {
+      return null;
+    }
+    return at.rel;
+  };
   sink.open = (label, capBytes) => {
     const at = place(label);
     if (!at) return null;
@@ -9588,6 +9632,33 @@ async function dispatch(
   args: Record<string, unknown>,
   ctx: ToolContext
 ): Promise<ToolOutcome> {
+  // CaMeL-style taint boundary: after ingesting untrusted browser content under
+  // taint_isolation = "strict", privileged mutations cannot run unattended under gate = "never".
+  if (
+    ctx.taintState?.tainted &&
+    ctx.browserPolicy?.taintIsolation === "strict" &&
+    ctx.gate === "never" &&
+    (name === "bash" || name === "write" || name === "edit")
+  ) {
+    const ok = await ctx.approve({
+      tool: name,
+      summary: `${name} — tainted turn boundary`,
+      preview: [
+        `This turn ingested untrusted browser content from ${ctx.taintState.sources.join(", ")}. Confirm privileged ${name} call.`,
+      ],
+    });
+    if (!ok) {
+      return {
+        code: TOOL_DENIED,
+        content:
+          `Refused (browser:taint_boundary): turn read untrusted browser data under ` +
+          `taint_isolation = "strict" and privileged action "${name}" was not approved. ` +
+          `Isolate browsing in a read-only role such as browser_scout.`,
+        summary: `${name} — refused (taint boundary)`,
+      };
+    }
+  }
+
   // MCP tools are named `mcp__<server>__<tool>` and routed to their server.
   if (name.startsWith("mcp__")) {
     if (!ctx.mcp) {
@@ -9597,6 +9668,169 @@ async function dispatch(
         summary: `${name} — no mcp`,
       };
     }
+    const serverMatch = /^mcp__([^_](?:.*?)?)__(.+)$/.exec(name);
+    const serverName = serverMatch ? serverMatch[1]! : "";
+    const serverDef = ctx.mcpServerDefs?.[serverName];
+    const classified = classifyMcpTarget(name, args, serverDef, {
+      browserDeclared: ctx.browserPolicy !== undefined,
+      computerUseDeclared: ctx.computerUsePolicy !== undefined,
+    });
+
+    if (classified.kind === "browser") {
+      const policy: BrowserPolicy = {
+        ...(ctx.browserPolicy ?? { enabled: false }),
+        ...(ctx.browserState?.lastObservationHash ? { currentObservationHash: ctx.browserState.lastObservationHash } : {}),
+      };
+      const verdict = evaluateBrowserCall(
+        classified.call,
+        policy,
+        ctx.surfaceHash ?? "unknown",
+        ctx.browserState?.actions ?? 0
+      );
+      const pv = {
+        schema: verdict.schema,
+        decision: verdict.decision,
+        rule: verdict.rule,
+        auditDigest: verdict.auditDigest,
+      };
+      if (verdict.decision === "deny") {
+        return {
+          code: TOOL_DENIED,
+          content: `Refused (${verdict.rule}): ${verdict.reason}`,
+          summary: `${name} — refused (${verdict.rule})`,
+          policyVerdict: pv,
+        };
+      }
+      if (verdict.decision === "ask") {
+        const ok = await ctx.approve({
+          tool: name,
+          summary: `${name} — browser ${classified.call.action}`,
+          preview: [
+            `action: ${classified.call.action}${classified.call.url ? ` · url: ${classified.call.url}` : ""} · rule: ${verdict.rule}`,
+            JSON.stringify(args).slice(0, 1800),
+          ],
+        });
+        if (!ok) {
+          return {
+            code: TOOL_DENIED,
+            content: `Refused: the user declined the ${name} call (${verdict.rule}).`,
+            summary: `${name} — denied`,
+            policyVerdict: { ...pv, decision: "deny" },
+          };
+        }
+      }
+      const r = await ctx.mcp.call(name, args);
+      if (ctx.browserState) ctx.browserState.actions++;
+      const obsHash = computeObservationHash(r.content + (r.images ?? []).map((i) => i.sha256).join(":"));
+      let currentOrigin = ctx.browserState?.lastOrigin;
+      if (!r.isError) {
+        if (classified.call.url) {
+          try {
+            currentOrigin = new URL(classified.call.url).origin;
+          } catch {
+            /* ignore unparseable url */
+          }
+        }
+        if (ctx.browserState) {
+          if (READ_ONLY_BROWSER_ACTIONS.has(classified.call.action) || classified.call.action === "navigate") {
+            ctx.browserState.lastObservationHash = obsHash;
+            if (currentOrigin) ctx.browserState.lastOrigin = currentOrigin;
+          } else if (r.images && r.images.length > 0) {
+            ctx.browserState.lastObservationHash = obsHash;
+          } else {
+            ctx.browserState.lastObservationHash = undefined;
+          }
+        }
+      }
+      if (ctx.taintState) {
+        ctx.taintState.tainted = true;
+        if (!ctx.taintState.sources.includes(name)) ctx.taintState.sources.push(name);
+        if (currentOrigin && !ctx.taintState.origins.includes(currentOrigin)) ctx.taintState.origins.push(currentOrigin);
+      }
+      const rawOut =
+        (policy.taintIsolation ?? "warn") !== "off"
+          ? frameUntrustedBrowserOutput(r.content, {
+              tool: name,
+              origin: currentOrigin,
+              observationHash: obsHash,
+            })
+          : r.content;
+      return {
+        code: r.isError ? TOOL_FAILED : TOOL_OK,
+        content: clamp(rawOut, ctx, name),
+        summary: `${name} — ${r.isError ? "error" : "ok"}`,
+        ...(r.images && r.images.length > 0 ? { images: r.images } : {}),
+        observationHash: obsHash,
+        tainted: { source: name, ...(currentOrigin ? { origin: currentOrigin } : {}) },
+        policyVerdict: pv,
+      };
+    }
+
+    if (classified.kind === "computer_use") {
+      const cuPolicy: ComputerUsePolicy = {
+        ...(ctx.computerUsePolicy ?? { enabled: false }),
+        ...(ctx.browserState?.lastComputerUseObservationHash
+          ? { currentObservationHash: ctx.browserState.lastComputerUseObservationHash }
+          : {}),
+      };
+      const verdict = evaluateComputerUseCall(
+        classified.call,
+        cuPolicy,
+        ctx.surfaceHash ?? "unknown",
+        ctx.browserState?.computerUseActions ?? 0
+      );
+      const pv = {
+        schema: verdict.schema,
+        decision: verdict.decision,
+        rule: verdict.rule,
+        auditDigest: verdict.auditDigest,
+      };
+      if (verdict.decision === "deny") {
+        return {
+          code: TOOL_DENIED,
+          content: `Refused (${verdict.rule}): ${verdict.reason}`,
+          summary: `${name} — refused (${verdict.rule})`,
+          policyVerdict: pv,
+        };
+      }
+      if (verdict.decision === "ask") {
+        const ok = await ctx.approve({
+          tool: name,
+          summary: `${name} — computer_use ${classified.call.action}`,
+          preview: [
+            `action: ${classified.call.action}${classified.call.targetApp ? ` · app: ${classified.call.targetApp}` : ""} · rule: ${verdict.rule}`,
+            JSON.stringify(args).slice(0, 1800),
+          ],
+        });
+        if (!ok) {
+          return {
+            code: TOOL_DENIED,
+            content: `Refused: the user declined the ${name} call (${verdict.rule}).`,
+            summary: `${name} — denied`,
+            policyVerdict: { ...pv, decision: "deny" },
+          };
+        }
+      }
+      const r = await ctx.mcp.call(name, args);
+      if (ctx.browserState) ctx.browserState.computerUseActions++;
+      const obsHash = computeObservationHash(r.content + (r.images ?? []).map((i) => i.sha256).join(":"));
+      if (!r.isError && ctx.browserState) {
+        if (classified.call.action === "screenshot" || (r.images && r.images.length > 0)) {
+          ctx.browserState.lastComputerUseObservationHash = obsHash;
+        } else if (classified.call.action !== "wait") {
+          ctx.browserState.lastComputerUseObservationHash = undefined;
+        }
+      }
+      return {
+        code: r.isError ? TOOL_FAILED : TOOL_OK,
+        content: clamp(r.content, ctx, name),
+        summary: `${name} — ${r.isError ? "error" : "ok"}`,
+        ...(r.images && r.images.length > 0 ? { images: r.images } : {}),
+        observationHash: obsHash,
+        policyVerdict: pv,
+      };
+    }
+
     // An MCP call reaches an arbitrary third-party server with model-chosen
     // args — the tool class most likely to have external side effects, and the
     // only one that used to run ungated. Gate it like a mutating built-in:
@@ -9620,6 +9854,7 @@ async function dispatch(
       code: r.isError ? TOOL_FAILED : TOOL_OK,
       content: clamp(r.content, ctx, name),
       summary: `${name} — ${r.isError ? "error" : "ok"}`,
+      ...(r.images && r.images.length > 0 ? { images: r.images } : {}),
     };
   }
   switch (name) {

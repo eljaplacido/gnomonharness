@@ -18,10 +18,14 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
+/** Fixed conservative token estimate per attached vision frame. */
+export const IMAGE_TOKENS_ESTIMATE = 1024;
+
 /** The fields of a message that cost tokens. Structural, so any ChatMessage fits. */
 export interface TokenBearing {
   content: string;
   tool_calls?: unknown[];
+  images?: ReadonlyArray<{ bytes?: number }>;
   reasoning_content?: string;
   reasoning_details?: unknown[];
   content_parts?: unknown[];
@@ -69,7 +73,8 @@ export function messageTokens(m: TokenBearing, opts: MessageTokenOptions = {}): 
       chars += Math.max(0, jsonText(m.content_parts).length - own);
     }
   }
-  return Math.ceil(chars / 4);
+  const imageTokens = Array.isArray(m.images) && m.images.length > 0 ? m.images.length * IMAGE_TOKENS_ESTIMATE : 0;
+  return Math.ceil(chars / 4) + imageTokens;
 }
 
 /** The estimate of a whole message list. */

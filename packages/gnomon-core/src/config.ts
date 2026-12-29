@@ -39,6 +39,18 @@ import {
 } from "./long_task_profile.js";
 import { FINISH_GATE_MODES, auditFinishGate } from "./finish_gate.js";
 import {
+  BROWSER_ACTIONS,
+  BROWSER_APPROVALS,
+  BROWSER_MODES,
+  TAINT_ISOLATION_MODES,
+  type BrowserAction,
+  type BrowserApproval,
+  type BrowserMode,
+  type BrowserPolicy,
+  type TaintIsolationMode,
+} from "./browser_policy.js";
+import type { ComputerUsePolicy } from "./computer_use.js";
+import {
   ENV_SNAPSHOT_ID,
   ENV_SNAPSHOT_LIMITS,
   auditSweepKnobs,
@@ -292,6 +304,8 @@ export interface EndpointConfig {
    * never as `this_machine`).
    */
   proxy?: boolean;
+  /** Whether this endpoint accepts multimodal image inputs (default: true until refused). */
+  vision?: boolean;
   /**
    * Opt-in: issue best-effort `DELETE /v1/sessions/{id}` on task completion or
    * permanent escalation away from a local engine even when the server did not
@@ -563,6 +577,30 @@ export interface ToolConfig {
   enabled?: boolean;
 }
 
+export interface PolicyBrowser {
+  enabled?: boolean;
+  mode?: string;
+  approval?: string;
+  allow_origins?: string[];
+  deny_origins?: string[];
+  allow_actions?: string[];
+  max_actions_per_turn?: number;
+  max_vision_frames?: number;
+  require_observation_binding?: boolean;
+  taint_isolation?: string;
+}
+
+export interface PolicyComputerUse {
+  enabled?: boolean;
+  approval?: string;
+  bounds_width?: number;
+  bounds_height?: number;
+  allow_apps?: string[];
+  deny_apps?: string[];
+  max_actions_per_turn?: number;
+  require_observation_binding?: boolean;
+}
+
 /** Policy.toml: sandbox and approval policy */
 export interface Policy {
   sandbox?: {
@@ -603,6 +641,10 @@ export interface Policy {
   };
   /** `[governance]`: levels per family (governance.ts, CONTRACTS.md §36). */
   governance?: Record<string, unknown>;
+  /** `[browser]`: fail-closed browser automation policy (browser_policy.ts). */
+  browser?: PolicyBrowser;
+  /** `[computer_use]`: fail-closed OS computer-use policy (computer_use.ts). */
+  computer_use?: PolicyComputerUse;
   /**
    * `[guard]`: the approval broker for hosts that cannot ask (Codex, Cursor
    * preToolUse and beforeReadFile). `broker` is "dashboard" | "terminal"
@@ -1028,6 +1070,8 @@ export interface McpServerDef {
   api_key_env?: string;
   /** Optional static non-secret headers for HTTP MCP requests. */
   headers?: Record<string, string>;
+  /** Optional governance class (`"browser"` or `"computer_use"`). */
+  kind?: "browser" | "computer_use";
 }
 
 /** Tools.toml: declared tools and MCP servers */
@@ -2599,6 +2643,8 @@ export interface RouteTarget {
   baseModel?: string;
   adapterPath?: string;
   adapterSha256?: string;
+  /** Whether this target accepts multimodal image inputs (absent = true until refused). */
+  vision?: boolean;
 }
 
 /** Default weight filename checked when `adapter_path` points to a directory. */
@@ -2855,6 +2901,7 @@ const ENDPOINT_KEYS = new Set([
   "release_session",
   "proxy",
   "region",
+  "vision",
 ]);
 
 /**
@@ -3464,6 +3511,8 @@ const BLOCK_OWNER: Record<string, BlockOwner> = {
   compliance: { file: "policy.toml", read: true },
   // resolveAttempts (attempts.ts) reads config.policy.attempts.
   attempts: { file: "policy.toml", read: true },
+  // resolveBrowserPolicy / resolveComputerUsePolicy read policy.toml.
+  browser: { file: "policy.toml", read: true },
   // computer_use.ts evaluates config.policy.computer_use (gnomon.computer_use/1).
   computer_use: { file: "policy.toml", read: true },
   endpoints: { file: "config.toml", read: true },
@@ -3590,8 +3639,41 @@ export const BLOCK_KEYS: ReadonlyArray<readonly [file: "config.toml" | "policy.t
   // (auditResidency): a rule that silently admitted less, or more, than it
   // says is the inert-control failure this audit exists for.
   ["policy.toml", "compliance", ["allowed_regions"]],
-  ["policy.toml", "computer_use", ["enabled", "approval", "allow_apps", "deny_apps", "allow_origins", "deny_origins", "allow_authenticated_host_browser", "observation_taint_policy", "max_actions_per_turn", "require_observation_binding"]],
+  [
+    "policy.toml",
+    "computer_use",
+    [
+      "enabled",
+      "approval",
+      "bounds_width",
+      "bounds_height",
+      "allow_apps",
+      "deny_apps",
+      "allow_origins",
+      "deny_origins",
+      "allow_authenticated_host_browser",
+      "observation_taint_policy",
+      "max_actions_per_turn",
+      "require_observation_binding",
+    ],
+  ],
   ["policy.toml", "guard", ["broker", "broker_timeout_s"]],
+  [
+    "policy.toml",
+    "browser",
+    [
+      "enabled",
+      "mode",
+      "approval",
+      "allow_origins",
+      "deny_origins",
+      "allow_actions",
+      "max_actions_per_turn",
+      "max_vision_frames",
+      "require_observation_binding",
+      "taint_isolation",
+    ],
+  ],
 ];
 
 const ROLE_KEYS = new Set(["adapter", "adapter_path", "adapter_sha256", "allowed_edit_formats", "bash_allow", "bash_deny", "converge_after", "description", "endpoint", "escalate", "fallback", "max_steps", "max_steps_total", "max_tokens", "model", "exec", "image", "source", "profile", "reasoning_effort", "task_allow", "temperature", "tools", "top_p", "write_allow", "governance"]);
@@ -5444,6 +5526,178 @@ for (const [roleName, rawRole] of Object.entries(config.roles ?? {})) {
 
   problems.push(...auditGovernance(config));
   problems.push(...auditResidency(config));
+  problems.push(...auditBrowserAndComputerUse(config));
+
+  return problems;
+}
+
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((x) => typeof x === "string");
+}
+
+function isPositiveInt(v: unknown): v is number {
+  return typeof v === "number" && Number.isInteger(v) && v > 0;
+}
+
+/** Resolve `[browser]` from `policy.toml`; returns undefined when absent. */
+export function resolveBrowserPolicy(config: GnomonConfig): BrowserPolicy | undefined {
+  const raw = config.policy?.browser as Record<string, unknown> | undefined;
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: BrowserPolicy = { enabled: raw.enabled === true };
+  if (typeof raw.mode === "string" && (BROWSER_MODES as readonly string[]).includes(raw.mode)) {
+    out.mode = raw.mode as BrowserMode;
+  }
+  if (typeof raw.approval === "string" && (BROWSER_APPROVALS as readonly string[]).includes(raw.approval)) {
+    out.approval = raw.approval as BrowserApproval;
+  }
+  if (isStringArray(raw.allow_origins)) out.allowOrigins = raw.allow_origins;
+  if (isStringArray(raw.deny_origins)) out.denyOrigins = raw.deny_origins;
+  if (isStringArray(raw.allow_actions)) {
+    out.allowActions = raw.allow_actions.filter((a): a is BrowserAction =>
+      (BROWSER_ACTIONS as readonly string[]).includes(a)
+    );
+  }
+  if (isPositiveInt(raw.max_actions_per_turn)) out.maxActionsPerTurn = raw.max_actions_per_turn;
+  if (typeof raw.max_vision_frames === "number" && Number.isInteger(raw.max_vision_frames) && raw.max_vision_frames >= 0) {
+    out.maxVisionFrames = raw.max_vision_frames;
+  }
+  if (typeof raw.require_observation_binding === "boolean") {
+    out.requireObservationBinding = raw.require_observation_binding;
+  }
+  if (typeof raw.taint_isolation === "string" && (TAINT_ISOLATION_MODES as readonly string[]).includes(raw.taint_isolation)) {
+    out.taintIsolation = raw.taint_isolation as TaintIsolationMode;
+  }
+  return out;
+}
+
+/** Resolve `[computer_use]` from `policy.toml`; returns undefined when absent. */
+export function resolveComputerUsePolicy(config: GnomonConfig): ComputerUsePolicy | undefined {
+  const raw = config.policy?.computer_use as Record<string, unknown> | undefined;
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: ComputerUsePolicy = { enabled: raw.enabled === true };
+  if (typeof raw.approval === "string" && (BROWSER_APPROVALS as readonly string[]).includes(raw.approval)) {
+    out.approval = raw.approval as "always" | "on_input" | "never";
+  }
+  if (isPositiveInt(raw.bounds_width) && isPositiveInt(raw.bounds_height)) {
+    out.bounds = { width: raw.bounds_width, height: raw.bounds_height };
+  }
+  if (isStringArray(raw.allow_apps)) out.allowApps = raw.allow_apps;
+  if (isStringArray(raw.deny_apps)) out.denyApps = raw.deny_apps;
+  if (isPositiveInt(raw.max_actions_per_turn)) out.maxActionsPerTurn = raw.max_actions_per_turn;
+  if (typeof raw.require_observation_binding === "boolean") {
+    out.requireObservationBinding = raw.require_observation_binding;
+  }
+  return out;
+}
+
+function auditBrowserAndComputerUse(config: GnomonConfig): SurfaceProblem[] {
+  const problems: SurfaceProblem[] = [];
+  const browser = config.policy?.browser as Record<string, unknown> | undefined;
+  if (browser !== undefined) {
+    const where = ".gnomon/policy.toml [browser]";
+    if (!browser || typeof browser !== "object" || Array.isArray(browser)) {
+      problems.push({ where, problem: "[browser] must be a table.", fix: "Write [browser] keys one per line.", fatal: true });
+    } else {
+      if (browser.mode !== undefined && (typeof browser.mode !== "string" || !(BROWSER_MODES as readonly string[]).includes(browser.mode))) {
+        problems.push({
+          where,
+          problem: `mode = ${JSON.stringify(browser.mode)} is not valid (${BROWSER_MODES.join(" | ")}).`,
+          fix: `Use one of: ${BROWSER_MODES.join(", ")}.`,
+          fatal: true,
+        });
+      }
+      if (browser.approval !== undefined && (typeof browser.approval !== "string" || !(BROWSER_APPROVALS as readonly string[]).includes(browser.approval))) {
+        problems.push({
+          where,
+          problem: `approval = ${JSON.stringify(browser.approval)} is not valid (${BROWSER_APPROVALS.join(" | ")}).`,
+          fix: `Use one of: ${BROWSER_APPROVALS.join(", ")}.`,
+          fatal: true,
+        });
+      }
+      if (browser.taint_isolation !== undefined && (typeof browser.taint_isolation !== "string" || !(TAINT_ISOLATION_MODES as readonly string[]).includes(browser.taint_isolation))) {
+        problems.push({
+          where,
+          problem: `taint_isolation = ${JSON.stringify(browser.taint_isolation)} is not valid (${TAINT_ISOLATION_MODES.join(" | ")}).`,
+          fix: `Use one of: ${TAINT_ISOLATION_MODES.join(", ")}.`,
+          fatal: true,
+        });
+      }
+      for (const k of ["allow_origins", "deny_origins", "allow_actions"] as const) {
+        if (browser[k] !== undefined && !isStringArray(browser[k])) {
+          problems.push({ where, problem: `${k} must be an array of strings.`, fix: `Write ${k} = ["..."].`, fatal: true });
+        }
+      }
+      if (isStringArray(browser.allow_actions)) {
+        for (const a of browser.allow_actions) {
+          if (!(BROWSER_ACTIONS as readonly string[]).includes(a)) {
+            problems.push({
+              where,
+              problem: `allow_actions entry ${JSON.stringify(a)} is not a known browser action.`,
+              fix: `Valid actions: ${BROWSER_ACTIONS.join(", ")}.`,
+              fatal: true,
+            });
+          }
+        }
+      }
+      if (browser.max_actions_per_turn !== undefined && !isPositiveInt(browser.max_actions_per_turn)) {
+        problems.push({ where, problem: "max_actions_per_turn must be a positive integer.", fix: "Set e.g. max_actions_per_turn = 30.", fatal: true });
+      }
+      if (
+        browser.max_vision_frames !== undefined &&
+        (typeof browser.max_vision_frames !== "number" || !Number.isInteger(browser.max_vision_frames) || browser.max_vision_frames < 0)
+      ) {
+        problems.push({ where, problem: "max_vision_frames must be a non-negative integer.", fix: "Set e.g. max_vision_frames = 2.", fatal: true });
+      }
+    }
+  }
+
+  const cu = config.policy?.computer_use as Record<string, unknown> | undefined;
+  if (cu !== undefined) {
+    const where = ".gnomon/policy.toml [computer_use]";
+    if (!cu || typeof cu !== "object" || Array.isArray(cu)) {
+      problems.push({ where, problem: "[computer_use] must be a table.", fix: "Write [computer_use] keys one per line.", fatal: true });
+    } else {
+      if (cu.approval !== undefined && (typeof cu.approval !== "string" || !(BROWSER_APPROVALS as readonly string[]).includes(cu.approval))) {
+        problems.push({
+          where,
+          problem: `approval = ${JSON.stringify(cu.approval)} is not valid (${BROWSER_APPROVALS.join(" | ")}).`,
+          fix: `Use one of: ${BROWSER_APPROVALS.join(", ")}.`,
+          fatal: true,
+        });
+      }
+      for (const k of ["bounds_width", "bounds_height", "max_actions_per_turn"] as const) {
+        if (cu[k] !== undefined && !isPositiveInt(cu[k])) {
+          problems.push({ where, problem: `${k} must be a positive integer.`, fix: `Set ${k} to a positive integer.`, fatal: true });
+        }
+      }
+      for (const k of ["allow_apps", "deny_apps"] as const) {
+        if (cu[k] !== undefined && !isStringArray(cu[k])) {
+          problems.push({ where, problem: `${k} must be an array of strings.`, fix: `Write ${k} = ["..."].`, fatal: true });
+        }
+      }
+    }
+  }
+
+  const browserEnabled = browser && typeof browser === "object" && browser.enabled === true;
+  const cuEnabled = cu && typeof cu === "object" && cu.enabled === true;
+  for (const [name, def] of Object.entries(config.tools?.mcp_servers ?? {})) {
+    if (def.kind === "browser" && !browserEnabled) {
+      problems.push({
+        where: `.gnomon/tools.toml [mcp_servers.${name}]`,
+        problem: `kind = "browser" is declared, but [browser] enabled = true is not set in policy.toml; all calls will fail closed.`,
+        fix: `Add [browser] enabled = true with allow_origins in .gnomon/policy.toml.`,
+        fatal: false,
+      });
+    }
+    if (def.kind === "computer_use" && !cuEnabled) {
+      problems.push({
+        where: `.gnomon/tools.toml [mcp_servers.${name}]`,
+        problem: `kind = "computer_use" is declared, but [computer_use] enabled = true is not set in policy.toml; all calls will fail closed.`,
+        fix: `Add [computer_use] enabled = true in .gnomon/policy.toml.`,
+        fatal: false,
+      });
+    }
+  }
 
   return problems;
 }
@@ -6150,6 +6404,7 @@ export function routeRole(
     ...steerFieldsOf(endpoint),
     ...promptCacheFieldsOf(endpoint),
     ...gatewayFieldsOf(endpoint),
+    ...(typeof endpoint.vision === "boolean" ? { vision: endpoint.vision } : {}),
     // The sweep knobs (sweep_knobs.ts): each absent unless declared, so an
     // undeclared surface builds the target it always did.
     ...knobsOf(roleDef, endpoint, kind),
@@ -6198,6 +6453,7 @@ export function routeRole(
       ...steerFieldsOf(fbEndpoint),
       ...promptCacheFieldsOf(fbEndpoint),
       ...gatewayFieldsOf(fbEndpoint),
+      ...(typeof fbEndpoint?.vision === "boolean" ? { vision: fbEndpoint.vision } : {}),
       ...knobsOf(roleDef, fbEndpoint, fbKind),
     };
   }
@@ -6238,6 +6494,7 @@ export function routeRole(
       ...steerFieldsOf(escEndpoint),
       ...promptCacheFieldsOf(escEndpoint),
       ...gatewayFieldsOf(escEndpoint),
+      ...(typeof escEndpoint?.vision === "boolean" ? { vision: escEndpoint.vision } : {}),
       ...knobsOf(roleDef, escEndpoint, escKind),
       on,
       ...(typeof esc.max_steps === "number" && esc.max_steps > 0 ? { max_steps: Math.floor(esc.max_steps) } : {}),

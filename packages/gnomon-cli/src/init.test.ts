@@ -700,4 +700,32 @@ describe("initSurface — --preset thorough (opt-in deep engineering preset)", (
     const recipes = listRecipes(join(root, ".gnomon"));
     expect(recipes.some((r) => r.name === "floci-local")).toBe(true);
   });
+
+  it("scaffolds --preset browser with strict [browser] policy, Playwright MCP, and read-only browser_scout role", async () => {
+    const { auditSurface, resolveBrowserPolicy } = await import("gnomon-core");
+    const res = await initSurface({ dir: root, preset: "browser" });
+    expect(res.preset).toBe("browser");
+    const loaded = loadConfig(root);
+    expect(auditSurface(loaded).filter((f) => f.fatal)).toEqual([]);
+    expect(resolveBrowserPolicy(loaded)).toMatchObject({
+      enabled: true,
+      mode: "ephemeral",
+      approval: "on_input",
+      allowOrigins: ["http://127.0.0.1:*", "http://localhost:*"],
+      maxActionsPerTurn: 30,
+      maxVisionFrames: 2,
+      requireObservationBinding: true,
+      taintIsolation: "strict",
+    });
+    expect(loaded.tools.mcp_servers?.playwright).toMatchObject({
+      command: "npx",
+      args: ["-y", "@playwright/mcp@latest", "--isolated"],
+      kind: "browser",
+    });
+    const scoutTools = loaded.roles.browser_scout?.tools ?? [];
+    expect(scoutTools).toContain("mcp__playwright");
+    expect(scoutTools).not.toContain("write");
+    expect(scoutTools).not.toContain("edit");
+    expect(scoutTools).not.toContain("bash");
+  });
 });
