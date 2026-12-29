@@ -1872,6 +1872,7 @@ text only in `raw`.
 | `chaos.run` | `chaos --json` | `enabled`: isolated scratch-directory fault-injection suite | `none` |
 | `compliance.run` | `compliance --json --dir <dir>` | `enabled`: read-only compliance control report | `none` |
 | `dataflow.run` | `compliance dataflow --json --dir <dir>` | `enabled`: read-only destination & residency report (including `proxy = true` disclosure) | `none` |
+| `audit.health` | `audit health --json --dir <dir>` | `enabled`: read-only metadata-only project health & sensemaking summary (`gnomon.health/1`) | `none` |
 
 A state is `enabled` (runs now) or `planned` (shown, disabled, with the
 command it will run). Any action other than `audit.verify` and `doctor.scan`
@@ -6362,3 +6363,37 @@ missing trail.
 **Fixture:** `conformance/audit_export_summary.json`; `audit_export_core.test.ts`,
 `audit_export_cmd.test.ts`, `audit_export_otlp.test.ts`, `audit_export_security.test.ts`
 and `audit_export_resume.test.ts` exercise the interface and real CLI resume path.
+
+---
+
+## 67. Project health and sensemaking — `gnomon audit health`, `gnomon.health/1`, `v: 1`
+
+`gnomon audit health [--last <n>] [--json]` (and its read-only Dashboard mirror
+`GET /api/p/<id>/health` plus action `audit.health`) projects verified audit
+trails into five metadata-only sensemaking dimensions for both humans and
+external middleware (such as `rihmastoai` or SIEM/cockpit portals):
+
+1. `rework_and_hotspots` — distinct edited files, files with `>= 3` writes,
+   repeated within-session reads (proxy for context loss), and top 5 file hotspots.
+2. `recovery_and_verification` — mutating sessions with passing post-write
+   `[verify]`, targeted tool-failure recovery (untargeted `bash` failures are
+   reported under `undetermined_failures` and excluded from the denominator).
+3. `context_and_efficiency` — observed `cache_hit_rate`, compaction events,
+   stall signals, `think_cap` hits, `cumulative_drift` findings, and top skills.
+4. `governance_and_integrity` — verified/broken/unsealed chains, distinct
+   `surface_hash` values, three-state `contract_status` / `verify_declared`
+   (`present | absent | unknown`), refusal rate, and per-host guarded sessions.
+5. `brownfield_and_next_actions` — `git_dirty_files` (`null` outside git) and
+   ranked plain-language `findings[]` (`action_needed | watch | info`) naming
+   cause, recommended action, and CLI command.
+
+**Metadata-only & honest-null rules.** Prompts, model responses, tool results,
+and file contents are never emitted, even on `record = "full"` trails. Every
+ratio gauge carries `provenance: "observed" | "derived" | "proxy"` on the wire
+and returns `value: null` (never `0`) when its denominator is `0`.
+
+**Exit codes:** `0` (`clean`: `ok`, `watch`, or `unknown`), `2` (`finding`:
+`action_needed`, such as a broken audit chain, high-severity scan finding, or
+low verification/recovery rate), `10` (`couldNotRun`: bad flags or unreadable input).
+
+**Fixture:** `conformance/health.json`; pinned by `packages/gnomon-cli/src/audit_health.test.ts` and `packages/gnomon-cli/src/dashboard.test.ts`.

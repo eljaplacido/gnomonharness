@@ -1545,6 +1545,23 @@ async function cmdAudit(args: CliArgs): Promise<void> {
     if (code !== 0) process.exitCode = code;
     return;
   }
+  if (args.subcommand === "health") {
+    const { buildProjectHealthReport, formatProjectHealth, HEALTH_SCHEMA, HEALTH_EXIT } = await import("./audit_health.js");
+    const lastFlag = args.flags.last;
+    const last = lastFlag && lastFlag !== "true" ? Number(lastFlag) : undefined;
+    if (last !== undefined && !(Number.isInteger(last) && last > 0)) {
+      process.exit(commandError(args, HEALTH_SCHEMA, `--last needs a positive whole number, not ${lastFlag}.`, HEALTH_EXIT.couldNotRun));
+    }
+    try {
+      const report = buildProjectHealthReport(projectRoot(args), { last });
+      if (args.json) console.log(JSON.stringify(report, null, 2));
+      else for (const l of formatProjectHealth(report)) console.log(l);
+      if (report.exit !== 0) process.exit(report.exit);
+    } catch (err) {
+      process.exit(commandError(args, HEALTH_SCHEMA, `audit health could not run: ${err instanceof Error ? err.message : String(err)}`, HEALTH_EXIT.couldNotRun));
+    }
+    return;
+  }
   const config = loadConfig(args.dir, args.flags['profile']);
   const settings = resolveAudit(config);
   // [audit.anchor] pushes to a remote, posts to an authority or runs a
@@ -1669,7 +1686,7 @@ async function cmdAudit(args: CliArgs): Promise<void> {
   }
 
   if (sub !== "show" && sub !== "list" && sub !== "verify") {
-    console.error(`Unknown audit subcommand: ${sub}. Use: show | verify | anchor | tamper | metrics | attribute | scan | schema | export | resolve`);
+    console.error(`Unknown audit subcommand: ${sub}. Use: show | verify | anchor | tamper | metrics | attribute | scan | schema | export | health | resolve`);
     process.exit(1);
   }
 
@@ -3420,7 +3437,7 @@ Commands:
           report what came back. A model listing is not a test of a key —
           some providers serve one to no key at all.
 
-  audit [show|verify [--sealed] [--offline] [--scope <id>]|anchor|tamper|metrics|attribute|scan|schema|export [--trail <trail-stem> | --since <trail-stem>:<seq>] [--format jsonl|otlp]|resolve <trail>:<seq> --reason <text>] [--dir <path>]
+  audit [show|verify [--sealed] [--offline] [--scope <id>]|anchor|tamper|metrics|attribute|scan|schema|export [--trail <trail-stem> | --since <trail-stem>:<seq>] [--format jsonl|otlp]|health [--last <n>] [--json]|resolve <trail>:<seq> --reason <text>] [--dir <path>]
     Audit trails, when [audit] is enabled. 'verify' re-hashes each record
     and checks the chain, so a trail altered after the fact is detectable.
     Pass --sealed to exit 1 when any verified trail is missing its

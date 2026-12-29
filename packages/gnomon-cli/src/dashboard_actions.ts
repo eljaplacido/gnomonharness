@@ -117,6 +117,7 @@ export const DASHBOARD_ACTIONS = [
   { name: "chaos.run", argv: ["chaos", "--json"], state: "enabled", confirm: "none" },
   { name: "compliance.run", argv: ["compliance", "--json", "--dir", "<dir>"], state: "enabled", confirm: "none" },
   { name: "dataflow.run", argv: ["compliance", "dataflow", "--json", "--dir", "<dir>"], state: "enabled", confirm: "none" },
+  { name: "audit.health", argv: ["audit", "health", "--json", "--dir", "<dir>"], state: "enabled", confirm: "none" },
 ] as const;
 
 export type DashboardAction = (typeof DASHBOARD_ACTIONS)[number];
@@ -196,6 +197,7 @@ const PARAMS: Record<ActionName, readonly (keyof ActionParams | "value")[]> = {
   "chaos.run": [],
   "compliance.run": [],
   "dataflow.run": [],
+  "audit.health": [],
 };
 
 /**
@@ -707,6 +709,7 @@ export const TIMEOUT_MS: Record<ActionName, number> = {
   "chaos.run": 120_000,
   "compliance.run": 60_000,
   "dataflow.run": 60_000,
+  "audit.health": 30_000,
 };
 
 // ---------------------------------------------------------------------------
