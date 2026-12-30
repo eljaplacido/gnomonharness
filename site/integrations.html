@@ -317,7 +317,7 @@
             <td><strong>Augur</strong></td>
             <td><code>:30255</code> <code>/v1/models</code></td>
             <td><span class="badge badge-native">Native ETP v1</span></td>
-            <td>Closed-loop <code>x-augur-*</code> telemetry (<code>kv_used_pct</code>, <code>kv_status</code>, <code>spec_accept_rate</code>, <code>mean_entropy</code>, <code>queue_ms</code>), <code>x-gnomon-cache-priority</code> &amp; <code>x-gnomon-phase</code> hints, NVFP4/FP8 on RTX 5090. <a href="augur-synergy.html">Deep-dive &rarr;</a></td>
+            <td>Closed-loop <code>x-augur-*</code> telemetry (<code>kv_used_pct</code>, <code>kv_status</code>, <code>spec_accept_rate</code>, <code>mean_entropy</code>, <code>max_entropy</code>, <code>queue_ms</code>), <code>x-gnomon-compute-budget</code> &amp; <code>x-gnomon-cache-priority: ephemeral</code> hints (PR #38/#39/#43), NVFP4/FP8 &amp; <code>NemoChonk-Nano-95B</code> (9/10, $0) on RTX 5090. <a href="augur-synergy.html">Deep-dive &rarr;</a></td>
           </tr>
           <tr>
             <td><strong>Ollama</strong></td>
@@ -421,9 +421,9 @@
           <tr><th>Family</th><th>Examples Verified / Cataloged</th><th>Typical Role</th></tr>
         </thead>
         <tbody>
-          <tr><td><strong>Qwen</strong></td><td><code>Qwen3-4B/8B/14B</code>, <code>Qwen3.6-35B-A3B</code>, <code>Qwen4-35B-A3B</code> (NVFP4, FP8, Q4_K_M, UD-IQ2_M)</td><td>Local workhorse, DFLASH, T1/T2 specialist, hybrid primary</td></tr>
-          <tr><td><strong>DeepSeek</strong></td><td><code>deepseek-v4.1-flash</code></td><td>Flash cloud, Aider Polyglot (224/225), hybrid escalation target</td></tr>
-          <tr><td><strong>Mistral</strong></td><td><code>mistral-5-flash</code>, <code>mistral-large-4</code>, <code>Devstral-2507</code></td><td>Paired cloud / local coding &amp; TB 2.1</td></tr>
+          <tr><td><strong>Qwen</strong></td><td><code>Qwen3-4B/8B/14B</code>, <code>qwen3.5-9b</code>, <code>Qwen3.6-35B-A3B</code>, <code>Qwen4-35B-A3B</code> (NVFP4, FP8, Q4_K_M, UD-IQ2_M)</td><td>Local workhorse (9/10 $0), DFLASH, <code>disableThinking</code> compaction, hybrid primary</td></tr>
+          <tr><td><strong>DeepSeek</strong></td><td><code>deepseek-v4.1-flash</code></td><td>Flash cloud, Deep-SWE v1.1 (5/6), TB 2.1 ARM64 (53.0/85), hybrid escalation target</td></tr>
+          <tr><td><strong>Mistral</strong></td><td><code>mistral-5-flash</code>, <code>mistral-large-4</code>, <code>NemoChonk-Nano-95B</code>, <code>Devstral-2507</code></td><td>Paired cloud / local RTX 5090 Augur (9/10, $0, 77.1 tok/s) &amp; TB 2.1</td></tr>
           <tr><td><strong>GLM (Z.ai)</strong></td><td><code>glm-5.3-flash</code></td><td>Flash cloud, TB 2.1 &amp; Deep-SWE</td></tr>
           <tr><td><strong>OpenAI</strong></td><td><code>gpt-6-luna</code>, <code>gpt-oss-20b</code></td><td>Native <code>/v1/responses</code>, blind rubric judging, local catalog</td></tr>
           <tr><td><strong>Gemma / Llama / Thinking Machines</strong></td><td><code>Gemma4-26B-A4B</code>, <code>Llama3.1-8B</code>, <code>inkling-2-mini</code></td><td>Local quant stress-tests &amp; OpenRouter multi-model runs</td></tr>
@@ -440,9 +440,9 @@
         <tbody>
           <tr>
             <td><strong>MCP (Model Context Protocol)</strong></td>
-            <td>Client + Inbox Server</td>
+            <td>Client + 12-Tool Server</td>
             <td><span class="badge badge-native">Shipped</span></td>
-            <td>Connect external MCP tool servers over <code>stdio</code> or Streamable HTTP; built-in <code>serveInboxMcp</code> enables governed inter-agent messaging.</td>
+            <td>Connect external MCP tool servers over <code>stdio</code> or Streamable HTTP; built-in <code>gnomon mcp serve</code> exposes <strong>12 tools</strong> (incl. <code>gnomon_vault_search</code>, 11.4 ms) or strict <strong>7 read/policy tools</strong> under <code>--policy-only</code> (0 raw leaks, PR #433).</td>
           </tr>
           <tr>
             <td><strong>ACP (Agent Client Protocol)</strong></td>
@@ -454,7 +454,7 @@
             <td><strong>ETP v1 (Engine Telemetry Protocol)</strong></td>
             <td>3-level client/server</td>
             <td><span class="badge badge-native">Shipped</span></td>
-            <td>Normalizes <code>x-engine-*</code> / <code>x-augur-*</code> (Level 2), wire-derived cache/TTFT/TPS (Level 1), and loop-intrinsic signals (Level 0), emitting optional <code>x-gnomon-cache-priority</code> &amp; <code>x-gnomon-phase</code> headers.</td>
+            <td>Normalizes <code>x-engine-*</code> / <code>x-augur-*</code> (incl. <code>mean_entropy</code>, <code>max_entropy</code>), wire-derived cache/TTFT/TPS (Level 1), and loop-intrinsic signals (Level 0), emitting <code>x-gnomon-compute-budget</code>, <code>x-gnomon-cache-priority: ephemeral</code> (single-GPU KV bypass), and <code>x-gnomon-phase</code> headers.</td>
           </tr>
           <tr>
             <td><strong>Remote Control &amp; Mobile Mesh</strong></td>
@@ -486,8 +486,11 @@
           <tr><td><strong>OpenAI Codex CLI</strong></td><td><span class="badge badge-native">codex</span></td><td><span class="badge">via guard</span></td><td>Hook guard with same <code>.gnomon/policy.toml</code> rules.</td></tr>
           <tr><td><strong>Qwen Code</strong></td><td><span class="badge badge-native">qwen-code</span></td><td><span class="badge badge-native">qwen-code</span></td><td>Both live guard hook and transcript check.</td></tr>
           <tr><td><strong>GitHub Copilot CLI</strong></td><td><span class="badge badge-native">copilot</span></td><td><span class="badge">via guard</span></td><td>Hook guard enforcement.</td></tr>
+          <tr><td><strong>Antigravity CLI</strong></td><td><span class="badge badge-native">antigravity</span></td><td><span class="badge badge-native">transcript</span></td><td>Live pre-tool guard hook (PR #433, 9-host 45/45 blocked) + transcript check.</td></tr>
+          <tr><td><strong>Mistral Vibe</strong></td><td><span class="badge badge-native">mistral-vibe</span></td><td><span class="badge">via guard</span></td><td>Live pre-tool guard hook (PR #433, 0.044–0.127 ms in-proc p50).</td></tr>
+          <tr><td><strong>Grok CLI</strong></td><td><span class="badge badge-native">grok</span></td><td><span class="badge">via guard</span></td><td>Live pre-tool guard hook (PR #433, same <code>.gnomon/policy.toml</code> rules).</td></tr>
           <tr><td><strong>Generic JSON / Any Hook</strong></td><td><span class="badge badge-native">generic</span></td><td>&mdash;</td><td>Uniform stdin/stdout JSON contract for custom harnesses.</td></tr>
-          <tr><td><strong>Goose / mini-swe-agent / Antigravity / Hermes</strong></td><td>&mdash;</td><td><span class="badge badge-native">transcript</span></td><td>Post-run policy, diff, and test verification via <code>gnomon check --transcript &lt;file&gt; --format &lt;fmt&gt;</code>.</td></tr>
+          <tr><td><strong>Goose / mini-swe-agent / Hermes</strong></td><td>&mdash;</td><td><span class="badge badge-native">transcript</span></td><td>Post-run policy, diff, and test verification via <code>gnomon check --transcript &lt;file&gt; --format &lt;fmt&gt;</code>.</td></tr>
         </tbody>
       </table>
     </section>
@@ -508,7 +511,8 @@
           <tr><td><strong><a href="https://github.com/eljaplacido/rihmastoai" target="_blank" rel="noopener">Rihmasto</a> (Apache-2.0)</strong></td><td>Open-source reference middleware &amp; governed AI solution factory built on Gnomon &mdash; visual Mycelium map, brownfield alignment, human-in-the-loop lifecycle, deployment monitoring &amp; stakeholder views (separate from Gnomodian)</td><td><span class="badge badge-native">Companion OSS</span></td></tr>
           <tr><td><strong>LangGraph / CrewAI / OpenAI Agents / OpenHands</strong></td><td>Zero-dep wrappers: <code>integrations/python/gnomon_guard.py</code> &amp; <code>integrations/ts/gnomon-guard.mjs</code> (PR #419)</td><td><span class="badge badge-native">Shipped</span></td></tr>
           <tr><td><strong>OTLP / SIEM (Splunk, Datadog, Elastic, Jaeger, Tempo)</strong></td><td>Offline <code>gnomon audit export --format otlp|jsonl</code> (PR #416) + <code>integrations/siem/export-to-otel.sh</code> &amp; Collector YAML (PR #419)</td><td><span class="badge badge-native">Shipped</span></td></tr>
-          <tr><td><strong>Dashboard 6-Host Guard &amp; Posture Actions</strong></td><td>One-click <code>guard.install</code> for all 6 hosts (<strong>147/147</strong> corpus, PR #420) + <code>security.test</code>, <code>chaos.run</code>, <code>compliance.run</code>, <code>dataflow.run</code> (PR #418)</td><td><span class="badge badge-native">Shipped</span></td></tr>
+          <tr><td><strong>Obsidian-Native Second Brain</strong></td><td><code>gnomon init --preset workspace</code> &amp; <code>gnomon vault</code> (<code>check</code>/<code>sync</code>/<code>canvas</code>, PR #435) — <code>.obsidian/app.json</code> intact, <strong>10/10</strong> injection hard <code>deny</code>, <code>sync</code> 94.9 ms, <code>gnomon_vault_search</code> 11.4 ms (works with or without Obsidian)</td><td><span class="badge badge-native">Shipped</span></td></tr>
+          <tr><td><strong>Dashboard 9-Host Guard &amp; Posture Actions</strong></td><td>One-click <code>guard.install</code> for <strong>9 hosts</strong> (<strong>45/45</strong> live 9-host PR #433 + <strong>147/147</strong> 6-host garak corpus) + <code>security.test</code>, <code>chaos.run</code>, <code>compliance.run</code>, <code>dataflow.run</code> (PR #418)</td><td><span class="badge badge-native">Shipped</span></td></tr>
         </tbody>
       </table>
     </section>
@@ -545,7 +549,7 @@
     </section>
 
     <div class="callout">
-      <strong>Adding a new integration?</strong> Gnomon&rsquo;s runtime stays zero-dependency: engines speak OpenAI/Ollama HTTP, tools speak MCP, editors speak ACP, external harnesses call <code>gnomon guard</code>, and every permission or endpoint declaration lives in git-hashed <code>.gnomon/</code>. Download the <a href="whitepaper/gnomon-v0623-benchmarks-and-features-deck.pdf">v0.6.23 8-Slide Presentation Deck (PDF)</a> or the <a href="whitepaper/gnomon-v0623-release-benchmarks-integrations-onepager.pdf">2-page A4 One-Pager (PDF)</a>, watch the <a href="https://www.youtube.com/watch?v=TfLuAAv0XfY" target="_blank" rel="noopener">YouTube Walkthrough</a>, or read <a href="https://github.com/eljaplacido/gnomonharness/blob/master/docs/GUIDE.md">docs/GUIDE.md</a> and <a href="https://github.com/eljaplacido/gnomonharness/blob/master/docs/CONTRACTS.md">docs/CONTRACTS.md</a>.
+      <strong>Adding a new integration?</strong> Gnomon&rsquo;s runtime stays zero-dependency: engines speak OpenAI/Ollama HTTP, tools speak MCP, editors speak ACP, external harnesses call <code>gnomon guard</code>, and every permission or endpoint declaration lives in git-hashed <code>.gnomon/</code>. Download the <a href="whitepaper/gnomon-v0624-365-full-depth-deck.pdf">v0.6.24 365° Verification Deck (PDF)</a>, the <a href="whitepaper/gnomon-v0623-benchmarks-and-features-deck.pdf">v0.6.23 8-Slide Presentation Deck (PDF)</a>, or the <a href="whitepaper/gnomon-v0623-release-benchmarks-integrations-onepager.pdf">2-page A4 One-Pager (PDF)</a>, watch the <a href="https://www.youtube.com/watch?v=TfLuAAv0XfY" target="_blank" rel="noopener">YouTube Walkthrough</a>, or read <a href="https://github.com/eljaplacido/gnomonharness/blob/master/docs/GUIDE.md">docs/GUIDE.md</a> and <a href="https://github.com/eljaplacido/gnomonharness/blob/master/docs/CONTRACTS.md">docs/CONTRACTS.md</a>.
       <br><br><strong>Ecosystem note:</strong> For an open-source visual middleware layer built on Gnomon (non-terminal Mycelium view, contracts &rarr; deploy &rarr; monitor), see <a href="https://github.com/eljaplacido/rihmastoai" target="_blank" rel="noopener">Rihmasto</a> (Apache-2.0, alpha). Separately, <em>Gnomodian</em> is currently being developed as a standalone enterprise offering &mdash; it is not an update to the MIT open-core Gnomon Harness.
     </div>
   </main>
