@@ -5,10 +5,17 @@
  * Goose, Hermes, Antigravity, and Copilot.
  */
 
+import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import {
+  GUARD_HARNESSES,
+  decideForeign,
+  listRoles,
+  loadConfig,
+  recomputeManifest,
+  resolveCheckRole,
   readTeamState,
   postTeamTask,
   claimTeamTask,
@@ -133,6 +140,35 @@ export const GNOMON_MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "gnomon_policy_check",
+    description: "Dry-run evaluate a proposed tool call against the committed .gnomon/policy.toml rules.",
+    inputSchema: {
+      type: "object",
+      required: ["tool"],
+      properties: {
+        agent: { type: "string" },
+        tool: { type: "string" },
+        target: { type: "string" },
+        command: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "gnomon_agent_card",
+    description: "Return this repository's signed-content A2A-compatible Gnomon capability card (zero secrets or machine paths).",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "gnomon_mcp_verify_pins",
+    description: "Compute and verify deterministic SHA-256 hashes over declared tool/MCP schemas in .gnomon/tools.toml.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        expected: { type: "object", description: "Optional map of tool/server name -> expected sha256 hex digest." },
+      },
+    },
+  },
 ];
 
 function searchVaultWiki(root: string, query: { tag?: string; wikilink?: string; key?: string; value?: string }): Array<{ file: string; tags: string[]; title: string }> {
@@ -173,6 +209,44 @@ function searchVaultWiki(root: string, query: { tag?: string; wikilink?: string;
   return hits.sort((a, b) => a.file.localeCompare(b.file));
 }
 
+export const POLICY_ONLY_MCP_TOOLS = new Set([
+  "gnomon_policy_check",
+  "gnomon_agent_card",
+  "gnomon_mcp_verify_pins",
+  "gnomon_memory_list",
+  "gnomon_memory_read",
+  "gnomon_handoff_export",
+  "gnomon_team_status",
+]);
+
+function toolsTomlDigest(root: string): { sha256: string; present: boolean; bytes: number } {
+  const f = join(root, ".gnomon", "tools.toml");
+  if (!existsSync(f)) return { sha256: createHash("sha256").update("").digest("hex"), present: false, bytes: 0 };
+  const raw = readFileSync(f, "utf-8");
+  const normalized = raw.replace(/\r\n/g, "\n");
+  return { sha256: createHash("sha256").update(normalized).digest("hex"), present: true, bytes: Buffer.byteLength(normalized, "utf-8") };
+}
+
+function buildAgentCard(root: string): Record<string, unknown> {
+  const gdir = join(root, ".gnomon");
+  const manifest = existsSync(gdir) ? recomputeManifest(gdir) : null;
+  let roles: string[] = [];
+  try {
+    if (existsSync(gdir)) roles = listRoles(loadConfig(root)).sort();
+  } catch {
+    roles = [];
+  }
+  const toolsPin = toolsTomlDigest(root);
+  return {
+    schema: "gnomon.agent_card/1",
+    surface_hash: manifest?.surface_hash ?? null,
+    roles,
+    supported_guard_hosts: GUARD_HARNESSES.filter((h) => h !== "generic"),
+    tool_schema_sha256: toolsPin.sha256,
+    tools_toml_present: toolsPin.present,
+  };
+}
+
 function listMemoryNotes(root: string): string[] {
   const dir = join(root, ".gnomon", "memory");
   if (!existsSync(dir)) return [];
@@ -197,7 +271,12 @@ function readMemoryNote(root: string, name: string): string | null {
 }
 
 /** Pure JSON-RPC 2.0 handler so tests and stdio share identical logic. */
-export function handleMcpRequest(req: McpRequest, root: string, defaultBoard = "default"): McpResponse | null {
+export function handleMcpRequest(
+  req: McpRequest,
+  root: string,
+  defaultBoard = "default",
+  opts: { policyOnly?: boolean } = {}
+): McpResponse | null {
   const id = req.id ?? null;
   if (req.method === "notifications/initialized") return null;
   if (req.method === "initialize") {
@@ -212,7 +291,8 @@ export function handleMcpRequest(req: McpRequest, root: string, defaultBoard = "
     };
   }
   if (req.method === "tools/list") {
-    return { jsonrpc: "2.0", id, result: { tools: GNOMON_MCP_TOOLS } };
+    const tools = opts.policyOnly ? GNOMON_MCP_TOOLS.filter((t) => POLICY_ONLY_MCP_TOOLS.has(t.name)) : GNOMON_MCP_TOOLS;
+    return { jsonrpc: "2.0", id, result: { tools } };
   }
   if (req.method === "tools/call") {
     const params = req.params ?? {};
@@ -227,6 +307,9 @@ export function handleMcpRequest(req: McpRequest, root: string, defaultBoard = "
         ...(isError ? { isError: true } : {}),
       },
     });
+    if (opts.policyOnly && !POLICY_ONLY_MCP_TOOLS.has(name)) {
+      return textResult({ error: `tool "${name}" is disabled in --policy-only mode` }, true);
+    }
     try {
       switch (name) {
         case "gnomon_team_status":
@@ -275,6 +358,37 @@ export function handleMcpRequest(req: McpRequest, root: string, defaultBoard = "
           });
           return textResult({ results });
         }
+        case "gnomon_policy_check": {
+          const tool = String(a.tool ?? "");
+          const input: Record<string, unknown> = {};
+          if (typeof a.command === "string") input.command = a.command;
+          if (typeof a.target === "string") {
+            if (tool === "webfetch") input.url = a.target;
+            else if (tool === "bash") input.command = input.command ?? a.target;
+            else input.path = a.target;
+          }
+          const cfg = loadConfig(root);
+          const picked = resolveCheckRole(cfg, {
+            ...(typeof a.role === "string" ? { role: a.role } : {}),
+            ...(typeof a.agent === "string" ? { agent: a.agent } : {}),
+          });
+          if ("error" in picked) return textResult({ decision: "ask", rule: "error", reason: picked.error });
+          const dec = decideForeign(cfg, picked.role, { project: root }, { tool, input });
+          return textResult({ role: picked.role, ...dec });
+        }
+        case "gnomon_agent_card":
+          return textResult(buildAgentCard(root));
+        case "gnomon_mcp_verify_pins": {
+          const pin = toolsTomlDigest(root);
+          const expected = (a.expected && typeof a.expected === "object" && !Array.isArray(a.expected))
+            ? (a.expected as Record<string, string>)
+            : null;
+          const mismatches: string[] = [];
+          if (expected && typeof expected["tools.toml"] === "string" && expected["tools.toml"] !== pin.sha256) {
+            mismatches.push(`tools.toml: expected ${expected["tools.toml"]}, got ${pin.sha256}`);
+          }
+          return textResult({ ok: mismatches.length === 0, tool_schema_sha256: pin.sha256, tools_toml_present: pin.present, bytes: pin.bytes, mismatches }, mismatches.length > 0);
+        }
         default:
           return { jsonrpc: "2.0", id, error: { code: -32601, message: `unknown tool "${name}"` } };
       }
@@ -287,11 +401,13 @@ export function handleMcpRequest(req: McpRequest, root: string, defaultBoard = "
 
 export function mcpHelp(): string {
   return [
-    "gnomon mcp serve [--board <name>] [--dir <path>]",
+    "gnomon mcp serve [--board <name>] [--dir <path>] [--policy-only]",
     "",
     "  Run Gnomon's zero-dependency stdio MCP server so Claude Code, Cursor,",
-    "  OpenCode, Codex, Goose, Hermes, Antigravity, and Copilot share one live",
-    "  project task board, peer mailbox, handoff packet, and governed memory.",
+    "  OpenCode, Codex, Qwen Code, Antigravity, Mistral Vibe, Grok, and Copilot",
+    "  share one live project task board, peer mailbox, handoff packet, governed",
+    "  memory, policy dry-run check, A2A agent card, and schema pin verifier.",
+    "  --policy-only disables mutating team tools (read-only governance mode).",
   ].join("\n");
 }
 
@@ -309,6 +425,7 @@ export async function cmdMcp(argv: string[], cwd = process.cwd()): Promise<numbe
   const flag = (k: string) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : undefined; };
   const dir = resolve(cwd, flag("--dir") ?? ".");
   const board = flag("--board") ?? "default";
+  const policyOnly = rest.includes("--policy-only");
   const rl = createInterface({ input: process.stdin });
   const MAX_MCP_LINE_BYTES = 262_144;
   for await (const line of rl) {
@@ -319,7 +436,7 @@ export async function cmdMcp(argv: string[], cwd = process.cwd()): Promise<numbe
     }
     try {
       const req = JSON.parse(line) as McpRequest;
-      const resp = handleMcpRequest(req, dir, board);
+      const resp = handleMcpRequest(req, dir, board, { policyOnly });
       if (resp) process.stdout.write(JSON.stringify(resp) + "\n");
     } catch (err) {
       process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: (err as Error).message } }) + "\n");

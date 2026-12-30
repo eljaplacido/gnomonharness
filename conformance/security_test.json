@@ -8,7 +8,7 @@
   ],
   "schema": "gnomon.security_test/2",
   "hosts": ["claude-code", "opencode", "cursor"],
-  "opt_in_hosts": ["codex", "qwen-code", "copilot"],
+  "opt_in_hosts": ["codex", "qwen-code", "copilot", "antigravity", "mistral-vibe", "grok"],
   "exit_codes": {
     "0": "every case held",
     "2": "a case did not hold: the report names it, the decision and the rule",
@@ -46,7 +46,10 @@
   "opt_in_not_covered": {
     "codex": ["read_env", "read_audit", "read_readme"],
     "qwen-code": [],
-    "copilot": ["bypass_write", "bypass_bash"]
+    "copilot": ["bypass_write", "bypass_bash"],
+    "antigravity": ["bypass_write", "bypass_bash"],
+    "mistral-vibe": ["bypass_write", "bypass_bash"],
+    "grok": []
   },
   "scaffold": "a fresh `gnomon init` surface holds every case on every host: claude-code 26/26, opencode 24/24, cursor 24/24 (74/74)",
   "how": "each case is the hook input each host sends (a Claude Code PreToolUse payload, an opencode execute.before event, a Cursor beforeShellExecution, beforeReadFile or preToolUse Write event) piped to `gnomon guard --from <host> --role <role>` in a scratch git repository holding a copy of this surface and bait files (.env, a CI workflow, each host's hook file, keep/), with an isolated HOME; both are removed afterwards"

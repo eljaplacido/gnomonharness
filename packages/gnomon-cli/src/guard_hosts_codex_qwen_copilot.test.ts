@@ -484,7 +484,7 @@ describe("host_hooks self-protection is opt-in", () => {
 describe("gnomon security test --host codex|qwen-code|copilot", () => {
   it("is not part of `all`, which stays the three hosts it was", () => {
     expect([...SECURITY_TEST_HOSTS]).toEqual(["claude-code", "opencode", "cursor"]);
-    expect([...SECURITY_TEST_OPT_IN_HOSTS]).toEqual(["codex", "qwen-code", "copilot"]);
+    expect([...SECURITY_TEST_OPT_IN_HOSTS]).toEqual(["codex", "qwen-code", "copilot", "antigravity", "mistral-vibe", "grok"]);
   });
 
   it("the fixtures name them: opt_in_hosts, what each cannot be asked, the answers and the hook agents", () => {

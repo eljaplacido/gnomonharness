@@ -175,6 +175,15 @@ describe("gnomon guard — which project a moved shell answers to (guard_decisio
           env: { ...process.env, QWEN_PROJECT_DIR: repo },
           read: (o) => JSON.parse(o).hookSpecificOutput.permissionDecision,
         },
+        antigravity: {
+          payload: { sessionToken: "src-ag", cwd: outside, project: repo, toolCall: { name: "run_command", args: { CommandLine: cmd } } },
+          read: (o) => JSON.parse(o).decision,
+        },
+        grok: {
+          payload: { session_id: "src-gk", cwd: outside, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: cmd } },
+          env: { ...process.env, GROK_PROJECT_DIR: repo },
+          read: (o) => JSON.parse(o).hookSpecificOutput.permissionDecision,
+        },
         cursor: {
           payload: { conversation_id: "src-cu", hook_event_name: "beforeShellExecution", command: cmd, cwd: outside, workspace_roots: [repo] },
           read: (o) => JSON.parse(o).permission,

@@ -4547,6 +4547,15 @@ function optInHostHookPaths(bases: string[], env: NodeJS.ProcessEnv): string[] {
     if (optIn(/guard --from copilot\b/, join(b, ".github", "hooks", "gnomon.json"))) {
       out.push(join(b, ".github", "hooks", "gnomon.json"));
     }
+    if (optIn(/guard --from antigravity\b/, join(b, ".agents", "hooks.json"))) {
+      out.push(join(b, ".agents", "hooks.json"));
+    }
+    if (optIn(/guard --from mistral-vibe\b/, join(b, ".vibe", "hooks.toml"))) {
+      out.push(join(b, ".vibe", "hooks.toml"));
+    }
+    if (optIn(/guard --from grok\b/, join(b, ".grok", "hooks.json"))) {
+      out.push(join(b, ".grok", "hooks.json"));
+    }
   }
   return out;
 }

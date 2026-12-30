@@ -37,6 +37,9 @@ import {
   resolveLegLedger,
   resolveCompactOnKvPct,
   resolveSideOps,
+  resolveCompactionOffload,
+  resolveBranchOnEntropy,
+  type ResolvedBranchOnEntropy,
   resolveMaxToolOutputBytes,
   OLLAMA_NUM_CTX_DEFAULT,
   resolveBootstrap,
@@ -2426,6 +2429,10 @@ async function callEndpointOnce(
     ...(localTarget ? { "x-session-id": session ?? PROCESS_SESSION } : {}),
     ...(localTarget ? { "x-gnomon-cache-priority": target.cachePriority ?? "pin" } : {}),
     ...(localTarget && target.agentPhase ? { "x-gnomon-phase": target.agentPhase } : {}),
+    ...(localTarget && (target.computeBudget || target.agentPhase)
+      ? { "x-gnomon-compute-budget": target.computeBudget ?? (target.agentPhase === "plan" || target.agentPhase === "explore" ? "high" : "low") }
+      : {}),
+    ...(localTarget && target.branchCandidate ? { "x-gnomon-branch-candidate": target.branchCandidate } : {}),
     ...(target.sessionHeader ? { [target.sessionHeader]: session ?? PROCESS_SESSION } : {}),
     ...(target.engineSessionHeader ? { [target.engineSessionHeader.header]: target.engineSessionHeader.value } : {}),
   };
@@ -2692,6 +2699,13 @@ async function callEndpointOnce(
       if (payload.options && Object.keys(payload.options as object).length === 0) delete payload.options;
     }
     if (target.reasoningEffort) payload[REASONING_EFFORT_FIELD] = target.reasoningEffort;
+    if (target.disableThinking === true) {
+      if ((target.kind ?? "ollama") === "ollama") {
+        payload.think = false;
+      } else {
+        payload.chat_template_kwargs = { enable_thinking: false };
+      }
+    }
     if (sentTools.length > 0) payload.tools = sentTools;
   }
 
@@ -11977,21 +11991,58 @@ export async function compactSession(
 
   const structured = ctx.summary_style === "structured";
   const route = routeRole(state.config, role);
-  const result = await callEndpoint(
-    { ...adaptOutputLimit(state, route.target), cachePriority: "ephemeral" },
-    [
-      { role: "system", content: structured ? STRUCTURED_SUMMARY_INSTRUCTION : SUMMARY_INSTRUCTION },
-      { role: "user", content: `${priorSummary}${transcript}` },
-    ],
-    [],
-    // Compaction is a model call like any other and must honour the surface's
-    // request_timeout_ms. Called with no config it fell through to the env var
-    // and a different default, so the one turn most likely to be large was the
-    // one given the shortest deadline.
-    modelTimeoutMs(state.config),
-    undefined,
-    state.sessionId
-  );
+  const offload = resolveCompactionOffload(state.config);
+  const offloadEp = offload ? resolveEndpoint(state.config, offload.endpoint) : undefined;
+  const compactMsgs = [
+    { role: "system" as const, content: structured ? STRUCTURED_SUMMARY_INSTRUCTION : SUMMARY_INSTRUCTION },
+    { role: "user" as const, content: `${priorSummary}${transcript}` },
+  ];
+  let result: Awaited<ReturnType<typeof callEndpoint>>;
+  if (offload && offloadEp) {
+    const offloadTarget: RouteTarget = {
+      url: offloadEp.url,
+      model: offload.model ?? route.target.model,
+      kind: offloadEp.kind ?? "openai",
+      temperature: 0,
+      top_p: 1,
+      ...(offloadEp.api_key_env ? { apiKeyEnv: offloadEp.api_key_env } : {}),
+      ...(offloadEp.api_key_cmd ? { apiKeyCmd: offloadEp.api_key_cmd } : {}),
+      ...(offloadEp.auth_header ? { authHeader: offloadEp.auth_header } : {}),
+      ...(offload.reasoning !== "off"
+        ? { reasoningEffort: offload.reasoning }
+        : { disableThinking: true, maxTokens: Math.max(route.target.maxTokens ?? 0, 1024) }),
+      cachePriority: "ephemeral",
+      agentPhase: "verify",
+      computeBudget: "low",
+    };
+    onNote?.(`compacting ${pending.length} turn(s) via local offload ${offload.endpoint} (reasoning=${offload.reasoning})…`);
+    result = await callEndpoint(offloadTarget, compactMsgs, [], modelTimeoutMs(state.config), undefined, state.sessionId);
+    if (result.code !== 0) {
+      // Rule 4: disclose degradation explicitly and fall back to the primary summary role.
+      onNote?.(`compaction offload ${offload.endpoint} failed (code ${result.code}) — falling back to ${role}`);
+      result = await callEndpoint(
+        { ...adaptOutputLimit(state, route.target), cachePriority: "ephemeral" },
+        compactMsgs,
+        [],
+        modelTimeoutMs(state.config),
+        undefined,
+        state.sessionId
+      );
+    }
+  } else {
+    result = await callEndpoint(
+      { ...adaptOutputLimit(state, route.target), cachePriority: "ephemeral" },
+      compactMsgs,
+      [],
+      // Compaction is a model call like any other and must honour the surface's
+      // request_timeout_ms. Called with no config it fell through to the env var
+      // and a different default, so the one turn most likely to be large was the
+      // one given the shortest deadline.
+      modelTimeoutMs(state.config),
+      undefined,
+      state.sessionId
+    );
+  }
 
   let folded_text = result.code === 0 ? splitThinking(result.content).answer.trim() : "";
   let via: "model" | "fallback" = "model";
@@ -14327,6 +14378,7 @@ export interface EngineSignalFrame {
   queue_ms?: number;
   spec_accept_rate?: number;
   mean_entropy?: number;
+  max_entropy?: number;
   // Level 1 — universal wire-derived signals
   effective_cache_hit?: number;
   uncached_prefill_tokens?: number;
@@ -14358,13 +14410,17 @@ export function computeEngineSignalFrame(input: {
   const queue_ms = readQueueMs(input.telemetry);
   const spec_accept_rate = readSpecAcceptRate(input.telemetry);
   const mean_entropy = readMeanEntropy(input.telemetry);
+  const rawMaxEnt = input.telemetry?.["x-augur-max-entropy"] ?? input.telemetry?.["max_entropy"];
+  const parsedMaxEnt = typeof rawMaxEnt === "number" ? rawMaxEnt : typeof rawMaxEnt === "string" ? Number(rawMaxEnt) : NaN;
+  const max_entropy = Number.isFinite(parsedMaxEnt) ? parsedMaxEnt : undefined;
   const hasLevel2 =
     kv_used_pct !== undefined ||
     kv_status !== undefined ||
     queue_depth !== undefined ||
     queue_ms !== undefined ||
     spec_accept_rate !== undefined ||
-    mean_entropy !== undefined;
+    mean_entropy !== undefined ||
+    max_entropy !== undefined;
 
   const hasUsage = typeof input.promptTokens === "number" && input.promptTokens > 0;
   const cached = Math.max(0, input.cachedTokens ?? 0);
@@ -14383,6 +14439,7 @@ export function computeEngineSignalFrame(input: {
     ...(queue_ms !== undefined ? { queue_ms } : {}),
     ...(spec_accept_rate !== undefined ? { spec_accept_rate } : {}),
     ...(mean_entropy !== undefined ? { mean_entropy } : {}),
+    ...(max_entropy !== undefined ? { max_entropy } : {}),
     ...(effective_cache_hit !== undefined ? { effective_cache_hit: Math.round(effective_cache_hit * 10000) / 10000 } : {}),
     ...(uncached_prefill_tokens !== undefined ? { uncached_prefill_tokens } : {}),
     ...(typeof input.ttftMs === "number" && Number.isFinite(input.ttftMs) ? { ttft_ms: Math.round(input.ttftMs) } : {}),
@@ -14406,6 +14463,38 @@ export function inferAgentPhase(
   if (recentTools.some((t) => t.name === "edit" || t.name === "write")) return "edit";
   if (recentTools.some((t) => t.name === "bash" && t.failed)) return "verify";
   return "explore";
+}
+
+/**
+ * Decide whether a local engine signal frame warrants zero-copy candidate
+ * branching (`[engine.branch_on_entropy]`) before escalating to cloud.
+ */
+export function shouldTriggerEntropyBranch(
+  frame: Pick<EngineSignalFrame, "mean_entropy" | "max_entropy" | "spec_accept_rate">,
+  cfg: ResolvedBranchOnEntropy | null,
+  branchesUsed: number,
+  callsSoFar?: number
+): { trigger: boolean; reason?: "entropy" | "max_entropy" | "spec_accept" | "stall_calls" } {
+  if (!cfg || !cfg.enabled) return { trigger: false };
+  if (branchesUsed >= cfg.max_branches_per_turn) return { trigger: false };
+  if (typeof frame.mean_entropy === "number" && frame.mean_entropy >= cfg.entropy_threshold) {
+    return { trigger: true, reason: "entropy" };
+  }
+  if (typeof frame.max_entropy === "number" && frame.max_entropy >= cfg.max_entropy_threshold) {
+    return { trigger: true, reason: "max_entropy" };
+  }
+  if (typeof frame.spec_accept_rate === "number" && frame.spec_accept_rate <= cfg.spec_accept_floor) {
+    return { trigger: true, reason: "spec_accept" };
+  }
+  if (typeof callsSoFar === "number" && callsSoFar >= cfg.stall_calls_threshold) {
+    return { trigger: true, reason: "stall_calls" };
+  }
+  return { trigger: false };
+}
+
+/** Map agent phase to local-only compute budget hint (`x-gnomon-compute-budget`). */
+export function computeBudgetForPhase(phase: "explore" | "plan" | "edit" | "verify"): "high" | "low" {
+  return phase === "plan" || phase === "explore" ? "high" : "low";
 }
 
 export function chooseAdaptiveEffort(

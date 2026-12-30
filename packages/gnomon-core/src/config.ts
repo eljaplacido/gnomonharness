@@ -475,6 +475,113 @@ export interface ContextConfig {
    * Opt-in prefix-isolated `ephemeral` side-ops (`[context.side_ops]`).
    */
   side_ops?: SideOpsConfig;
+  /**
+   * Opt-in reverse-hybrid compaction offload (`cloud-first -> local`):
+   * route rolling context compaction to a small local endpoint/model with
+   * reasoning disabled by default (`--reasoning off`, proven 100% fact
+   * retention with zero primary KV eviction in H5). Falls back honestly to
+   * the primary summary role endpoint if unreachable (Rule 4).
+   */
+  compaction_endpoint?: string;
+  compaction_model?: string;
+  compaction_reasoning?: "off" | "low" | "medium" | "high";
+}
+
+/** config.toml [engine.branch_on_entropy] — opt-in zero-copy candidate branching. */
+export interface BranchOnEntropyConfig {
+  enabled?: boolean;
+  entropy_threshold?: number;
+  max_entropy_threshold?: number;
+  spec_accept_floor?: number;
+  stall_calls_threshold?: number;
+  candidates?: number;
+  verify_before_escalate?: boolean;
+  max_branches_per_turn?: number;
+}
+
+export interface ResolvedBranchOnEntropy {
+  enabled: boolean;
+  entropy_threshold: number;
+  max_entropy_threshold: number;
+  spec_accept_floor: number;
+  stall_calls_threshold: number;
+  candidates: number;
+  verify_before_escalate: boolean;
+  max_branches_per_turn: number;
+}
+
+export function resolveBranchOnEntropy(config: GnomonConfig): ResolvedBranchOnEntropy | null {
+  const eng = (config.config as { engine?: { branch_on_entropy?: unknown } }).engine;
+  const raw = eng?.branch_on_entropy;
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (r.enabled !== true) return null;
+  const entropy_threshold =
+    typeof r.entropy_threshold === "number" && Number.isFinite(r.entropy_threshold) && r.entropy_threshold > 0
+      ? r.entropy_threshold
+      : 0.55;
+  const max_entropy_threshold =
+    typeof r.max_entropy_threshold === "number" && Number.isFinite(r.max_entropy_threshold) && r.max_entropy_threshold > 0
+      ? r.max_entropy_threshold
+      : 0.60;
+  const spec_accept_floor =
+    typeof r.spec_accept_floor === "number" && Number.isFinite(r.spec_accept_floor) && r.spec_accept_floor >= 0 && r.spec_accept_floor <= 1
+      ? r.spec_accept_floor
+      : 0.21;
+  const stall_calls_threshold =
+    typeof r.stall_calls_threshold === "number" && Number.isInteger(r.stall_calls_threshold) && r.stall_calls_threshold >= 1
+      ? r.stall_calls_threshold
+      : 24;
+  const candidates =
+    typeof r.candidates === "number" && Number.isInteger(r.candidates) && r.candidates >= 2 && r.candidates <= 4
+      ? r.candidates
+      : 2;
+  const max_branches_per_turn =
+    typeof r.max_branches_per_turn === "number" && Number.isInteger(r.max_branches_per_turn) && r.max_branches_per_turn >= 1 && r.max_branches_per_turn <= 8
+      ? r.max_branches_per_turn
+      : 2;
+  return {
+    enabled: true,
+    entropy_threshold,
+    max_entropy_threshold,
+    spec_accept_floor,
+    stall_calls_threshold,
+    candidates,
+    verify_before_escalate: r.verify_before_escalate !== false,
+    max_branches_per_turn,
+  };
+}
+
+/** Allowed bounded task categories for cloud-first -> local downward delegation. */
+export const DELEGATE_DOWN_TASKS = ["compact", "triage", "audit", "mechanical_edit"] as const;
+export type DelegateDownTask = (typeof DELEGATE_DOWN_TASKS)[number];
+
+/** `[roles.<r>.delegate_down]` — opt-in cloud-first -> local worker delegation. */
+export interface DelegateDownDef {
+  endpoint: string;
+  model?: string;
+  tasks?: DelegateDownTask[];
+  verify_required?: boolean;
+  max_tokens?: number;
+  reasoning_effort?: "off" | "low" | "medium" | "high";
+}
+
+/** Resolved `[context]` compaction offload target (or null when unset). */
+export function resolveCompactionOffload(config: GnomonConfig): {
+  endpoint: string;
+  model?: string;
+  reasoning: "off" | "low" | "medium" | "high";
+} | null {
+  const ctx = (config.config.context ?? {}) as Record<string, unknown>;
+  const ep = typeof ctx.compaction_endpoint === "string" ? ctx.compaction_endpoint.trim() : "";
+  if (!ep) return null;
+  const r = ctx.compaction_reasoning;
+  const reasoning = r === "low" || r === "medium" || r === "high" ? r : "off";
+  return {
+    endpoint: ep,
+    ...(typeof ctx.compaction_model === "string" && ctx.compaction_model.trim() ? { model: ctx.compaction_model.trim() } : {}),
+    reasoning,
+  };
 }
 
 /** config.toml [context.side_ops] */
@@ -1028,6 +1135,8 @@ export interface RoleDef {
   fallback?: FallbackDef;
   /** Local first, cloud rescue: where a stuck turn continues. See EscalateDef. */
   escalate?: EscalateDef;
+  /** Cloud first, local worker: bounded verifiable subtasks delegated down. */
+  delegate_down?: DelegateDownDef;
   // Legacy field (kept for compat with older role files)
   profile?: string;
   allowed_edit_formats?: string[];
@@ -2608,6 +2717,13 @@ export interface RouteTarget {
    */
   reasoningEffort?: ReasoningEffort;
   /**
+   * Opt-in per-call flag used by downward compaction offload when
+   * `compaction_reasoning = "off"`: emits `think: false` (Ollama native) or
+   * `chat_template_kwargs: { enable_thinking: false }` (OpenAI-compat).
+   * Absent everywhere else so default wire bytes stay identical.
+   */
+  disableThinking?: boolean;
+  /**
    * Sampling fields left to the provider: not sent (sweep_knobs.ts
    * samplingOmitted). Absent, or empty, sends both, as before.
    */
@@ -2634,6 +2750,16 @@ export interface RouteTarget {
    * (`x-gnomon-phase: explore | plan | edit | verify`). Absent on cloud calls.
    */
   agentPhase?: "explore" | "plan" | "edit" | "verify";
+  /**
+   * Transient local-only compute-budget hint (`x-gnomon-compute-budget: high | low`).
+   * Absent on cloud calls.
+   */
+  computeBudget?: "high" | "low";
+  /**
+   * Transient local-only candidate-branch tag (`x-gnomon-branch-candidate: k/N`)
+   * emitted during `[engine.branch_on_entropy]` verification. Absent on cloud calls.
+   */
+  branchCandidate?: string;
   /**
    * Governed LoRA adapter metadata (CONTRACTS §65). Absent unless `[roles.<r>]`
    * declares `adapter` on a non-Ollama endpoint, so surfaces without LoRAs keep
@@ -3304,7 +3430,7 @@ const EXECUTING_ARGS: ExecutingArg[] = [
  * [verify] block, one letter earlier.
  */
 const KNOWN_BLOCKS = new Set([
-  "endpoints", "defaults", "context", "ui", "dashboard", "routing", "resilience", "audit",
+  "endpoints", "defaults", "context", "engine", "ui", "dashboard", "routing", "resilience", "audit",
   "session", "process", "tools", "verify", "approval", "sandbox", "exit_codes",
   // Added with the feature, which is the point: [chain] shipped and this list
   // did not move, so every surface declaring one was told "[chain] is not a
@@ -3445,6 +3571,9 @@ const KEY_OWNER: Record<string, string> = {
   leg_ledger: "context",
   max_tool_output_bytes: "context",
   compact_on_kv_pct: "context",
+  compaction_endpoint: "context",
+  compaction_model: "context",
+  compaction_reasoning: "context",
   todo_gate: "turn",
   allow_package_index: "sandbox",
 };
@@ -3518,6 +3647,7 @@ const BLOCK_OWNER: Record<string, BlockOwner> = {
   endpoints: { file: "config.toml", read: true },
   defaults: { file: "config.toml", read: true },
   context: { file: "config.toml", read: true },
+  engine: { file: "config.toml", read: true },
   ui: { file: "config.toml", read: true },
   // chatEndpoint (gnomon-cli dashboard_chat.ts) reads config.config.dashboard.chat_role.
   dashboard: { file: "config.toml", read: true },
@@ -3676,7 +3806,7 @@ export const BLOCK_KEYS: ReadonlyArray<readonly [file: "config.toml" | "policy.t
   ],
 ];
 
-const ROLE_KEYS = new Set(["adapter", "adapter_path", "adapter_sha256", "allowed_edit_formats", "bash_allow", "bash_deny", "converge_after", "description", "endpoint", "escalate", "fallback", "max_steps", "max_steps_total", "max_tokens", "model", "exec", "image", "source", "profile", "reasoning_effort", "task_allow", "temperature", "tools", "top_p", "write_allow", "governance"]);
+const ROLE_KEYS = new Set(["adapter", "adapter_path", "adapter_sha256", "allowed_edit_formats", "bash_allow", "bash_deny", "converge_after", "delegate_down", "description", "endpoint", "escalate", "fallback", "max_steps", "max_steps_total", "max_tokens", "model", "exec", "image", "source", "profile", "reasoning_effort", "task_allow", "temperature", "tools", "top_p", "write_allow", "governance"]);
 
 /**
  * Spellings people reach for when they mean to supply a secret directly.
