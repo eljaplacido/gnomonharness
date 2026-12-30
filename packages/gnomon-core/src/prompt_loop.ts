@@ -37,6 +37,9 @@ import {
   resolveLegLedger,
   resolveCompactOnKvPct,
   resolveSideOps,
+  resolveCompactionOffload,
+  resolveBranchOnEntropy,
+  type ResolvedBranchOnEntropy,
   resolveMaxToolOutputBytes,
   OLLAMA_NUM_CTX_DEFAULT,
   resolveBootstrap,
@@ -2426,6 +2429,10 @@ async function callEndpointOnce(
     ...(localTarget ? { "x-session-id": session ?? PROCESS_SESSION } : {}),
     ...(localTarget ? { "x-gnomon-cache-priority": target.cachePriority ?? "pin" } : {}),
     ...(localTarget && target.agentPhase ? { "x-gnomon-phase": target.agentPhase } : {}),
+    ...(localTarget && (target.computeBudget || target.agentPhase)
+      ? { "x-gnomon-compute-budget": target.computeBudget ?? (target.agentPhase === "plan" || target.agentPhase === "explore" ? "high" : "low") }
+      : {}),
+    ...(localTarget && target.branchCandidate ? { "x-gnomon-branch-candidate": target.branchCandidate } : {}),
     ...(target.sessionHeader ? { [target.sessionHeader]: session ?? PROCESS_SESSION } : {}),
     ...(target.engineSessionHeader ? { [target.engineSessionHeader.header]: target.engineSessionHeader.value } : {}),
   };
@@ -11977,21 +11984,56 @@ export async function compactSession(
 
   const structured = ctx.summary_style === "structured";
   const route = routeRole(state.config, role);
-  const result = await callEndpoint(
-    { ...adaptOutputLimit(state, route.target), cachePriority: "ephemeral" },
-    [
-      { role: "system", content: structured ? STRUCTURED_SUMMARY_INSTRUCTION : SUMMARY_INSTRUCTION },
-      { role: "user", content: `${priorSummary}${transcript}` },
-    ],
-    [],
-    // Compaction is a model call like any other and must honour the surface's
-    // request_timeout_ms. Called with no config it fell through to the env var
-    // and a different default, so the one turn most likely to be large was the
-    // one given the shortest deadline.
-    modelTimeoutMs(state.config),
-    undefined,
-    state.sessionId
-  );
+  const offload = resolveCompactionOffload(state.config);
+  const offloadEp = offload ? resolveEndpoint(state.config, offload.endpoint) : undefined;
+  const compactMsgs = [
+    { role: "system" as const, content: structured ? STRUCTURED_SUMMARY_INSTRUCTION : SUMMARY_INSTRUCTION },
+    { role: "user" as const, content: `${priorSummary}${transcript}` },
+  ];
+  let result: Awaited<ReturnType<typeof callEndpoint>>;
+  if (offload && offloadEp) {
+    const offloadTarget: RouteTarget = {
+      url: offloadEp.url,
+      model: offload.model ?? route.target.model,
+      kind: offloadEp.kind ?? "openai",
+      temperature: 0,
+      top_p: 1,
+      ...(offloadEp.api_key_env ? { apiKeyEnv: offloadEp.api_key_env } : {}),
+      ...(offloadEp.api_key_cmd ? { apiKeyCmd: offloadEp.api_key_cmd } : {}),
+      ...(offloadEp.auth_header ? { authHeader: offloadEp.auth_header } : {}),
+      ...(offload.reasoning !== "off" ? { reasoningEffort: offload.reasoning } : {}),
+      cachePriority: "ephemeral",
+      agentPhase: "verify",
+      computeBudget: "low",
+    };
+    onNote?.(`compacting ${pending.length} turn(s) via local offload ${offload.endpoint} (reasoning=${offload.reasoning})…`);
+    result = await callEndpoint(offloadTarget, compactMsgs, [], modelTimeoutMs(state.config), undefined, state.sessionId);
+    if (result.code !== 0) {
+      // Rule 4: disclose degradation explicitly and fall back to the primary summary role.
+      onNote?.(`compaction offload ${offload.endpoint} failed (code ${result.code}) — falling back to ${role}`);
+      result = await callEndpoint(
+        { ...adaptOutputLimit(state, route.target), cachePriority: "ephemeral" },
+        compactMsgs,
+        [],
+        modelTimeoutMs(state.config),
+        undefined,
+        state.sessionId
+      );
+    }
+  } else {
+    result = await callEndpoint(
+      { ...adaptOutputLimit(state, route.target), cachePriority: "ephemeral" },
+      compactMsgs,
+      [],
+      // Compaction is a model call like any other and must honour the surface's
+      // request_timeout_ms. Called with no config it fell through to the env var
+      // and a different default, so the one turn most likely to be large was the
+      // one given the shortest deadline.
+      modelTimeoutMs(state.config),
+      undefined,
+      state.sessionId
+    );
+  }
 
   let folded_text = result.code === 0 ? splitThinking(result.content).answer.trim() : "";
   let via: "model" | "fallback" = "model";
@@ -14406,6 +14448,31 @@ export function inferAgentPhase(
   if (recentTools.some((t) => t.name === "edit" || t.name === "write")) return "edit";
   if (recentTools.some((t) => t.name === "bash" && t.failed)) return "verify";
   return "explore";
+}
+
+/**
+ * Decide whether a local engine signal frame warrants zero-copy candidate
+ * branching (`[engine.branch_on_entropy]`) before escalating to cloud.
+ */
+export function shouldTriggerEntropyBranch(
+  frame: Pick<EngineSignalFrame, "mean_entropy" | "spec_accept_rate">,
+  cfg: ResolvedBranchOnEntropy | null,
+  branchesUsed: number
+): { trigger: boolean; reason?: "entropy" | "spec_accept" } {
+  if (!cfg || !cfg.enabled) return { trigger: false };
+  if (branchesUsed >= cfg.max_branches_per_turn) return { trigger: false };
+  if (typeof frame.mean_entropy === "number" && frame.mean_entropy >= cfg.entropy_threshold) {
+    return { trigger: true, reason: "entropy" };
+  }
+  if (typeof frame.spec_accept_rate === "number" && frame.spec_accept_rate <= cfg.spec_accept_floor) {
+    return { trigger: true, reason: "spec_accept" };
+  }
+  return { trigger: false };
+}
+
+/** Map agent phase to local-only compute budget hint (`x-gnomon-compute-budget`). */
+export function computeBudgetForPhase(phase: "explore" | "plan" | "edit" | "verify"): "high" | "low" {
+  return phase === "plan" || phase === "explore" ? "high" : "low";
 }
 
 export function chooseAdaptiveEffort(
