@@ -2699,6 +2699,13 @@ async function callEndpointOnce(
       if (payload.options && Object.keys(payload.options as object).length === 0) delete payload.options;
     }
     if (target.reasoningEffort) payload[REASONING_EFFORT_FIELD] = target.reasoningEffort;
+    if (target.disableThinking === true) {
+      if ((target.kind ?? "ollama") === "ollama") {
+        payload.think = false;
+      } else {
+        payload.chat_template_kwargs = { enable_thinking: false };
+      }
+    }
     if (sentTools.length > 0) payload.tools = sentTools;
   }
 
@@ -12001,7 +12008,9 @@ export async function compactSession(
       ...(offloadEp.api_key_env ? { apiKeyEnv: offloadEp.api_key_env } : {}),
       ...(offloadEp.api_key_cmd ? { apiKeyCmd: offloadEp.api_key_cmd } : {}),
       ...(offloadEp.auth_header ? { authHeader: offloadEp.auth_header } : {}),
-      ...(offload.reasoning !== "off" ? { reasoningEffort: offload.reasoning } : {}),
+      ...(offload.reasoning !== "off"
+        ? { reasoningEffort: offload.reasoning }
+        : { disableThinking: true, maxTokens: Math.max(route.target.maxTokens ?? 0, 1024) }),
       cachePriority: "ephemeral",
       agentPhase: "verify",
       computeBudget: "low",
@@ -14369,6 +14378,7 @@ export interface EngineSignalFrame {
   queue_ms?: number;
   spec_accept_rate?: number;
   mean_entropy?: number;
+  max_entropy?: number;
   // Level 1 — universal wire-derived signals
   effective_cache_hit?: number;
   uncached_prefill_tokens?: number;
@@ -14400,13 +14410,17 @@ export function computeEngineSignalFrame(input: {
   const queue_ms = readQueueMs(input.telemetry);
   const spec_accept_rate = readSpecAcceptRate(input.telemetry);
   const mean_entropy = readMeanEntropy(input.telemetry);
+  const rawMaxEnt = input.telemetry?.["x-augur-max-entropy"] ?? input.telemetry?.["max_entropy"];
+  const parsedMaxEnt = typeof rawMaxEnt === "number" ? rawMaxEnt : typeof rawMaxEnt === "string" ? Number(rawMaxEnt) : NaN;
+  const max_entropy = Number.isFinite(parsedMaxEnt) ? parsedMaxEnt : undefined;
   const hasLevel2 =
     kv_used_pct !== undefined ||
     kv_status !== undefined ||
     queue_depth !== undefined ||
     queue_ms !== undefined ||
     spec_accept_rate !== undefined ||
-    mean_entropy !== undefined;
+    mean_entropy !== undefined ||
+    max_entropy !== undefined;
 
   const hasUsage = typeof input.promptTokens === "number" && input.promptTokens > 0;
   const cached = Math.max(0, input.cachedTokens ?? 0);
@@ -14425,6 +14439,7 @@ export function computeEngineSignalFrame(input: {
     ...(queue_ms !== undefined ? { queue_ms } : {}),
     ...(spec_accept_rate !== undefined ? { spec_accept_rate } : {}),
     ...(mean_entropy !== undefined ? { mean_entropy } : {}),
+    ...(max_entropy !== undefined ? { max_entropy } : {}),
     ...(effective_cache_hit !== undefined ? { effective_cache_hit: Math.round(effective_cache_hit * 10000) / 10000 } : {}),
     ...(uncached_prefill_tokens !== undefined ? { uncached_prefill_tokens } : {}),
     ...(typeof input.ttftMs === "number" && Number.isFinite(input.ttftMs) ? { ttft_ms: Math.round(input.ttftMs) } : {}),
@@ -14455,17 +14470,24 @@ export function inferAgentPhase(
  * branching (`[engine.branch_on_entropy]`) before escalating to cloud.
  */
 export function shouldTriggerEntropyBranch(
-  frame: Pick<EngineSignalFrame, "mean_entropy" | "spec_accept_rate">,
+  frame: Pick<EngineSignalFrame, "mean_entropy" | "max_entropy" | "spec_accept_rate">,
   cfg: ResolvedBranchOnEntropy | null,
-  branchesUsed: number
-): { trigger: boolean; reason?: "entropy" | "spec_accept" } {
+  branchesUsed: number,
+  callsSoFar?: number
+): { trigger: boolean; reason?: "entropy" | "max_entropy" | "spec_accept" | "stall_calls" } {
   if (!cfg || !cfg.enabled) return { trigger: false };
   if (branchesUsed >= cfg.max_branches_per_turn) return { trigger: false };
   if (typeof frame.mean_entropy === "number" && frame.mean_entropy >= cfg.entropy_threshold) {
     return { trigger: true, reason: "entropy" };
   }
+  if (typeof frame.max_entropy === "number" && frame.max_entropy >= cfg.max_entropy_threshold) {
+    return { trigger: true, reason: "max_entropy" };
+  }
   if (typeof frame.spec_accept_rate === "number" && frame.spec_accept_rate <= cfg.spec_accept_floor) {
     return { trigger: true, reason: "spec_accept" };
+  }
+  if (typeof callsSoFar === "number" && callsSoFar >= cfg.stall_calls_threshold) {
+    return { trigger: true, reason: "stall_calls" };
   }
   return { trigger: false };
 }

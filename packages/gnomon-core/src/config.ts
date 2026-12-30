@@ -491,7 +491,9 @@ export interface ContextConfig {
 export interface BranchOnEntropyConfig {
   enabled?: boolean;
   entropy_threshold?: number;
+  max_entropy_threshold?: number;
   spec_accept_floor?: number;
+  stall_calls_threshold?: number;
   candidates?: number;
   verify_before_escalate?: boolean;
   max_branches_per_turn?: number;
@@ -500,7 +502,9 @@ export interface BranchOnEntropyConfig {
 export interface ResolvedBranchOnEntropy {
   enabled: boolean;
   entropy_threshold: number;
+  max_entropy_threshold: number;
   spec_accept_floor: number;
+  stall_calls_threshold: number;
   candidates: number;
   verify_before_escalate: boolean;
   max_branches_per_turn: number;
@@ -516,10 +520,18 @@ export function resolveBranchOnEntropy(config: GnomonConfig): ResolvedBranchOnEn
     typeof r.entropy_threshold === "number" && Number.isFinite(r.entropy_threshold) && r.entropy_threshold > 0
       ? r.entropy_threshold
       : 0.55;
+  const max_entropy_threshold =
+    typeof r.max_entropy_threshold === "number" && Number.isFinite(r.max_entropy_threshold) && r.max_entropy_threshold > 0
+      ? r.max_entropy_threshold
+      : 0.60;
   const spec_accept_floor =
     typeof r.spec_accept_floor === "number" && Number.isFinite(r.spec_accept_floor) && r.spec_accept_floor >= 0 && r.spec_accept_floor <= 1
       ? r.spec_accept_floor
       : 0.21;
+  const stall_calls_threshold =
+    typeof r.stall_calls_threshold === "number" && Number.isInteger(r.stall_calls_threshold) && r.stall_calls_threshold >= 1
+      ? r.stall_calls_threshold
+      : 24;
   const candidates =
     typeof r.candidates === "number" && Number.isInteger(r.candidates) && r.candidates >= 2 && r.candidates <= 4
       ? r.candidates
@@ -531,7 +543,9 @@ export function resolveBranchOnEntropy(config: GnomonConfig): ResolvedBranchOnEn
   return {
     enabled: true,
     entropy_threshold,
+    max_entropy_threshold,
     spec_accept_floor,
+    stall_calls_threshold,
     candidates,
     verify_before_escalate: r.verify_before_escalate !== false,
     max_branches_per_turn,
@@ -2702,6 +2716,13 @@ export interface RouteTarget {
    * none, as before the key existed.
    */
   reasoningEffort?: ReasoningEffort;
+  /**
+   * Opt-in per-call flag used by downward compaction offload when
+   * `compaction_reasoning = "off"`: emits `think: false` (Ollama native) or
+   * `chat_template_kwargs: { enable_thinking: false }` (OpenAI-compat).
+   * Absent everywhere else so default wire bytes stay identical.
+   */
+  disableThinking?: boolean;
   /**
    * Sampling fields left to the provider: not sent (sweep_knobs.ts
    * samplingOmitted). Absent, or empty, sends both, as before.
