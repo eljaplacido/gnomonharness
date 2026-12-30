@@ -7,7 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync, mkdtempSync, opendirSync, readFileSync, realpathSync, rmdirSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, posix, relative } from "node:path";
 import { escapesBase } from "./rel_path.js";
 import { RootWriteError } from "./root_fs.js";
 
@@ -18,8 +18,11 @@ const SCRATCH = "/gnomon-scratch";
 const inside = (parent: string, child: string) => !escapesBase(relative(parent, child));
 const refuse = (why: string): never => { throw new RootWriteError("Scoped Docker verification refused: " + why); };
 
+// Docker accepts these as Linux paths. Do not validate a pure Linux mount
+// specification with the test runner's native Windows path semantics. The
+// runtime separately refuses non-Linux hosts before scanning/connecting.
 function mountPath(path: string): string {
-  if (!isAbsolute(path) || path !== resolve(path) || !/^\/[A-Za-z0-9._+@ /-]+$/.test(path) || path.trim() !== path) {
+  if (!posix.isAbsolute(path) || path !== posix.resolve(path) || !/^\/[A-Za-z0-9._+@ /-]+$/.test(path) || path.trim() !== path) {
     return refuse("unsupported or ambiguous mount path");
   }
   return path;
@@ -196,6 +199,12 @@ function localClient(root: string, image: string): LocalClient {
   return { file, env, controlArgs, image: pinned, uid: uid!, gid: gid! };
 }
 
+/** Pure Linux-path containment for the argv's /tmp mount overlap decision. */
+function insideMount(parent: string, child: string): boolean {
+  const rel = posix.relative(parent, child);
+  return rel !== ".." && !rel.startsWith("../") && !posix.isAbsolute(rel);
+}
+
 /** Pure argv assembly, exercised with fixture metadata; no shell quoting. */
 export function scopedDockerArgv(command: string, workspace: ScopedWorkspace, client: LocalClient, name: string, label: string, marker: string): ScopedDockerPlan {
   const { root, masks } = workspace;
@@ -210,7 +219,7 @@ export function scopedDockerArgv(command: string, workspace: ScopedWorkspace, cl
     "--pids-limit", "256",
     "--mount", "type=bind,source=" + mountPath(root) + ",target=" + root + ",readonly,bind-recursive=readonly,bind-propagation=rprivate",
     "--tmpfs", scratch,
-    ...(!inside("/tmp", root) && !inside(root, "/tmp") ? ["--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777"] : []),
+    ...(!insideMount("/tmp", root) && !insideMount(root, "/tmp") ? ["--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777"] : []),
     ...masks.flatMap((p) => ["--tmpfs", mountPath(p) + ":ro,noexec,nosuid,nodev,size=4096,mode=000"]),
     "--env", "HOME=" + SCRATCH, "--env", "TMPDIR=" + SCRATCH, "--env", "TMP=" + SCRATCH, "--env", "TEMP=" + SCRATCH,
     "--env", "XDG_CACHE_HOME=" + SCRATCH + "/.cache", "--env", "npm_config_cache=" + SCRATCH + "/.npm",

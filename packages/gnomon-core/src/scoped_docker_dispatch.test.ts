@@ -43,6 +43,12 @@ describe("run write scope: explicit Docker dispatch", () => {
     const ctx = c({ exec: { ...docker, image: "invalid image reference" } });
     const out = await executeTool("bash", { command }, ctx, offered);
     expect(out.code).not.toBe(0);
+    expect(out.scoped_docker).toEqual({
+      backend: "scoped_docker", status: "unavailable", start_confirmed: false, cleanup_confirmed: true,
+    });
+    // The Windows platform refusal precedes the planner. It must still
+    // describe the failed backend without offering a host fallback.
+    if (process.platform === "win32") expect(out.content).toContain("not retried on the host");
     expect(existsSync(join(root, "src/not-created.txt"))).toBe(false);
   });
 });

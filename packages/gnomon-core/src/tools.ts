@@ -5525,11 +5525,16 @@ async function bashTool(
   if (ctx.exec?.mode === "docker" && process.platform === "win32") {
     return {
       code: TOOL_FAILED,
-      content:
-        "Refused: [sandbox] exec = \"docker\" is not supported on native Windows yet. " +
-        "It mounts the repository at its host path inside a Linux container, and a " +
-        "drive-letter path does not exist there. Set exec = \"off\" for this machine, " +
-        "or run gnomon inside WSL where the sandbox works.",
+      ...(scopedBackend ? { scoped_docker: {
+        backend: "scoped_docker" as const, status: "unavailable" as const,
+        start_confirmed: false, cleanup_confirmed: true,
+      } } : {}),
+      content: scopedBackend
+        ? "Refused: scoped Docker requires a supported local Linux Docker Engine. No container was created or started, and the command is not retried on the host."
+        : "Refused: [sandbox] exec = \"docker\" is not supported on native Windows yet. " +
+          "It mounts the repository at its host path inside a Linux container, and a " +
+          "drive-letter path does not exist there. Set exec = \"off\" for this machine, " +
+          "or run gnomon inside WSL where the sandbox works.",
       summary: "bash — refused (docker sandbox unsupported on Windows)",
     };
   }

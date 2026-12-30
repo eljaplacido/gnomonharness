@@ -144,4 +144,17 @@ it("constructs one read-only workspace mount, private scratch and direct argv", 
   expect(p.args).toContain("npm_config_cache=/gnomon-scratch/.npm");
   expect(p.args).not.toContain("-v");
   expect(p.args).not.toContain("--privileged");
+
+  const withRoot = (fixtureRoot: string) => scopedDockerArgv(command,
+    { root: fixtureRoot, masks: [], entries: 0 }, client, "test-1", "gnomon.root", "GNOMON_AGENT_SESSION=run");
+  const privateTmp = "/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777";
+  expect(p.args).toContain(privateTmp);
+  // Pure Linux argv logic must also work on Windows test runners, including
+  // component boundaries: a project under /tmp cannot mask its own mount,
+  // but a sibling prefix like /tmp-project is not under /tmp.
+  expect(withRoot("/tmp/project").args).not.toContain(privateTmp);
+  expect(withRoot("/tmp-project").args).toContain(privateTmp);
+  for (const invalid of ["C:/workspace/project", "relative/path", "/workspace/../project", "/workspace//project"]) {
+    expect(() => withRoot(invalid)).toThrow(/mount path/);
+  }
 });
