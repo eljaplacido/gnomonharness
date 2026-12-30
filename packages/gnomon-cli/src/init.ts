@@ -1264,7 +1264,7 @@ roles = ["implement", "implementor", "coordinator", "plan", "critique"]
 // Scaffolding
 // ---------------------------------------------------------------------------
 
-export const INIT_PRESETS = ["default", "adaptive", "thorough", "cloud-safe", "browser"] as const;
+export const INIT_PRESETS = ["default", "adaptive", "thorough", "cloud-safe", "browser", "cloud-local-hybrid"] as const;
 export type InitPreset = (typeof INIT_PRESETS)[number];
 
 export interface InitOptions {
@@ -1628,6 +1628,39 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
           : t.path === "roles.toml" || t.path === join("profiles", "local_first.toml")
             ? { ...t, content: t.content + scoutBlock }
             : t
+    );
+  } else if (preset === "cloud-local-hybrid") {
+    const hybridCfg = [
+      "",
+      "# Added by 'gnomon init --preset cloud-local-hybrid' — reverse hybrid:",
+      "# Frontier cloud owns planning/hard reasoning; small local worker handles",
+      "# compaction, triage, and background audit with reasoning off (H5/H6).",
+      "[engine.branch_on_entropy]",
+      "enabled = false",
+      "entropy_threshold = 0.55",
+      "spec_accept_floor = 0.21",
+      "candidates = 2",
+      "verify_before_escalate = true",
+      "max_branches_per_turn = 2",
+      "",
+    ].join("\n");
+    const delegateBlock = [
+      "",
+      "# Downward delegation example (enable once local 4B-9B endpoint is declared):",
+      "# [roles.implement.delegate_down]",
+      '# endpoint = "local"',
+      '# model = "qwen3.5:9b"',
+      '# tasks = ["compact", "triage", "audit", "mechanical_edit"]',
+      "# verify_required = true",
+      '# reasoning_effort = "off"',
+      "",
+    ].join("\n");
+    templates = templates.map((t) =>
+      t.path === "config.toml"
+        ? { ...t, content: t.content + hybridCfg }
+        : t.path === "roles.toml"
+          ? { ...t, content: t.content + delegateBlock }
+          : t
     );
   }
 
