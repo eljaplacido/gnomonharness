@@ -26,6 +26,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Correlation ids from an orchestrator** (CONTRACTS.md section 71). `gnomon task`
+  and interactive sessions read `GNOMON_CORRELATION` (`key=value` pairs) and the
+  W3C `TRACEPARENT`. The accepted values are recorded in `session_start.correlation`,
+  inside the hash chain. An endpoint that declares `correlation_headers = true`
+  receives `traceparent` and `baggage` on every model request.
+  `gnomon audit export --format otlp` puts the run's root span under the
+  orchestrator's trace and adds the ids as `gnomon.correlation.<key>` attributes.
+  Malformed or credential-like values are dropped and counted, never recorded.
+  Fixture: `conformance/correlation.json`.
+
 ## [0.6.24] — 2026-12-30
 
 Deterministic T0 log-extractor upgrade, cross-protocol escalation handover, session audit seal hardening, RFC 3161 DER leading-zero nonce normalization, authenticated session release, GBS v0.3 live-audited community benchmark suites, and 365° multi-machine verification & site updates (PRs #428–#431).

@@ -313,6 +313,7 @@ import { listRecipes } from "./recipes.js";
 import { collectLocalNetworkSnapshot, formatNetworkTable } from "./network_monitor.js";
 import { startLiveTerminalBridge, type LiveTerminalBridge } from "./live_bridge.js";
 import { applyCredentials } from "./credentials.js";
+import { activeCorrelation, beginCorrelation, correlationHeaders, type CorrelationRecord } from "./correlation.js";
 import { assertContainableRoot, mcpSpawnDir, clampToDefaults, recordExecFloor, pinSessionRepository, type TrustOutcome } from "./trust.js";
 import {
   resolveSessionStore,
@@ -2428,6 +2429,9 @@ async function callEndpointOnce(
     ...(localTarget && target.agentPhase ? { "x-gnomon-phase": target.agentPhase } : {}),
     ...(target.sessionHeader ? { [target.sessionHeader]: session ?? PROCESS_SESSION } : {}),
     ...(target.engineSessionHeader ? { [target.engineSessionHeader.header]: target.engineSessionHeader.value } : {}),
+    // W3C traceparent + baggage with the orchestrator's ids, only where the
+    // surface opted this endpoint in (`correlation_headers = true`, §71).
+    ...(target.correlationHeaders ? correlationHeaders(activeCorrelation()) : {}),
   };
   const apiKey = target.apiKeyEnv ? process.env[target.apiKeyEnv] : undefined;
 
@@ -12348,6 +12352,11 @@ export interface TaskRecord {
   escalation?: Omit<EscalationRecord, "usage_before" | "usage_after" | "elapsed_ms">;
 }
 
+/** `session_start.correlation`, or no field at all when nothing was handed in. */
+function correlationField(record: CorrelationRecord | null): { correlation?: CorrelationRecord } {
+  return record ? { correlation: record } : {};
+}
+
 /** The run and attempt a coordinator (gnomon task --attempts) set in this child's environment. */
 function attemptIdentity(): { run_id?: string; attempt?: number } {
   const run = process.env.GNOMON_ATTEMPT_RUN;
@@ -12754,6 +12763,10 @@ export async function runTask(
     // Present only inside a `gnomon task --attempts` run (attempts.ts): the
     // run and this attempt, so the k trails join. Absent otherwise.
     ...attemptIdentity(),
+    // Present only when an orchestrator set GNOMON_CORRELATION or
+    // TRACEPARENT (correlation.ts, CONTRACTS.md §71): its ids, inside the
+    // chain, so the trail joins the run that asked for it.
+    ...correlationField(beginCorrelation(sessionId, warn)),
     // Present only under --deadline, so a run without one writes the record
     // it always wrote.
     ...(turnDeadline
@@ -16575,6 +16588,8 @@ export async function runPromptLoop(
     roles: listRoles(config),
     resolved: resolvedSessionRecord(config, listRoles(config)),
     record: auditSettings.record,
+    // As in runTask: an orchestrator's ids, when it set any (§71).
+    ...correlationField(beginCorrelation(trailId, (line) => console.error(line))),
   });
   if (options.trust) audit.write("trust", { ...options.trust, root: resolve(config.gnomonDir, "..") });
   // As in runTask: heads an earlier session could not anchor are announced,

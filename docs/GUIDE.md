@@ -968,6 +968,35 @@ session_header = "session-id"
 telemetry_prefixes = ["x-gateway-"]
 ```
 
+**Correlation ids from an orchestrator.** A workflow engine that starts
+`gnomon task` (Temporal, a CI job, a task board) can hand the run its own ids
+in two environment variables: `GNOMON_CORRELATION="cb.task=T-123;temporal.run=R-456"`
+(up to 8 `key=value` pairs, separated by `;` or `,`) and `TRACEPARENT`, the W3C
+trace context that OpenTelemetry already propagates through the environment.
+gnomon writes what it accepts into the trail's `session_start` record as
+`correlation`, inside the hash chain, and `gnomon audit export --format otlp`
+puts the run's root span under the orchestrator's trace and parent span, with
+each id as a `gnomon.correlation.<key>` attribute. Keys are lower-case
+(`a-z 0-9 _ . -`), never credential-like. Values use only `A-Z a-z 0-9 . _ : @ + -`
+and are at most 128 characters. Anything else is dropped with a warning on
+stderr that names the reason, not the value, and only the number dropped is
+recorded. The ids go to a model endpoint only when it declares
+`correlation_headers = true`. It then receives `traceparent`, naming the run's
+own span as parent, and `baggage` with the pairs, so a gateway can log the
+request against the task that caused it:
+
+```toml
+# The office model server's gateway logs traceparent and baggage
+[endpoints.spark]
+url = "https://spark.example.internal/v1/chat/completions"
+kind = "openai"
+correlation_headers = true
+```
+
+Both variables are read by `gnomon task` and interactive `gnomon prompt`
+sessions. The ACP server does not read them yet. The full contract is
+[CONTRACTS.md section 71](CONTRACTS.md).
+
 **llama.cpp needs `--jinja`** for tool calling; the model id is what
 `/v1/models` reports, and `--alias` sets it. Loopback, private-range,
 Tailscale (`100.64–127.x`) and `*.local` addresses are listed as **LOCAL**: no

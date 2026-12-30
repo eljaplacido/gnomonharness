@@ -96,6 +96,9 @@ export * from "./eval.js";
 export * from "./attempts.js";
 export * from "./task_graph.js";
 export * from "./audit.js";
+// Correlation ids an orchestrator hands a run (GNOMON_CORRELATION,
+// TRACEPARENT): recorded in session_start, exported to OTLP. CONTRACTS.md §71.
+export * from "./correlation.js";
 // The inbox: work items an operator flags for a harness (`gnomon inbox`).
 export * from "./inbox.js";
 // Proposals (the one path by which the surface changes itself) and governed memory.

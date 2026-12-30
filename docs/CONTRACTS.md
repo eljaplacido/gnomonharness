@@ -6543,3 +6543,64 @@ header names (`authorization`, `x-api-key`, `cookie`, `set-cookie`,
   `uncached_prefill_tokens`, `ttft_ms`, `decode_tps`.
 - **Level 0 (harness intrinsic):** `edit_retries`, `verify_failed`,
   `deadline_share`.
+
+## 71. Correlation ids — `GNOMON_CORRELATION`, `TRACEPARENT`, `session_start.correlation`, `[endpoints.<name>] correlation_headers`, `gnomon.correlation/1`
+
+An orchestrator that starts a run knows ids gnomon does not: the business
+task, the workflow run, the attempt. This section is how they get into the
+run's evidence and back out again, so a sealed trail can be joined to the run
+that asked for it without matching timestamps by hand.
+
+**In.** Two environment variables, read once at session start by `gnomon task`
+and the interactive loop (not yet by `gnomon acp`):
+
+| Variable | Form | Accepted |
+|---|---|---|
+| `GNOMON_CORRELATION` | `key=value` pairs separated by `;` or `,` | keys `^[a-z][a-z0-9_.-]{0,63}$` and not credential-like (auth, secret, api key, token, bearer, cookie, password, credential, session key); values `^[A-Za-z0-9._:@+-]{1,128}$`; at most 8 pairs, the first of a repeated key kept; a variable longer than 1024 characters is ignored whole |
+| `TRACEPARENT` | W3C Trace Context, version `00`: `00-<32 hex>-<16 hex>-<2 hex>` | lower-case hex, neither id all zeros |
+
+Whatever fails is dropped, never repaired. Each refusal prints one warning on
+stderr that names the reason and never the value, and is counted.
+
+**Recorded.** `session_start` gains an optional `correlation` object (class
+`identifier` in §55), present only when either variable was set:
+`ids` (the accepted pairs, in order), `trace` (`trace_id`, `parent_span_id`,
+`sampled`, `span_id`) when `TRACEPARENT` was accepted, and `rejected` (the
+count) when anything was refused. `span_id` is this run's own span: the first
+16 hex characters of `sha256(JSON.stringify(["gnomon.root", trace_id, trail_stem]))`,
+with a leading `1` if they are all zeros. It is derived, not random, so a trail
+always exports the same span. The record is inside the hash chain, so `gnomon
+audit verify` covers the ids like any other field. A trail with no `correlation`
+is the trail gnomon wrote before.
+
+**Out to a model endpoint.** Only for an endpoint that declares
+`correlation_headers = true` (anything but a boolean is a non-fatal surface
+problem and sends nothing): `traceparent: 00-<trace_id>-<span_id>-<flags>`,
+naming the run's span as the request's parent, and `baggage: key=value,...`
+(W3C Baggage, values percent-encoded). Without the declaration, or with no
+correlation set, neither header is sent. An id is still something leaving the
+machine, so sending one is a line in the committed surface.
+
+**Out to OTLP.** `gnomon audit export --format otlp` (§66) reads
+`session_start.correlation` and re-checks it. When `trace` is well-formed and
+its `span_id` is the one derived for this trail stem, the run's root span takes
+the orchestrator's `trace_id`, its `parentSpanId` is `parent_span_id`, its
+`spanId` is `span_id`, and model-call child ids also include the root span id.
+That keeps two runs, or two attempts, in one trace unique. A trace that fails
+the check is ignored, and the run exports under gnomon's own trace as before, so
+a record cannot claim somebody else's span. Each valid id becomes a root
+attribute `gnomon.correlation.<key>` (string), and `rejected` becomes
+`gnomon.correlation.rejected` (int). Unlike model, role and endpoint labels,
+these ids are not hashed. They are join keys an orchestrator chose to hand over,
+held to the character set above, and a hashed join key joins nothing.
+
+**What this is not.** It does not authenticate the orchestrator. Any process
+that can set the run's environment can name any task, so the ids say what the
+run was told, not who it was. It does not link a harness gnomon only guards
+(`gnomon guard`), which has no session_start of its own to carry them.
+
+**Fixture**: `conformance/correlation.json` (schema `gnomon.correlation/1`:
+parse, record and header vectors); `packages/gnomon-core/src/correlation.test.ts`
+(the vectors, the endpoint opt-in, and `runTask` end to end against a scripted
+server), `packages/gnomon-cli/src/audit_export_otlp_correlation.test.ts`, and
+the `session_start.correlation` entry in `conformance/audit_record_schema.json`.

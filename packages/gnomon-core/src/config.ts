@@ -299,6 +299,13 @@ export interface EndpointConfig {
    */
   telemetry_prefixes?: string[];
   /**
+   * Send the orchestrator's correlation ids (GNOMON_CORRELATION, TRACEPARENT)
+   * to this endpoint as W3C `traceparent` and `baggage` headers. Off unless
+   * declared `true`: an id is still something leaving the machine.
+   * correlation.ts, CONTRACTS.md §71.
+   */
+  correlation_headers?: boolean;
+  /**
    * True when a loopback or private-network endpoint forwards requests off
    * this machine (so compliance/dataflow treats it by its declared `region`,
    * never as `this_machine`).
@@ -2622,6 +2629,8 @@ export interface RouteTarget {
   sessionHeader?: string;
   /** `[endpoints.<name>] telemetry_prefixes`, when declared. */
   telemetryPrefixes?: string[];
+  /** `[endpoints.<name>] correlation_headers`, only when declared `true` (§71). */
+  correlationHeaders?: boolean;
   /** `[endpoints.<name>] release_session`, when explicitly enabled. */
   releaseSession?: boolean;
   /**
@@ -2898,6 +2907,7 @@ const ENDPOINT_KEYS = new Set([
   "prompt_cache",
   "session_header",
   "telemetry_prefixes",
+  "correlation_headers",
   "release_session",
   "proxy",
   "region",
@@ -3000,9 +3010,11 @@ export function endpointForwardsOffMachine(
 
 /** Optional gateway/proxy seam fields of a route target; omitted unless declared. */
 export function gatewayFieldsOf(
-  endpoint: { session_header?: unknown; telemetry_prefixes?: unknown; release_session?: unknown } | undefined
-): Pick<RouteTarget, "sessionHeader" | "telemetryPrefixes" | "releaseSession"> {
-  const out: Pick<RouteTarget, "sessionHeader" | "telemetryPrefixes" | "releaseSession"> = {};
+  endpoint:
+    | { session_header?: unknown; telemetry_prefixes?: unknown; release_session?: unknown; correlation_headers?: unknown }
+    | undefined
+): Pick<RouteTarget, "sessionHeader" | "telemetryPrefixes" | "releaseSession" | "correlationHeaders"> {
+  const out: Pick<RouteTarget, "sessionHeader" | "telemetryPrefixes" | "releaseSession" | "correlationHeaders"> = {};
   if (isValidSessionHeader(endpoint?.session_header)) {
     out.sessionHeader = endpoint.session_header.trim();
   }
@@ -3013,6 +3025,7 @@ export function gatewayFieldsOf(
     if (valid.length > 0) out.telemetryPrefixes = valid;
   }
   if (endpoint?.release_session === true) out.releaseSession = true;
+  if (endpoint?.correlation_headers === true) out.correlationHeaders = true;
   return out;
 }
 
@@ -5091,6 +5104,15 @@ for (const [roleName, rawRole] of Object.entries(config.roles ?? {})) {
           fatal: true,
         });
       }
+    }
+
+    if (block.correlation_headers !== undefined && typeof block.correlation_headers !== "boolean") {
+      problems.push({
+        where,
+        problem: `correlation_headers = ${JSON.stringify(block.correlation_headers)} is not true or false, so no correlation headers are sent.`,
+        fix: "Write correlation_headers = true to send the orchestrator's traceparent and baggage to this endpoint, or remove the line.",
+        fatal: false,
+      });
     }
 
     if (block.proxy !== undefined && typeof block.proxy !== "boolean") {

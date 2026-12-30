@@ -1,0 +1,103 @@
+{
+  "schema": "gnomon.correlation/1",
+  "description": "Correlation ids an orchestrator hands a gnomon run: GNOMON_CORRELATION and TRACEPARENT in, session_start.correlation recorded, W3C traceparent + baggage out to endpoints that declare correlation_headers = true, OTLP export under the orchestrator's trace. CONTRACTS.md section 71. Pinned by packages/gnomon-core/src/correlation.test.ts and packages/gnomon-cli/src/audit_export_otlp_correlation.test.ts.",
+  "env": {
+    "ids": "GNOMON_CORRELATION",
+    "trace": "TRACEPARENT"
+  },
+  "limits": {
+    "max_pairs": 8,
+    "max_raw_chars": 1024,
+    "key": "^[a-z][a-z0-9_.-]{0,63}$, not credential-like",
+    "value": "^[A-Za-z0-9._:@+-]{1,128}$"
+  },
+  "endpoint_key": "correlation_headers",
+  "headers": [
+    "traceparent",
+    "baggage"
+  ],
+  "span_id": "first 16 hex of sha256(JSON.stringify([\"gnomon.root\", trace_id, trail_stem])), a leading 1 if all zeros",
+  "trail": "2026-12-30T09-00-00-000Z-4242",
+  "cases": [
+    {
+      "name": "ids_and_trace",
+      "env": {
+        "GNOMON_CORRELATION": "cb.task=T-123;temporal.run=R-456;attempt=2",
+        "TRACEPARENT": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+      },
+      "session_start_correlation": {
+        "ids": {
+          "cb.task": "T-123",
+          "temporal.run": "R-456",
+          "attempt": "2"
+        },
+        "trace": {
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "parent_span_id": "00f067aa0ba902b7",
+          "sampled": true,
+          "span_id": "60bf0ce12133df21"
+        }
+      },
+      "headers": {
+        "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-60bf0ce12133df21-01",
+        "baggage": "cb.task=T-123,temporal.run=R-456,attempt=2"
+      }
+    },
+    {
+      "name": "comma_separated_ids_only",
+      "env": {
+        "GNOMON_CORRELATION": "cb.task=T-123, aom.insight=I-9"
+      },
+      "session_start_correlation": {
+        "ids": {
+          "cb.task": "T-123",
+          "aom.insight": "I-9"
+        }
+      },
+      "headers": {
+        "baggage": "cb.task=T-123,aom.insight=I-9"
+      }
+    },
+    {
+      "name": "trace_only_not_sampled",
+      "env": {
+        "TRACEPARENT": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00"
+      },
+      "session_start_correlation": {
+        "ids": {},
+        "trace": {
+          "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "parent_span_id": "00f067aa0ba902b7",
+          "sampled": false,
+          "span_id": "60bf0ce12133df21"
+        }
+      },
+      "headers": {
+        "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-60bf0ce12133df21-00"
+      }
+    },
+    {
+      "name": "rejections",
+      "env": {
+        "GNOMON_CORRELATION": "api_key=abc;cb.task=has space;Upper=1;=x;cb.task=T-1;cb.task=T-2;ok=a@b:c+d",
+        "TRACEPARENT": "00-00000000000000000000000000000000-00f067aa0ba902b7-01"
+      },
+      "session_start_correlation": {
+        "ids": {
+          "cb.task": "T-1",
+          "ok": "a@b:c+d"
+        },
+        "rejected": 6
+      },
+      "headers": {
+        "baggage": "cb.task=T-1,ok=a%40b%3Ac%2Bd"
+      }
+    },
+    {
+      "name": "unset",
+      "env": {},
+      "session_start_correlation": null,
+      "headers": {}
+    }
+  ]
+}
