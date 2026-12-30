@@ -20,7 +20,10 @@ import { fileURLToPath } from "node:url";
 export const LAUNCHER_CANDIDATES = ["../gnomon.js", "../bin/gnomon.mjs"] as const;
 
 export function selfLauncher(here: string | URL): string | null {
-  for (const rel of LAUNCHER_CANDIDATES) {
+  const herePath = typeof here === "string" ? (here.startsWith("file:") ? fileURLToPath(here) : here) : fileURLToPath(here);
+  const inDist = /(?:^|[\\/])dist(?:[\\/]|$)/.test(herePath);
+  const order = inDist ? (["../bin/gnomon.mjs", "../gnomon.js"] as const) : LAUNCHER_CANDIDATES;
+  for (const rel of order) {
     const path = fileURLToPath(new URL(rel, here));
     if (existsSync(path)) return path;
   }

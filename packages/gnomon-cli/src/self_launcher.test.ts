@@ -39,6 +39,15 @@ describe("selfLauncher", () => {
     }
   });
 
+  it("compiled dist/index.js prefers bin/gnomon.mjs over gnomon.js when both exist", () => {
+    const dir = layout(["dist/index.js", "gnomon.js", "bin/gnomon.mjs"]);
+    try {
+      expect(selfLauncher(pathToFileURL(join(dir, "dist", "index.js")))).toBe(join(dir, "bin", "gnomon.mjs"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("neither: null, and the caller falls back", () => {
     const dir = layout(["dist/index.js"]);
     try {

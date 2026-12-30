@@ -765,6 +765,129 @@ export function joinPastedBlock(held: string[], tail: string): string {
 // Context window
 // ---------------------------------------------------------------------------
 
+/**
+ * Normalize assistant `tool_calls` and `tool` messages when a conversation
+ * crosses protocol boundaries during escalation (`ollama <-> openai`).
+ *
+ * Byte-for-byte invariance: entries that already satisfy the target protocol's
+ * required shape are returned untouched. Only missing/mismatched fields are
+ * rewritten:
+ *   - `ollama -> openai` (`!isOllama`): ensure `id`, `type: "function"`, string
+ *     `function.arguments`, and paired `tool_call_id` (preserving `name`).
+ *   - `openai -> ollama` (`isOllama`): parse string `function.arguments` into
+ *     an object, and backfill `tool_name` from the matching `tool_call_id`.
+ */
+export function normalizeWireToolMessages(
+  messages: readonly Record<string, unknown>[],
+  isOllama: boolean,
+  meta?: readonly { tool_call_id?: string; tool_name?: string }[]
+): Array<Record<string, unknown>> {
+  const pendingOpenAi: Array<{ id: string; name?: string }> = [];
+  const ollamaNameById = new Map<string, string>();
+  const out: Array<Record<string, unknown>> = [];
+
+  for (let i = 0; i < messages.length; i++) {
+    const src = messages[i]!;
+    const role = src.role;
+    const mMeta = meta?.[i];
+
+    if (role === "assistant" && Array.isArray(src.tool_calls) && src.tool_calls.length > 0) {
+      let changed = false;
+      const nextCalls = src.tool_calls.map((rawCall, j) => {
+        if (!rawCall || typeof rawCall !== "object") return rawCall;
+        const tc = rawCall as Record<string, unknown>;
+        const fnRaw = tc.function;
+        const fn = fnRaw && typeof fnRaw === "object" ? (fnRaw as Record<string, unknown>) : undefined;
+        const fnName = typeof fn?.name === "string" ? fn.name : undefined;
+
+        if (!isOllama) {
+          const existingId = typeof tc.id === "string" && tc.id.length > 0 ? tc.id : undefined;
+          const id = existingId ?? `call_gnomon_${i}_${j}`;
+          const needsId = !existingId;
+          const needsType = tc.type !== "function";
+          const hasArgs = fn !== undefined && "arguments" in fn;
+          const needsStringArgs = hasArgs && typeof fn.arguments !== "string";
+          pendingOpenAi.push({ id, name: fnName });
+          if (!needsId && !needsType && !needsStringArgs) return rawCall;
+          changed = true;
+          const nextFn = fn
+            ? {
+                ...fn,
+                ...(needsStringArgs ? { arguments: JSON.stringify(fn.arguments ?? {}) } : {}),
+              }
+            : fnRaw;
+          return {
+            ...tc,
+            id,
+            type: "function",
+            ...(fn !== undefined ? { function: nextFn } : {}),
+          };
+        }
+
+        // isOllama: OpenAI -> Ollama
+        if (typeof tc.id === "string" && tc.id.length > 0 && fnName) {
+          ollamaNameById.set(tc.id, fnName);
+        }
+        const needsObjArgs = fn !== undefined && typeof fn.arguments === "string";
+        if (!needsObjArgs) return rawCall;
+        changed = true;
+        let parsedArgs: unknown = {};
+        try {
+          parsedArgs = JSON.parse(fn.arguments as string);
+        } catch {
+          parsedArgs = {};
+        }
+        return {
+          ...tc,
+          function: {
+            ...fn,
+            arguments: parsedArgs && typeof parsedArgs === "object" ? parsedArgs : {},
+          },
+        };
+      });
+      out.push(changed ? { ...src, tool_calls: nextCalls } : src);
+      continue;
+    }
+
+    if (role === "tool") {
+      if (!isOllama) {
+        const hasId = typeof src.tool_call_id === "string" && src.tool_call_id.length > 0;
+        if (!hasId) {
+          const paired = pendingOpenAi.shift();
+          const toolCallId = paired?.id ?? `call_gnomon_tool_${i}`;
+          const fallbackName =
+            typeof src.name === "string" && src.name.length > 0
+              ? src.name
+              : mMeta?.tool_name ?? paired?.name;
+          out.push({
+            ...src,
+            tool_call_id: toolCallId,
+            ...(fallbackName ? { name: fallbackName } : {}),
+          });
+          continue;
+        }
+        // Keep queue aligned when an already-OpenAI tool message appears.
+        const idx = pendingOpenAi.findIndex((p) => p.id === src.tool_call_id);
+        if (idx >= 0) pendingOpenAi.splice(idx, 1);
+      } else {
+        const hasName = typeof src.tool_name === "string" && src.tool_name.length > 0;
+        if (!hasName) {
+          const tcId = typeof mMeta?.tool_call_id === "string" ? mMeta.tool_call_id : undefined;
+          const resolved = (tcId ? ollamaNameById.get(tcId) : undefined) ?? mMeta?.tool_name;
+          if (resolved) {
+            out.push({ ...src, tool_name: resolved });
+            continue;
+          }
+        }
+      }
+    }
+
+    out.push(src);
+  }
+
+  return out;
+}
+
 /** One message in a chat-completions payload */
 export interface ChatMessage {
   role: "system" | "user" | "assistant" | "tool";
@@ -2416,6 +2539,7 @@ async function callEndpointOnce(
   const allowVision = target.vision !== false && !visionRefused(target);
   let sentVisionFrames = false;
   const wireMessages: Array<Record<string, unknown>> = [];
+  const wireMeta: Array<{ tool_call_id?: string; tool_name?: string }> = [];
   let pendingToolImages: Array<{ toolCallId?: string; toolName?: string; images: ImageAttachment[] }> = [];
   const flushToolImages = () => {
     if (pendingToolImages.length === 0) return;
@@ -2429,6 +2553,7 @@ async function callEndpointOnce(
       }
     }
     wireMessages.push({ role: "user", content: blocks });
+    wireMeta.push({});
     pendingToolImages = [];
     sentVisionFrames = true;
   };
@@ -2499,8 +2624,10 @@ async function callEndpointOnce(
       }
     }
     wireMessages.push(out);
+    wireMeta.push({ tool_call_id: msg.tool_call_id, tool_name: msg.tool_name });
   }
   flushToolImages();
+  const normalizedWireMessages = normalizeWireToolMessages(wireMessages, isOllama, wireMeta);
   if (useResponses && allowVision) {
     sentVisionFrames = outgoing.some(
       (m) => (m.role === "user" || m.role === "tool") && Array.isArray(m.images) && m.images.length > 0
@@ -2512,8 +2639,8 @@ async function callEndpointOnce(
   // (prompt_cache.ts): the system prompt, the last tool and a rolling one on
   // the last message, at most four in all. Any other endpoint is sent the
   // bytes it was always sent.
-  const cacheMarked = !useResponses && promptCacheOn(target) ? withCacheBreakpoints(wireMessages, tools) : undefined;
-  const sentMessages = cacheMarked ? cacheMarked.messages : wireMessages;
+  const cacheMarked = !useResponses && promptCacheOn(target) ? withCacheBreakpoints(normalizedWireMessages, tools) : undefined;
+  const sentMessages = cacheMarked ? cacheMarked.messages : normalizedWireMessages;
   const sentTools = cacheMarked ? cacheMarked.tools : tools;
   const sentResponsesCacheKey =
     useResponses && target.promptCache !== false && !promptCacheRefused(target)

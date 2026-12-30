@@ -40,6 +40,40 @@ describe("side_ops & keep-scored KV protection", () => {
     expect(out.compressedRatio).toBeLessThan(0.15);
   });
 
+  it("extractDeterministicLogDigest preserves Python traceback, Rust span, shell line, and Node stack locations", () => {
+    const pyRaw =
+      "exit: 1\n" +
+      "ok\n".repeat(400) +
+      'Traceback (most recent call last):\n  File "pkg/calc.py", line 88, in divide\n    return a / b\nZeroDivisionError: division by zero\n';
+    const pyOut = extractDeterministicLogDigest(pyRaw);
+    expect(pyOut.digest).toContain('File "pkg/calc.py", line 88');
+    expect(pyOut.digest).toContain("return a / b");
+    expect(pyOut.digest).toContain("ZeroDivisionError");
+
+    const rsRaw =
+      "exit: 101\n" +
+      "Compiling dep\n".repeat(400) +
+      "error[E0308]: mismatched types\n  --> src/lib.rs:19:5\n   |\n   | let x: u32 = \"a\";\nerror: aborting due to 1 previous error\n";
+    const rsOut = extractDeterministicLogDigest(rsRaw);
+    expect(rsOut.digest).toContain("--> src/lib.rs:19:5");
+    expect(rsOut.digest).toContain("error: aborting due to");
+
+    const shRaw =
+      "exit: 127\n" +
+      "running\n".repeat(400) +
+      "scripts/deploy.sh: line 14: foobar: command not found\n";
+    const shOut = extractDeterministicLogDigest(shRaw);
+    expect(shOut.digest).toContain("scripts/deploy.sh: line 14");
+    expect(shOut.digest).toContain("command not found");
+
+    const nodeRaw =
+      "exit: 1\n" +
+      "pass\n".repeat(400) +
+      "RuntimeError: boom\n    at handler (src/server.mts:73:11)\n";
+    const nodeOut = extractDeterministicLogDigest(nodeRaw);
+    expect(nodeOut.digest).toContain("src/server.mts:73:11");
+  });
+
   it("digestToolOutputSideOp passes cachePriority=ephemeral and isolated session id in model mode", async () => {
     let seenPriority: string | undefined;
     let seenPhase: string | undefined;

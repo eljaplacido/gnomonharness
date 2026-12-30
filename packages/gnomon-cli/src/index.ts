@@ -140,7 +140,7 @@ import { runAblateCmd } from "./ablate_cmd.js";
 import { serveInboxMcp } from "./inbox_mcp.js";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { initSurface, type InitPreset } from "./init.js";
 import {
@@ -1718,13 +1718,31 @@ async function cmdAudit(args: CliArgs): Promise<void> {
     }
     try {
       const sealed = sealAbandonedTrail(candidatePath, { reason, ...(actor ? { actor } : {}) });
+      const attestDeclared = Boolean(settings.attest?.sign || settings.attest?.public_key);
+      const headsFile = settings.attest?.dir ? join(settings.attest.dir, basename(candidatePath)) : "";
+      const attestationNote =
+        attestDeclared && (!headsFile || !existsSync(headsFile))
+          ? "audit export is unblocked, but `gnomon audit verify` will still exit 1 (NOT SIGNED) because [audit.attest] is declared and gnomon will not fabricate historical attestation heads."
+          : undefined;
       if (args.json) {
-        console.log(JSON.stringify({ ok: true, abandoned_seal: true, ...sealed }, null, 2));
+        console.log(
+          JSON.stringify(
+            {
+              ok: true,
+              abandoned_seal: true,
+              ...sealed,
+              ...(attestationNote ? { attestation_note: attestationNote } : {}),
+            },
+            null,
+            2
+          )
+        );
       } else {
         console.log(
           `Sealed abandoned trail ${candidatePath} at seq ${sealed.seq} (abandoned_seal: true, by ${sealed.actor}).\n` +
             `  reason: ${sealed.reason}\n` +
-            `  prior last record: seq ${sealed.original_last_seq} (${sealed.original_last_kind})`
+            `  prior last record: seq ${sealed.original_last_seq} (${sealed.original_last_kind})` +
+            (attestationNote ? `\n  note: ${attestationNote}` : "")
         );
       }
     } catch (err) {
