@@ -15,7 +15,13 @@ describe("Obsidian-native Second Brain (--preset workspace + gnomon vault)", () 
       await initSurface({ dir, preset: "workspace" });
       expect(existsSync(join(dir, "inbox", "README.md"))).toBe(true);
       expect(existsSync(join(dir, "wiki", "index.md"))).toBe(true);
+      expect(existsSync(join(dir, "wiki", "Gnomon-MOC.md"))).toBe(true);
       expect(existsSync(join(dir, "jobs", "_example", "instructions.md"))).toBe(true);
+
+      // Fresh workspace vault must pass link check cleanly BEFORE first `gnomon vault sync`.
+      const freshRep = checkVault(dir);
+      expect(freshRep.broken_links).toEqual([]);
+      expect(freshRep.ok).toBe(true);
 
       mkdirSync(join(dir, ".gnomon", "memory"), { recursive: true });
       writeFileSync(join(dir, ".gnomon", "memory", "arch.md"), "Use plain Markdown with [[index]] and #gnomon/decision.\n");

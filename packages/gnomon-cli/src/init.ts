@@ -1693,6 +1693,22 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
         "",
       ].join("\n")
     );
+    putWs(
+      "wiki/Gnomon-MOC.md",
+      [
+        "---",
+        'title: "Gnomon MOC"',
+        `updated: ${today}`,
+        "status: evergreen",
+        "tags: [gnomon/moc, workspace]",
+        "---",
+        "",
+        "> [!info] Run `gnomon vault sync` to populate committed memory notes and audit session links.",
+        "",
+        "- Back to [[index]]",
+        "",
+      ].join("\n")
+    );
     putWs("jobs/_example/instructions.md", "# Example Job\n\nCloud-polish this contract once; run recurring executions locally at $0.\n");
     putWs("jobs/_example/templates/report.md", "---\ntitle: \"Report Template\"\nupdated: " + today + "\nstatus: draft\n---\n\n> [!summary] Summary\n");
     putWs("jobs/_example/background/.gitkeep", "");
