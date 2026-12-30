@@ -26,6 +26,21 @@
 
 ## [Unreleased]
 
+## [0.6.24] — 2026-12-30
+
+Deterministic T0 log-extractor upgrade, cross-protocol escalation handover, session audit seal hardening, RFC 3161 DER leading-zero nonce normalization, authenticated session release, GBS v0.3 live-audited community benchmark suites, and 365° multi-machine verification & site updates (PRs #428–#431).
+
+- **RFC 3161 DER nonce normalization & authenticated session release (`anchor.ts`, `session_release_auth.test.ts` — PR #428):**
+  - Normalizes DER `INTEGER` leading-zero bytes for RFC 3161 TSA nonces so forced leading-`0x00` nonces verify consistently (`16/16`), and forwards local endpoint auth headers on `DELETE /v1/sessions/{id}` releases (`13/13` live Augur session releases returning `200`).
+- **GBS v0.3 zero-dependency community benchmark suites (`benchmarks/kit/gbs_*.{mjs,py}`, `run_gbs_v03.mjs`, `GBS-V03.md` — PR #429):**
+  - Upgrades and ships all 6 zero-dependency suites (`GBS-ENGINE`, `GBS-DISTILL`, `GBS-QUANT-FLOOR`, `GBS-CONFORMAL`, `GBS-AIRGAP-EGRESS`, `GBS-ATIF-PARITY`) with live-component modes, an 18-log messy multi-language corpus, 5-fold split-conformal evaluation, GBS Principles 1–12 matrix, SHA-256 report digests, and unified runner (`6/6` offline & `6/6` live audit passing).
+- **T0 extraction boost, cross-protocol escalation handover & session audit seal (`packages/gnomon-core/`, `packages/gnomon-cli/` — PR #430):**
+  - Normalizes cross-protocol (`ollama` / `openai` / `/v1/responses`) escalation handover, boosts deterministic T0 failure-log extraction accuracy and latency, seals audit attestation notes, and fixes `dist` launcher ordering.
+- **365° full-depth benchmarks, site updates & docs (`docs/BENCHMARKS.md`, `site/*.html` — PR #431):**
+  - Publishes the full-depth multi-machine verification results across OpenCore, live Augur (`R4ZZ3/Augur` PRs `#38`/`#39`), and standalone Gnomodian (`meridian-relay` PR `#21`), plus loopback `proxy = true` / `region` residency docs and confidential-compute roadmap notes.
+
+`.gnomon/ci.sh` gates verified (**5,852 tests**: 5,729 TypeScript + 123 Rust).
+
 ## [0.6.23] — 2026-12-27
 
 Verified offline JSONL/OTLP audit export, NVIDIA `garak v0.18.0` record-read hardening, 6-host Dashboard `guard.install` & posture actions, zero-dep Python/TS orchestrator wrappers & OTel/SIEM quickstart, Integrations web portal, YouTube walkthrough embed, and 202-cell TB 2.1 validation (PRs #416–#420).
@@ -6575,7 +6590,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.23...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.24...HEAD
+[0.6.24]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.23...v0.6.24
 [0.6.23]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.22...v0.6.23
 [0.6.22]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.21...v0.6.22
 [0.6.21]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.20...v0.6.21
