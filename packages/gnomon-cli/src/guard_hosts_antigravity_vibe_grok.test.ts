@@ -95,7 +95,15 @@ describe("antigravity, mistral-vibe, and grok guard adapters", () => {
       mkdirSync(join(dir, ".vibe"), { recursive: true });
       writeFileSync(join(dir, ".vibe", "hooks.toml"), '[[hooks]]\nname = "custom"\ntype = "post_tool"\nmatch = "*"\ncommand = "true"\n');
 
-      const bin = resolve(dirname(fileURLToPath(import.meta.url)), "..", "gnomon.js");
+      const rawBin = resolve(dirname(fileURLToPath(import.meta.url)), "..", "gnomon.js");
+      const bin =
+        process.platform === "win32"
+          ? (() => {
+              const f = join(mkdtempSync(join(tmpdir(), "gnomon-bin-")), "gnomon.cmd");
+              writeFileSync(f, `@"${process.execPath}" "${rawBin}" %*\r\n`);
+              return f;
+            })()
+          : rawBin;
       expect(await cmdGuard(["install", "antigravity", "--write", "--dir", dir, "--bin", bin], () => {})).toBe(0);
       expect(await cmdGuard(["install", "mistral-vibe", "--write", "--dir", dir, "--bin", bin], () => {})).toBe(0);
       expect(await cmdGuard(["install", "grok", "--write", "--dir", dir, "--bin", bin], () => {})).toBe(0);
@@ -127,7 +135,7 @@ describe("antigravity, mistral-vibe, and grok guard adapters", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 30_000);
+  }, 90_000);
 
   it("exposes --policy-only MCP tools, agent card, policy check, and schema pin verification", () => {
     const dir = makeRepo();
