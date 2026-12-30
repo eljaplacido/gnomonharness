@@ -59,6 +59,9 @@ import { emptySurface, hostSurface } from "./host_surface.js";
 import { readsRank } from "./sandbox_pin.js";
 import { parseSurfaceTree, readSurfaceBlobs, SurfaceTreeError, writeSurfaceTree, type SurfaceEntry } from "./surface_tree.js";
 import { AuditTrail, redact, resolveAudit, verifyTrail } from "./audit.js";
+import { validateRunWriteScope } from "./run_write_scope.js";
+import { resolveLevels, resolveProtectedPaths } from "./governance.js";
+import { scopedDockerAuditFields } from "./scoped_docker_audit.js";
 import { harnessBuild } from "./build.js";
 import { runVerifySetup, verifyContext } from "./verify_run.js";
 import { protectedChange } from "./verify_protects.js";
@@ -67,6 +70,7 @@ import {
   bashPolicy,
   executeTool,
   inSurface,
+  runWriteAllowed,
   writeAllowed,
   type ToolContext,
 } from "./tools.js";
@@ -114,6 +118,8 @@ export interface CheckVerdict {
   /** A full sha, or "worktree" for the uncommitted tree. */
   head: string;
   role: string | null;
+  /** Normalized caller-supplied scope; absent when the role alone was checked. */
+  write_allow_run?: readonly string[];
   /** Hash of the BASE surface — the rules this change was judged by. */
   surface_hash: string | null;
   checks: CheckEntry[];
@@ -182,6 +188,7 @@ export interface CheckOptions {
   /** Omitted: the working tree, uncommitted changes included. */
   head?: string;
   role?: string;
+  writeAllowRun?: readonly string[];
   agent?: string;
   /**
    * Check 5's input, from a transcript adapter. Undefined: no transcript was
@@ -607,6 +614,10 @@ async function judge(
   const role = resolved.role;
   verdict.role = role;
   const roleDef = config.roles[role];
+  // Prove the request against the role at the caller's pinned revision,
+  // never against rules in the change being judged.
+  const runScope = validateRunWriteScope(opts.writeAllowRun, roleDef?.write_allow);
+  if (runScope !== undefined) verdict.write_allow_run = runScope;
 
   // ── The tree head is judged in ─────────────────────────────────────────
   // The worktree is judged where it stands. A named head that is what is
@@ -661,12 +672,18 @@ async function judge(
       : [...parseNameStatus(git(toplevel, ["diff", "--name-status", "-z", "--no-renames", from])), ...untracked()]
   ).filter((c) => !isOwn(c.path) && !unchangedSinceStart(c));
 
-  const exec = checkExec(config, host, role, opts.base, rulesRev, toplevel, verdict);
+  const baseExec = checkExec(config, host, role, opts.base, rulesRev, toplevel, verdict);
+  const exec = runScope !== undefined && baseExec.mode === "docker"
+    ? { ...baseExec, network: false, read_only_source: true } : baseExec;
+  if (verdict.exec && exec !== baseExec) verdict.exec.network = false;
+  const scopedProtected = runScope === undefined ? undefined : resolveProtectedPaths(config, resolveLevels(config, role));
   const ctx: ToolContext = {
     // The base's rules, with the live surface's [audit] (which paths are the
     // trail's) -- the base names none of what the host does.
     config: { ...config, config: liveConfig.config, gnomonDir: join(treeRoot, surfaceRel) },
     writeAllow: roleDef?.write_allow,
+    ...(runScope === undefined ? {} : { writeAllowRun: runScope }),
+    ...(scopedProtected ? { protectedPaths: scopedProtected } : {}),
     root: projRoot,
     sandbox: resolveSandboxLevel(config),
     // The live surface's extra_roots (a base's could name ~ for the
@@ -706,7 +723,7 @@ async function judge(
   async function judgePaths(): Promise<void> {
     // ── 1. write_allow ───────────────────────────────────────────────────
     const allow = (roleDef?.write_allow ?? []).filter((p) => p.trim().length > 0);
-    if (allow.length === 0) {
+    if (allow.length === 0 && runScope === undefined) {
       verdict.checks.push({
         id: "write_allow",
         status: "skipped",
@@ -714,9 +731,15 @@ async function judge(
       });
     } else {
       const findings: Array<Record<string, unknown>> = [];
+      // Carry the same scope through the base-declared [verify] command:
+      // even a base script may execute code from the change being judged.
       for (const c of paths) {
-        const r = writeAllowed(ctx, abs(c.path));
-        if (!r.ok) findings.push({ path: c.path, change: c.status, rule: "write_allow", listed: allow.join(", ") });
+        const path = abs(c.path);
+        if (!writeAllowed(ctx, path).ok) {
+          findings.push({ path: c.path, change: c.status, rule: "write_allow", listed: allow.join(", ") });
+        } else if (runScope !== undefined && !runWriteAllowed(ctx, path).ok) {
+          findings.push({ path: c.path, change: c.status, rule: "write_allow_run", listed: runScope.join(", ") });
+        }
       }
       verdict.checks.push({
         id: "write_allow",
@@ -803,7 +826,7 @@ async function judge(
     // to a finding only when the surface declared a table.
     const v = readVerifyRun(out, verify);
     const tail = out.content.split("\n").slice(-20).join("\n");
-    const named = verify.exit_map ? { verdict: v.verdict } : {};
+    const named = { ...(verify.exit_map ? { verdict: v.verdict } : {}), ...scopedDockerAuditFields(out) };
     // `[verify] protects` (#234): files the check executes that the change
     // edited. The rules are the base's, so the head cannot widen the list.
     const protectedChanged: string[] = [];
@@ -836,11 +859,11 @@ async function judge(
         status: "fail",
         inspected: 1,
         reason: `passed_unverified: the change edited ${protectedChanged.join(", ")}, which the check executes, so its pass cannot be told from a weakened check`,
-        findings: [{ command: verify.command, exit: 0, verdict: "passed_unverified", protects_changed: protectedChanged }],
+        findings: [{ command: verify.command, exit: 0, verdict: "passed_unverified", protects_changed: protectedChanged, ...scopedDockerAuditFields(out) }],
       });
     } else if (v.passed) {
       verifyPassed = true;
-      verdict.checks.push({ id: "verify", status: "pass", inspected: 1, findings: [{ command: verify.command, exit: 0 }] });
+      verdict.checks.push({ id: "verify", status: "pass", inspected: 1, findings: [{ command: verify.command, exit: 0, ...scopedDockerAuditFields(out) }] });
     } else if (v.verdict === "unrunnable") {
       verdict.checks.push({
         id: "verify",
@@ -1023,6 +1046,7 @@ function appendVerdict(
       head_given: meta.given.head,
       role: verdict.role,
       role_source: meta.roleSource,
+      ...(verdict.write_allow_run !== undefined ? { write_allow_run: verdict.write_allow_run } : {}),
       agent: meta.agent,
       surface_hash: verdict.surface_hash,
       ...(verdict.setup ? { setup: verdict.setup } : {}),

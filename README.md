@@ -126,8 +126,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5739 TypeScript tests (4620 core, 1093 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5862 total**, verified against the
+> **Status: working, pre-1.0.** 5849 TypeScript tests (4711 core, 1112 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5972 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -1893,6 +1893,62 @@ installers nobody can enumerate ahead of time — but it means a role holding
 `bash` is bounded by its deny-list, which is an intent filter, not by this
 setting. Containment of `bash` is [`exec = "docker"`](#exec--where-bash-actually-runs).
 
+### Task-scoped writes
+
+A factory can run the same role against different work items without editing
+the surface: `gnomon task "Build the reports feature" --write-allow 'src/reports/**' --write-allow 'tests/reports/**'`.
+Every pattern must be provably within the role scope. The additional ceiling
+is mandatory, is carried through delegated work and is recorded as
+`write_allow_run`, while the surface hash is unchanged. Use the same flags
+with `gnomon check --base <rev>` to judge a change independently. Scoped
+Docker attempts additionally record backend/image and observed
+start/cleanup and inspected configuration evidence, not an independent
+proof of operating-system effects.
+Native write/edit tools are the way to change the project in this mode.
+Without Docker, shell execution is deliberately limited to recognized
+read-only commands and literal redirections in the permitted scope;
+unsupported writers or coordinators are refused.
+
+If your work item needs ordinary build and test commands, explicitly
+configure the existing Docker sandbox with an image that contains the
+toolchain and dependencies:
+
+```toml
+[sandbox]
+exec = "docker"
+image = "my-project-test-image:local"
+```
+
+A scoped Docker command runs in the image with the project recursively
+mounted read-only, private temporary/cache space and no network. Ordinary
+foreground verification, such as `npm test`, can run if its dependencies
+are accessible and it does not need to write into the project. Build caches
+or output that need writes should use the container's `$TMPDIR` instead;
+writes to project paths (even within the permitted glob) fail.
+Every command gets private, ephemeral temporary/cache space. A setup command
+cannot persist newly installed dependencies in that space for a later command:
+use an image with preloaded dependencies, or setup that requires no persistent
+state.
+The scoped Docker lane requires a non-root Linux user with access to a
+trusted local Docker Engine on its standard root-owned Unix socket and
+recursive read-only bind-mount support. Docker connection overrides and
+non-default contexts are not supported. Use a preloaded trusted image
+without declared Docker volumes; the local image reference is resolved to
+its image ID before use, not pulled from a registry. The daemon must share
+the task's host filesystem view (do not use a socket forwarded to another
+host or mount namespace). A verification checkout
+with nested mounts, special files, links outside the project, recognized
+protected-secret paths or an unscannably large tree is refused. A missing or
+incompatible backend is not a fallback to host execution. Use native
+write/edit for project changes, then use this read-only test lane for
+verification.
+
+The task scope is tool-level governance, not general OS per-file isolation,
+and a Docker test lane does not grant arbitrary shell writes within the
+scope. It is not secret isolation: commands can read the mounted project,
+so use a clean worktree without secrets, and trust the local daemon and
+image. See [CONTRACTS §6](docs/CONTRACTS.md).
+
 ### `task_allow` — why `tools` alone is not enough either
 
 A sub-turn started by `task` runs with the **target** role's tools, not the
@@ -3630,7 +3686,7 @@ target; never the text) when the surface keeps a trail. Contract:
 | `gnomon migrate [--check]` | Bring an existing `.gnomon/` up to the current shipped defaults. `--check` reports without writing and exits 1 if anything is pending. |
 | `gnomon prompt [--continue \| --resume <id>] [--trust]` | Interactive loop. An untrusted surface that grants more than the defaults is shown and asked about first. |
 | `gnomon acp [--role <name>] [--profile <name>]` | Serve the Agent Client Protocol on stdio for an editor (Zed, JetBrains). Same surface, roles, approvals and audit as `prompt`. See [In your editor](#in-your-editor--gnomon-acp). |
-| `gnomon task "<what to do>" [--role <name>] [--yes] [--json] [--trust] [--trust-exec-downgrade] [--deadline <seconds\|ISO time>]` | One task, no terminal. Exit code carries the bucket. An untrusted surface that grants more than the defaults runs clamped to them. `--deadline` (or `GNOMON_DEADLINE`) gives the run a wall clock and stops it with `stop_reason` `deadline` (exit 2) before it; `--trust-exec-downgrade` lets a role leave the container it ran in for this run. Both since v0.5.0. |
+| `gnomon task "<what to do>" [--role <name>] [--write-allow <glob>] [--yes] [--json] [--trust] [--trust-exec-downgrade] [--deadline <seconds\|ISO time>]` | One task, no terminal. Exit code carries the bucket. An untrusted surface that grants more than the defaults runs clamped to them. `--deadline` (or `GNOMON_DEADLINE`) gives the run a wall clock and stops it with `stop_reason` `deadline` (exit 2) before it; `--trust-exec-downgrade` lets a role leave the container it ran in for this run. Both since v0.5.0. |
 | `gnomon trust [list\|grant\|revoke]` | Whether this machine trusts what this project's `.gnomon/` grants beyond the defaults. See [Workspace trust](#workspace-trust). |
 | `gnomon proposals [list\|show ID\|accept ID\|reject ID [--note N]] [--json]` | The one path by which `.gnomon/` changes itself: inert, typed proposals (a skill, a memory entry, an edit to an allowed surface file) in the gitignored `.gnomon-proposals/`. A person reads the diff and accepts (the surface hash moves, from the next session; refused if the surface moved since) or rejects. Never decided from inside an agent session. See [CONTRACTS §58](docs/CONTRACTS.md). |
 | `gnomon improve [--dry-run] [--run] [--k N] [--budget-usd X] [--role R] [--schedule nightly\|weekly] [--json]` | Governed self-improvement: mines the audit trails for what keeps recurring, drafts and lints proposals, probes each against the current surface on `.gnomon/trials/`, composes the ones that helped, and writes them as proposals. A dry run by default; never writes `.gnomon/` except through acceptance by a person or by a policy the surface declares (`[improve] auto_accept`). See [CONTRACTS §59](docs/CONTRACTS.md). |
@@ -3650,7 +3706,7 @@ target; never the text) when the surface keeps a trail. Contract:
 | `gnomon audit [show\|verify [--sealed]\|anchor\|tamper\|metrics\|attribute\|scan\|export\|resolve <trail>:<seq> --reason <text>]` | Audit trails. `verify --sealed` also exits 1 if any verified trail lacks a `session_end` seal (tail truncation or killed run). `metrics` counts how the agent worked from the verified session trails (see [Process metrics](#process-metrics--gnomon-audit-metrics)). `attribute` names why a session failed, by harness layer (CONTRACTS section 60). `scan` reads trails offline for multi-step patterns a per-call guard misses (see [Trajectory scan](#trajectory-scan--gnomon-audit-scan)). `anchor` delivers queued heads to the `[audit.anchor]` witness now. `tamper` lists `record_tamper` events and exits 3 while any is unresolved; `resolve` is a person's recorded acknowledgement of one. |
 | `gnomon audit export [--trail <trail-stem>\\|--since <trail-stem>:<seq>] [--format jsonl\|otlp]` | Offline verified incremental export. JSONL preserves originals and chain fields; OTLP projects metadata only. Stderr JSON summary reports current head and local proof coverage. A cursor is exclusive. Exit 2 with no stdout on invalid data. [Contract §66](docs/CONTRACTS.md#66-incremental-audit-export--gnomon-audit-export-issue-271). |
 | `gnomon audit health [--last <n>] [--json]` | Metadata-only project health and sensemaking summary (`gnomon.health/1`) across rework hotspots, verification & failure recovery (excluding undetermined shell failures), context efficiency, governance integrity, and ranked next actions. Wire-level `provenance` (`observed`/`derived`/`proxy`) and honest `null` on empty denominators. Exit 2 when any finding is `action_needed`. [Contract §67](docs/CONTRACTS.md#67-project-health-and-sensemaking--gnomon-audit-health-gnomonhealth1-v-1). |
-| `gnomon check --base <rev> [--head <rev>] [--role <r> \| --agent <name>] [--transcript <file> --format <fmt>] [--json]` | Judge a change another harness made by this surface's rules as of `<rev>`. Exit 0 held, 2 failed, 10 no verdict. See [Governing other harnesses](#governing-other-harnesses). |
+| `gnomon check --base <rev> [--head <rev>] [--role <r> \| --agent <name>] [--write-allow <glob>] [--transcript <file> --format <fmt>] [--json]` | Judge a change another harness made by this surface's rules as of `<rev>`, optionally with the same repeated task write scopes. Exit 0 held, 2 failed, 10 no verdict. See [Governing other harnesses](#governing-other-harnesses). |
 | `gnomon guard [--from claude-code\|opencode\|cursor] [--tool <kind> --input <json>] [--role <r> \| --agent <name>]` | Decide one tool call another harness is about to make, by the committed rules: allow (0), deny (2), ask (3), no decision (10). `gnomon guard install claude-code\|opencode\|cursor [--write [--local]]` installs the hook (`--local` keeps it, which names this machine's gnomon by absolute path, out of git); `gnomon guard status` reports one missing, changed or switched off (0 none, 2 a finding), or `outdated` (an older gnomon's hook, a warning). See [Before the call](#before-the-call-gnomon-guard). |
 | `gnomon dashboard [--port <n>] [--no-open] [--dir <path>]` | A command center in the browser, on 127.0.0.1 only: projects, sessions as a timeline, what the policy refused, audit-chain verification, contracts, token measurements; setup, check, trust and endpoint test as buttons that run those commands, asking first before anything that writes, downloads or spends. Alias: `ui`. See [The command center](#the-command-center--gnomon-dashboard). |
 | `gnomon remote [--via auto\|tailscale\|funnel\|cloudflared\|ssh] [--port <n>] [--host <h>] [--dir <path>] [--no-qr] [--dry-run] [--json]` | One-link remote control over `gnomon dashboard`: wraps the loopback server in an explicitly consented HTTPS tunnel (Tailscale Serve/Funnel, Cloudflared, or an SSH hint), whitelists only that single HTTPS host, and prints a one-use `#k=` sign-in link plus a scannable terminal QR code for phone, tablet, or remote browser steering. |

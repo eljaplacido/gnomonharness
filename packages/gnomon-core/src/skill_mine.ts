@@ -118,6 +118,11 @@ export function classifyRefusal(
   const tool = typeof r.tool === "string" ? r.tool : "";
   const target = typeof r.target === "string" ? r.target : "";
 
+  // A task-specific scope can differ on every run under the same surface.
+  // Its denials are kept in the audit, but do not indicate that a persistent
+  // role's policy or skill needs adjusting. Older records (or consumers
+  // dropping the typed marker) still carry the explicit summary.
+  if (r.write_allow_run_denied === true || summary === tool + " — refused (task write scope)") return null;
   let m: RegExpExecArray | null;
   if ((m = /— denied by bash_deny \((.*)\)$/.exec(summary))) {
     return { rule: "bash_deny", pattern: m[1]! };

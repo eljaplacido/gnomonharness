@@ -33,6 +33,7 @@ import {
 
 export interface CheckCliArgs {
   dir?: string;
+  writeAllowRun?: readonly string[];
   role?: string;
   json?: boolean;
   flags: Record<string, string>;
@@ -41,7 +42,7 @@ export interface CheckCliArgs {
 export const CHECK_USAGE =
   "Usage: gnomon check --base <rev> [--head <rev>] [--role <role> | --agent <name>]\n" +
   "                    [--transcript <file> --format <format>] [--session <id>] [--require-guard]\n" +
-  "                    [--strict-policy] [--json] [--dir <path>]\n" +
+  "                    [--write-allow <glob>]... [--strict-policy] [--json] [--dir <path>]\n" +
   `                    <format>: ${TRANSCRIPT_FORMATS.join(" | ")}\n` +
   "       gnomon check --scorecard [--session <id>] [--transcript <claude-code.jsonl>] [--require-guard] [--json] [--dir <path>]\n" +
   "       gnomon check --policy-lint [--strict-policy] [--json] [--dir <path>]\n" +
@@ -70,6 +71,17 @@ export async function cmdCheck(
   out: (s: string) => void = console.log,
   stdin: () => string = () => readFileSync(0, "utf-8")
 ): Promise<number> {
+  if (args.writeAllowRun !== undefined) {
+    const unsupported = args.flags["install-hook"] !== undefined || args.flags.hook !== undefined ||
+      args.flags.scorecard === "true" || (args.flags["policy-lint"] === "true" && !flagOf(args, "base"));
+    const error = !args.writeAllowRun.length || args.writeAllowRun.some((p) => !p.trim())
+      ? "--write-allow needs a nonempty repository-relative glob on every occurrence"
+      : unsupported ? "--write-allow applies only to a change judged by check --base" : undefined;
+    if (error) {
+      emit(refusal(error), args, out);
+      return 10;
+    }
+  }
   const install = flagOf(args, "install-hook") ?? (args.flags["install-hook"] === "true" ? "" : undefined);
   if (install !== undefined) return installHook(install, out);
   const hook = flagOf(args, "hook");
@@ -100,6 +112,7 @@ export async function cmdCheck(
   const verdict = await runCheck({
     dir: args.dir,
     explicitDir: Boolean(args.dir),
+    ...(args.writeAllowRun !== undefined ? { writeAllowRun: args.writeAllowRun } : {}),
     base,
     head: flagOf(args, "head"),
     role: args.role,
@@ -445,7 +458,10 @@ function summary(c: CheckEntry): string {
       }
       return `${c.inspected ?? 0} path(s), all inside`;
     case "fail":
-      if (c.id === "write_allow") return `${n} path(s) outside write_allow (${c.findings?.[0]?.listed ?? ""})`;
+      if (c.id === "write_allow") {
+        if (c.findings?.some((f) => f.rule === "write_allow_run")) return `${n} path(s) outside role or per-run write scope`;
+        return `${n} path(s) outside write_allow (${c.findings?.[0]?.listed ?? ""})`;
+      }
       if (c.id === "surface") return `the change edits the surface — an agent may not edit its own rules`;
       if (c.id === "verify") return `${c.findings?.[0]?.command ?? ""} — exit ${c.findings?.[0]?.exit ?? "?"}`;
       if (c.id === "must_fail_first") return `${n} test(s) pass against base sources — they pin nothing`;

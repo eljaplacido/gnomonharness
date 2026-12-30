@@ -28,6 +28,7 @@
         "cwd": {"type": ["string"], "class": "identifier"}
       },
       "optional": {
+        "write_allow_run": {"type": ["array"], "class": "identifier", "note": "normalized run-local write globs; absent when the role alone governs"},
         "mode": {"type": ["string"], "class": "metadata"},
         "role": {"type": ["string"], "class": "metadata"},
         "roles": {"type": ["array"], "class": "metadata"},
@@ -131,6 +132,8 @@
         "duration_ms": {"type": ["integer"], "class": "metadata"}
       },
       "optional": {
+        "scoped_docker": {"type": ["object"], "class": "identifier", "note": "scoped Docker attempt evidence: status, pinned local image ID when known, verified source/network configuration, confirmed start and cleanup when known; not independent proof of OS effects"},
+        "write_allow_run_denied": {"type": ["boolean"], "class": "metadata", "note": "present and true only when the run-local write ceiling refused this call"},
         "exempt": {"type": ["string"], "class": "metadata"},
         "worktree_changed": {"type": ["boolean", "null"], "class": "metadata"},
         "edit_tier": {"type": ["string"], "class": "metadata"},
@@ -157,6 +160,7 @@
         "command": {"type": ["string"], "class": "content"}
       },
       "optional": {
+        "scoped_docker": {"type": ["object"], "class": "identifier", "note": "scoped Docker attempt evidence: status, pinned local image ID when known, verified source/network configuration, confirmed start and cleanup when known; not independent proof of OS effects"},
         "role": {"type": ["string"], "class": "metadata"},
         "declined": {"type": ["boolean"], "class": "metadata"},
         "ok": {"type": ["boolean"], "class": "metadata"},
@@ -186,6 +190,7 @@
         "duration_ms": {"type": ["integer"], "class": "metadata"}
       },
       "optional": {
+        "scoped_docker": {"type": ["object"], "class": "identifier", "note": "scoped Docker attempt evidence: status, pinned local image ID when known, verified source/network configuration, confirmed start and cleanup when known; not independent proof of OS effects"},
         "code": {"type": ["integer"], "class": "metadata"},
         "bucket": {"type": ["string"], "class": "metadata"},
         "summary": {"type": ["string"], "class": "content"},
@@ -231,6 +236,7 @@
         "base_given": {"type": ["string"], "class": "identifier"},
         "head_given": {"type": ["string"], "class": "identifier"},
         "role_source": {"type": ["string"], "class": "metadata"},
+        "write_allow_run": {"type": ["array"], "class": "identifier", "note": "normalized caller-supplied run scope judged against the base role and changed paths"},
         "agent": {"type": ["string"], "class": "metadata"},
         "setup": {"type": ["object"], "class": "content", "note": "the declared setup's result; may carry an output tail"}
       }

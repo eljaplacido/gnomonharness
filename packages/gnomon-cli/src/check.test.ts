@@ -25,6 +25,27 @@ describe("gnomon check — arguments", () => {
     expect(a.json).toBe(true);
   });
 
+  it.each(["task", "check"])("preserves repeated scope arguments on %s and does not change ordinary flag semantics", (command) => {
+    const a = parseArgs([command, "--role", "old", "--write-allow", "src/a/**", "--write-allow=src/b/**", "--role", "new"]);
+    expect(a.writeAllowRun).toEqual(["src/a/**", "src/b/**"]);
+    expect(a.role).toBe("new");
+    expect(parseArgs([command])).not.toHaveProperty("writeAllowRun");
+  });
+
+  it.each([
+    ["--write-allow", "--json", "--write-allow", "src/**"],
+    ["--write-allow="], ["--write-allow", "   "],
+    ["--from", "--write-allow", "src/**"],
+    ["--write-allow", "src/**", "--scorecard"],
+    ["--write-allow", "src/**", "--hook", "stop"],
+    ["--write-allow", "src/**", "--policy-lint"],
+  ])("returns a usage refusal instead of dropping a scope: %s", async (...argv) => {
+    const a = parseArgs(["check", ...argv, "--json"]);
+    const lines: string[] = [];
+    expect(await cmdCheck(a, (s) => lines.push(s))).toBe(10);
+    expect(JSON.parse(lines.join("\n"))).toMatchObject({ checks: [], error: expect.stringContaining("--write-allow") });
+  });
+
   it("no --base is exit 10 with a JSON refusal, not a usage exit 1", async () => {
     const lines: string[] = [];
     const code = await cmdCheck({ json: true, flags: {} }, (s) => lines.push(s));
@@ -101,6 +122,55 @@ describe("gnomon check — through the real binary", () => {
     expect(v.checks.find((c) => c.id === "write_allow")?.findings?.[0]).toMatchObject({ path: "outside.txt" });
     expect(v.audit?.hash).toMatch(/^[0-9a-f]{64}$/);
     live = v;
+  });
+
+  it("CLI passes every scope to the git-backed judge, not just the final flag", () => {
+    const r = spawnSync(process.execPath, ["--import", "tsx", CLI, "check", "--base", "HEAD", "--role", "implement",
+      "--write-allow", "src/a.txt", "--write-allow", "src/b.txt", "--json", "--dir", repo], { encoding: "utf8", timeout: 60_000 });
+    expect(r.status).toBe(2);
+    expect(JSON.parse(r.stdout)).toMatchObject({ write_allow_run: ["src/a.txt", "src/b.txt"] });
+  });
+
+  it.each([["--graph", "unused.toml"], ["--attempts", "2"]])("refuses scoped task %s before dispatch", (flag, value) => {
+    const r = spawnSync(process.execPath, ["--import", "tsx", CLI, "task", "do something", "--write-allow",
+      "src/a.txt", flag, value], { encoding: "utf8", timeout: 60_000 });
+    expect(r.status).toBe(10);
+    expect(r.stderr).toMatch(/--write-allow is not supported/);
+  });
+
+  it.each([
+    ["prompt", "--write-allow", "src/**"],
+    ["run", "--write-allow=src/**"],
+    ["--write-allow", "src/**"],
+    ["-p", "--write-allow", "src/**"],
+    ["task", "do something", "--resume", "--write-allow", "src/**"],
+    ["task", "do something", "-p", "--write-allow", "src/**"],
+  ])("rejects scope on an unsupported invocation: %s", (...argv) => {
+    const r = spawnSync(process.execPath, ["--import", "tsx", CLI, ...argv], { encoding: "utf8", timeout: 60_000 });
+    expect(r.status).toBe(10);
+    expect(r.stderr).toMatch(/--write-allow is supported only/);
+  });
+
+  it("refuses a scope outside declared permissions before trust clamping could replace them", () => {
+    const root = mkdtempSync(join(tmpdir(), "gnomon-scope-declared-"));
+    try {
+      const g = join(root, ".gnomon");
+      mkdirSync(g);
+      writeFileSync(join(g, "config.toml"), '[routing]\nmode = "manual"\ndefault = "coordinator"\n[endpoints.local]\nurl = "http://127.0.0.1:9/v1/chat/completions"\nkind = "openai"\n');
+      writeFileSync(join(g, "roles.toml"), '[roles.coordinator]\nmodel = "m"\nendpoint = "local"\ntools = ["write"]\nwrite_allow = ["src/**"]\n');
+      writeFileSync(join(g, "tools.toml"), '[[tools]]\nname = "write"\nenabled = true\n');
+      const testEnv = { ...process.env, GNOMON_MODEL_URL: "http://127.0.0.1:9/v1/chat/completions", GNOMON_NO_UPDATE_CHECK: "1" };
+      delete testEnv.GNOMON_TRUST;
+      writeFileSync(join(g, "policy.toml"), '[approval]\ngate = "on_write"\n');
+      const r = spawnSync(process.execPath, ["--import", "tsx", CLI, "task", "do not run", "--role", "coordinator", "--write-allow", "docs/**", "--json", "--deadline", "3", "--dir", root], { env: testEnv, encoding: "utf8", timeout: 15_000 });
+      expect(r.status).toBe(10);
+      expect(JSON.parse(r.stdout).output).toMatch(/cannot prove.*docs.*role/);
+      expect(existsSync(join(root, ".gnomon-audit"))).toBe(false);
+      const clamped = spawnSync(process.execPath, ["--import", "tsx", CLI, "task", "do not run", "--role", "coordinator", "--write-allow", "src/a.txt", "--json", "--deadline", "3", "--dir", root], { env: testEnv, encoding: "utf8", timeout: 15_000 });
+      expect(clamped.status).toBe(10);
+      expect(JSON.parse(clamped.stdout).output).toMatch(/trust clamping changed a declared role write_allow/);
+      expect(existsSync(join(root, ".gnomon-audit"))).toBe(false);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
   // `check` is the command CI runs, and its piped verdict carried raw escape

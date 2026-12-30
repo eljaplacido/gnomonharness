@@ -419,6 +419,47 @@ describe("runTask keeps the record as it runs", () => {
   const files = (root: string) => readdirSync(join(root, ".gnomon-audit")).filter((f) => f.endsWith(".jsonl") || f.endsWith(".json"));
   const kinds = (trail: string) => readFileSync(trail, "utf-8").trim().split("\n").map((l) => JSON.parse(l));
 
+  it("records the selected run scope independently of the surface hash", async () => {
+    const { url } = await serve(false);
+    const root = surface(url);
+    writeFileSync(join(root, ".gnomon", "tools.toml"), '[[tools]]\nname = "read"\ndescription = "Read a file."\nenabled = true\n');
+    const config = loadConfig(root);
+    for (const scope of [undefined, ["x.txt"], ["y.txt"]] as const) {
+      const prior = new Set(filesIfStarted());
+      const rec = await runTask(config, "read x.txt", { role: "smol", yes: true, ...(scope ? { writeAllowRun: scope } : {}) });
+      expect(rec.stop_reason).toBe("answered");
+      expect(rec.write_allow_run).toEqual(scope);
+      const added = filesIfStarted().filter((f) => !prior.has(f));
+      const start = kinds(join(root, ".gnomon-audit", added.find((f) => f.endsWith(".jsonl"))!))[0];
+      const saved = readJson(join(root, ".gnomon-audit", added.find((f) => f.endsWith(".record.json"))!));
+      for (const row of [start, saved]) {
+        expect(row.write_allow_run).toEqual(scope);
+        if (!scope) expect(row).not.toHaveProperty("write_allow_run");
+        expect(row.surface_hash).toBe(rec.surface_hash);
+      }
+    }
+    const hashes = files(root).filter((f) => f.endsWith(".jsonl"))
+      .map((f) => kinds(join(root, ".gnomon-audit", f))[0].surface_hash);
+    expect(new Set(hashes).size).toBe(1);
+    expect(hashes.length).toBe(3);
+    function filesIfStarted() {
+      return existsSync(join(root, ".gnomon-audit")) ? files(root) : [];
+    }
+  });
+
+  it("retains the run ceiling in a partial, failed or killed record", () => {
+    const dir = tmp("gnomon-scope-live-");
+    for (const how of ["fail", "kill"] as const) {
+      const live = new LiveRecord({ dir, session: how, text: metadata });
+      const scope = Object.freeze(["reports/**"]);
+      live.open({ turn: 1, surface_hash: "surface", write_allow_run: scope, harness: "test", role: "r", model: "m", input: "", skills: [] });
+      expect(readJson(live.path!)).toMatchObject({ record_state: "partial", write_allow_run: scope });
+      const end = how === "fail" ? live.fail("test") : live.kill("SIGTERM");
+      expect(end!.record.write_allow_run).toEqual(scope);
+      expect(readJson(live.path!)).toMatchObject({ record_state: "final", write_allow_run: scope });
+    }
+  });
+
   it("a run that ends writes the same record it returns, final, beside its trail", async () => {
     const { url } = await serve(false);
     const root = surface(url);

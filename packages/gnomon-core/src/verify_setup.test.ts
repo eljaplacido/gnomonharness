@@ -281,6 +281,68 @@ describe("setup is safe against the model and the floor (#233 review)", () => {
     }
   });
 
+  it.each([false, true])("setup memoisation keeps scoped and unscoped results separate (scoped first: %s)", async (firstScoped) => {
+    resetVerifySetup();
+    let executions = 0;
+    async function setup(scoped: boolean) {
+      return runVerifySetup(
+        { command: "check", setup: "prepare" } as any,
+        { root: "/memoized-scope", ...(scoped ? { writeAllowRun: ["docs/**"] } : {}) } as any,
+        async (_command, ctx) => {
+          executions++;
+          const denied = ctx.writeAllowRun !== undefined;
+          return { code: denied ? 2 : 0, content: "", summary: denied ? "scoped setup refused" : "bash — exit 0" } as any;
+        }
+      );
+    }
+    for (const scoped of [firstScoped, !firstScoped]) expect(await setup(scoped)).toMatchObject({ ran: true, ok: !scoped });
+    for (const scoped of [firstScoped, !firstScoped]) expect(await setup(scoped)).toMatchObject({ ran: false, ok: !scoped });
+    expect(executions).toBe(2);
+  });
+
+  it("records scoped Docker setup attempt evidence only for an actual invocation", async () => {
+    resetVerifySetup();
+    const records: Record<string, unknown>[] = [];
+    const scope = {
+      backend: "scoped_docker", status: "start_unconfirmed", image_id: "sha256:" + "d".repeat(64),
+      source_read_only: true, network: "none", cleanup_confirmed: true
+    } as const;
+    const setup = () => runVerifySetup(
+      { command: "check", setup: "prepare" } as any,
+      { root: "/memoized-scope-evidence", writeAllowRun: ["docs/**"], exec: { mode: "docker", image: "image", network: true } } as any,
+      async () => ({ code: 11, content: "client start not confirmed", summary: "bash — failed", scoped_docker: scope }),
+      { audit: { write: (_kind, fields) => { records.push(fields); } } }
+    );
+    expect(await setup()).toMatchObject({ ran: true, ok: false });
+    expect(await setup()).toMatchObject({ ran: false, ok: false });
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ phase: "setup", scoped_docker: scope });
+  });
+
+  it("does not reuse a scoped setup verdict across effective shell lanes or Docker images", async () => {
+    resetVerifySetup();
+    let executions = 0;
+    async function setup(mode: "off" | "docker", image: string, sandbox = "strict") {
+      return runVerifySetup(
+        { command: "check", setup: "prepare" } as any,
+        { root: "/memoized-docker-scope", sandbox, writeAllowRun: ["docs/**"], exec: { mode, image, network: true } } as any,
+        async (_command, ctx) => {
+          executions++;
+          const ok = ctx.exec?.mode === "docker" && ctx.exec.image === "image-a";
+          return { code: 0, content: "", summary: ok ? "bash — exit 0" : "bash — exit 1" } as any;
+        }
+      );
+    }
+    for (const [mode, image, sandbox, ok] of [
+      ["off", "", "strict", false], ["docker", "image-a", "strict", true],
+      ["docker", "image-b", "strict", false], ["docker", "image-a", "confined", true]
+    ] as const) {
+      expect(await setup(mode, image, sandbox)).toMatchObject({ ran: true, ok });
+      expect(await setup(mode, image, sandbox)).toMatchObject({ ran: false, ok });
+    }
+    expect(executions).toBe(4);
+  });
+
   it("registry never opens a docker or os floor; it opens the host only", async () => {
     expect(effectiveSetupNetwork("registry", { mode: "docker" })).toBe("none");
     expect(effectiveSetupNetwork("registry", { mode: "os" })).toBe("none");

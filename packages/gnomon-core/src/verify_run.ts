@@ -32,6 +32,7 @@ import { createHash } from "node:crypto";
 import type { GnomonConfig, ResolvedVerify } from "./config.js";
 import type { ToolContext, ToolOutcome } from "./tools.js";
 import { readExitMapEntries } from "./verify_outcome.js";
+import { scopedDockerAuditFields } from "./scoped_docker_audit.js";
 
 /** Runs one command through the bash tool in the given context. */
 export type RunCommand = (command: string, ctx: ToolContext) => Promise<ToolOutcome>;
@@ -110,11 +111,23 @@ export async function runVerifySetup(
   opts: RunSetupOptions = {}
 ): Promise<SetupResult | null> {
   if (!verify.setup) return null;
-  const key = `${ctx.root}\0${verify.setup}`;
+  // Scoped execution can refuse a command in the host lane yet run it in a
+  // read-only Docker lane, and different images may have different tools.
+  // Never reuse a setup verdict across those lanes or another scope.
+  const net = effectiveSetupNetwork(verify.setup_network, ctx.exec);
+  const scopeIdentity = ctx.writeAllowRun === undefined ? "" : `\0write_allow_run:${JSON.stringify({
+    scope: ctx.writeAllowRun,
+    exec: ctx.exec ?? { mode: "off" },
+    sandbox: ctx.sandbox,
+    net,
+    gate: ctx.gate,
+    bashDeny: ctx.bashDeny,
+    extraRoots: ctx.extraRoots,
+  })}`;
+  const key = `${ctx.root}\0${verify.setup}` + scopeIdentity;
   const seen = setupDone.get(key);
   if (seen && !opts.force) return { ...seen, ran: false };
 
-  const net = effectiveSetupNetwork(verify.setup_network, ctx.exec);
   const open = net === "registry";
   const seconds = verify.setup_timeout_seconds ?? verify.timeout_seconds;
   const sctx: ToolContext = {
@@ -150,6 +163,7 @@ export async function runVerifySetup(
     exit,
     ok,
     ...(result.reason ? { reason: result.reason } : {}),
+    ...scopedDockerAuditFields(out),
   });
   return result;
 }

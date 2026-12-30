@@ -11,6 +11,8 @@
 import * as readline from "node:readline";
 import { spawn, type ChildProcess } from "node:child_process";
 import { safeGit } from "./git_safe.js";
+import { scopedDockerAuditFields } from "./scoped_docker_audit.js";
+import { validateRunWriteScope } from "./run_write_scope.js";
 import { checkCitations } from "./citations.js";
 import { mustFailFirst, readVerifyExit, readVerifyRun } from "./must_fail_first.js";
 import { runVerifySetup, verifyContext } from "./verify_run.js";
@@ -387,6 +389,8 @@ export type { Todo, RunNote };
 
 export interface PromptState {
   config: GnomonConfig;
+  /** Informational copy of the immutable operator-selected run ceiling. */
+  readonly writeAllowRun?: readonly string[];
   /** What the boxed terminal folded out of the launch screen; `/status` prints it. */
   startup?: StartupFold;
   /**
@@ -4724,6 +4728,8 @@ function printExchangeBoxed(exchange: PromptExchange, ui: ResolvedUi, box: BoxCt
 
 /** Everything one turn needs that is not in PromptState. */
 export interface TurnDeps {
+  /** Operator ceiling; nestedDeps preserves it for delegated and review turns. */
+  readonly writeAllowRun?: readonly string[];
   approve: Approver;
   progress: Progress;
   ui: ResolvedUi;
@@ -6935,6 +6941,16 @@ export function buildSystemPrompt(
     { sandbox: resolveSandboxLevel(state.config) }
   ) + platformBlock() + `\n\n${sessionModeBlock(state.interactive === true && !opts.delegated)}` +
     promptProfileBlock(profile) +
+    (state.writeAllowRun === undefined ? "" :
+      "\n\n## Task write scope\n\n" +
+      "The operator has restricted this task's file writes to these project-relative globs: " +
+      JSON.stringify(state.writeAllowRun) + ". This restriction applies together with the role's existing permissions. " +
+      "Keep all changes within that intersection. Use native write and edit tools for project changes, when your role permits them. " +
+      (resolveExec(state.config, role).mode === "docker"
+        ? "Foreground shell tests and builds may run in the configured Docker image, using its existing toolchain and dependencies. " +
+          "The container mounts the project read-only, has no network access, and uses private scratch space; tests requiring project writes may fail. Docker unavailability is not permission to run on the host. "
+        : "Shell execution is limited to recognized read-only commands and simple literal redirections inside the permitted scope. Other commands or unsupported tools may be refused. ") +
+      "This note describes an enforced restriction and does not grant any additional permission.") +
     // Last, and only once a bootstrap has run: "" otherwise, so a surface
     // without one builds the prompt it always did. Appended rather than
     // placed, so the turn that runs the bootstrap can extend the prompt it
@@ -7119,6 +7135,9 @@ async function agenticTurn(
   held: { jobs?: JobTable; skills?: SkillUse; memory?: MemoryUse } = {}
 ): Promise<TurnResult> {
   const config = state.config;
+  // The selected role can change for a delegation, review, or after a trust clamp.
+  // Refuse an incompatible handoff rather than dropping the caller's ceiling.
+  if (deps.writeAllowRun !== undefined) validateRunWriteScope(deps.writeAllowRun, config.roles[role]?.write_allow);
   // What this turn does with skills, derived from what the loop already sees.
   // The input is the last user message, which is what selectSkills matched on.
   const skillUse = (held.skills = (() => {
@@ -7362,6 +7381,7 @@ async function agenticTurn(
     bashAllow: config.roles[role]?.bash_allow,
     bashDeny: config.roles[role]?.bash_deny,
     writeAllow: config.roles[role]?.write_allow,
+    ...(deps.writeAllowRun === undefined ? {} : { writeAllowRun: deps.writeAllowRun }),
     // `[governance]` levels (governance.ts). Absent unless declared, so an
     // undeclared surface builds the context it always did.
     // The `secrets` / `ci` path lists come with it, and only with it.
@@ -8584,6 +8604,7 @@ async function agenticTurn(
       outcome,
       command: boot.command === null ? null : deps.audit.action(boot.command),
       ...(ran ? { code: ran.code, bucket: mapBucket(ran.code), summary: ran.summary } : {}),
+      ...scopedDockerAuditFields(ran),
       ...(ran?.shell_exit !== undefined ? { exit: ran.shell_exit } : {}),
       bytes: snap.bytes,
       tokens: counters.bootstrap.tokens,
@@ -9916,7 +9937,7 @@ async function agenticTurn(
             say(paint(deps.ui, "gray", `  ⚙ verify — declined; not run`));
             toolLog.push("verify — declined by the operator");
             verifyOutcome = "declined";
-            deps.audit?.write("verify", { role, command: verify.command, declined: true });
+            deps.audit?.write("verify", { role, command: verify.command, declined: true, ...scopedDockerAuditFields(check) });
             // Stop here. Without this return the denied result fell through to
             // the exit reading below: it did not pass, so it was recorded as
             // `failed` (and audited as passed: false) and the turn was handed
@@ -10039,14 +10060,23 @@ async function agenticTurn(
             // Extracted so `gnomon check` re-runs exactly this against a change
             // another harness made; see must_fail_first.ts. The re-run goes
             // through this turn's own ctx, as the first run did.
-            const mff = await mustFailFirst(ctx.root, verify, ctx.preImages, (command) =>
-              executeTool(
+            const mff = await mustFailFirst(ctx.root, verify, ctx.preImages, async (command) => {
+              const again = await executeTool(
                 "bash",
                 { command },
                 { ...verifyContext(ctx, verify), gate: "never" as ApprovalGate, allow: "strict" as SurfaceConsent },
                 new Set(["bash"])
-              )
-            );
+              );
+              const observed = scopedDockerAuditFields(again);
+              if (observed.scoped_docker) {
+                deps.audit?.write("verify", {
+                  role, command, phase: "must_fail_first",
+                  ...(again.shell_exit === undefined ? {} : { exit: again.shell_exit }),
+                  ...observed,
+                });
+              }
+              return again;
+            });
             for (const w of mff.warnings ?? []) say(paint(deps.ui, "yellow", `  ⚠ test_must_fail_first: ${w}`));
             if (!mff.ran && mff.reason?.startsWith("not re-run:")) {
               say(paint(deps.ui, "yellow", `  ⚠ test_must_fail_first ${mff.reason}`));
@@ -10087,6 +10117,7 @@ async function agenticTurn(
             command: verify.command,
             exit: notRun ? null : shellExit,
             passed,
+            ...scopedDockerAuditFields(check),
             ...(protChanged.length > 0 ? { protects_changed: protChanged } : {}),
             ...(protTruncated ? { protects_truncated: true } : {}),
             // Only when the surface declared a table: a record a surface that
@@ -10655,6 +10686,7 @@ async function agenticTurn(
               command: verify.command,
               exit: recheckExit.exit ?? 0,
               passed: true,
+              ...scopedDockerAuditFields(recheck),
             });
           } else {
             lastVerifyOutput = `$ ${verify.command}\n${recheck.content}`;
@@ -10669,6 +10701,7 @@ async function agenticTurn(
               command: verify.command,
               exit: recheckExit.notRun ? null : (recheckExit.exit ?? 1),
               passed: false,
+              ...scopedDockerAuditFields(recheck),
             });
           }
         }
@@ -11431,6 +11464,8 @@ async function agenticTurn(
         code: outcome.code,
         bucket: mapBucket(outcome.code),
         summary: outcome.summary,
+        ...(outcome.write_allow_run_denied ? { write_allow_run_denied: true } : {}),
+        ...scopedDockerAuditFields(outcome),
         // What the stamp observed, for a call that took one: true, false, or
         // null for unknown. Written as observed, so an unknown is never
         // recorded as the false it used to be read as.
@@ -12234,6 +12269,8 @@ export function contextFields(counters: TurnCounters | undefined): Record<string
 }
 
 export interface TaskRecord {
+  /** Normalized operator-selected paths, distinct from the stable surface hash. */
+  readonly write_allow_run?: readonly string[];
   /** Content hash of .gnomon/ — what determined this behaviour */
   surface_hash: string;
   /**
@@ -12437,6 +12474,8 @@ export function gateCountersOutsideVolatile(counters: TurnCounters): TurnCounter
 }
 
 export interface RunTaskOptions {
+  /** Additional run-local path ceiling. Never mutates the declared surface. */
+  readonly writeAllowRun?: readonly string[];
   role?: string;
   /**
    * `gnomon task --require-verify` (#235): the record carries the check's
@@ -12607,6 +12646,52 @@ export function turnAfterThrow(err: unknown, now: TurnSoFar | null, route: Retur
   };
 }
 
+/** Resolve exactly the roles used by task admission and by the runtime. */
+function selectTaskRoles(config: GnomonConfig, input: string, options: Pick<RunTaskOptions, "role">) {
+  const routing = resolveRouting(config);
+  // suggest needs someone to ask, and a task run has nobody. It falls back to
+  // the declared default rather than silently promoting itself to auto.
+  const role =
+    options.role ??
+    (routing.mode === "auto"
+      ? routeInput(config, input, routing).role
+      : routing.default);
+
+  // A declared chain shapes the whole turn. An explicit --role overrides it:
+  // asking for one role and silently getting three would be worse than having
+  // no chain at all, and it is the same reasoning that lets an explicit /role
+  // prefix beat the routing rules.
+  const declaredChain = resolveChain(config);
+  const chain = options.role || declaredChain.length < 2 ? [] : declaredChain;
+  return { role, chain };
+}
+
+/**
+ * Validate the operator's scope against the declared roles before trust is
+ * settled. A caller must also validate the effective surface, as runTask does:
+ * clamping may change which roles or write restrictions are present.
+ */
+export function validateTaskWriteScope(
+  config: GnomonConfig,
+  input: string,
+  options: Pick<RunTaskOptions, "role" | "writeAllowRun"> = {}
+): readonly string[] | undefined {
+  if (options.writeAllowRun === undefined) return undefined;
+  // Even connection to an MCP server can run a process before its first tool.
+  if (Object.keys(config.tools?.mcp_servers ?? {}).length) {
+    throw new Error("--write-allow with configured MCP servers is not supported");
+  }
+  const { role, chain } = selectTaskRoles(config, input, options);
+  // A chain's stages, not the possibly unused routing default, execute writes.
+  let admitted: readonly string[] = options.writeAllowRun;
+  for (const active of chain.length ? chain : [role]) {
+    const declared = config.roles[active];
+    if (!declared) throw new Error("--write-allow: role not found: " + JSON.stringify(active));
+    admitted = validateRunWriteScope(admitted, declared.write_allow)!;
+  }
+  return admitted;
+}
+
 /**
  * Run one task without a terminal.
  *
@@ -12632,7 +12717,9 @@ export async function runTask(
   input: string,
   options: RunTaskOptions = {}
 ): Promise<TaskRecord> {
-  applyCredentials(undefined, declaredKeyVars(config));
+  // Validate the effective (possibly trust-clamped) surface before startup.
+  const writeAllowRun = validateTaskWriteScope(config, input, options);
+  if (writeAllowRun === undefined) applyCredentials(undefined, declaredKeyVars(config));
   const verifyDeclared = resolveVerify(config);
 
   // The surface audit ran only on the interactive path, so `gnomon task` -- the
@@ -12662,24 +12749,12 @@ export async function runTask(
     }
   }
 
-  const routing = resolveRouting(config);
-  // suggest needs someone to ask, and a task run has nobody. It falls back to
-  // the declared default rather than silently promoting itself to auto.
-  const role =
-    options.role ??
-    (routing.mode === "auto"
-      ? routeInput(config, input, routing).role
-      : routing.default);
-
-  // A declared chain shapes the whole turn. An explicit --role overrides it:
-  // asking for one role and silently getting three would be worse than having
-  // no chain at all, and it is the same reasoning that lets an explicit /role
-  // prefix beat the routing rules.
-  const declaredChain = resolveChain(config);
-  const chain = options.role || declaredChain.length < 2 ? [] : declaredChain;
+  const { role, chain } = selectTaskRoles(config, input, options);
   const chainGate = resolveChainGate(config);
 
-  const state: PromptState = { config, exchanges: [], currentRole: role };
+  if (writeAllowRun !== undefined) applyCredentials(undefined, declaredKeyVars(config));
+  const scopeMeta = writeAllowRun === undefined ? {} : { write_allow_run: writeAllowRun };
+  const state: PromptState = { config, exchanges: [], currentRole: role, ...(writeAllowRun === undefined ? {} : { writeAllowRun }) };
   // Where this task's bash runs, recorded for the next session (trust.ts
   // exec floor): a role that ran contained here may not leave it unasked.
   // First: a root holding gnomon's own code, its data dir or the home
@@ -12798,6 +12873,7 @@ export async function runTask(
 
   audit.write("session_start", {
     surface_hash,
+    ...scopeMeta,
     // The trail names its harness for the same reason the record does.
     harness: harnessBuild(),
     cwd: process.cwd(),
@@ -12873,6 +12949,7 @@ export async function runTask(
   const liveOpen: OpenTurn = {
     turn: 1,
     surface_hash,
+    ...scopeMeta,
     harness: harnessBuild(),
     ...(options.trust ? { trust: options.trust } : {}),
     surface_problems: surfaceFindings.map((p) => ({ where: p.where, problem: p.problem, fatal: p.fatal })),
@@ -13046,7 +13123,7 @@ export async function runTask(
         const stageInput = carried
           ? chainStageInput(input, chain[i - 1]!, carried)
           : input;
-        const stageState: PromptState = { config, exchanges: [], currentRole: stageRole };
+        const stageState: PromptState = { config, exchanges: [], currentRole: stageRole, ...(writeAllowRun === undefined ? {} : { writeAllowRun }) };
         stageState.mcp = state.mcp;
         // The session's snapshot, once stage 1 has taken it: one bootstrap
         // per run, not one per stage.
@@ -13074,6 +13151,7 @@ export async function runTask(
           live,
           toolTimes,
           unattended: true,
+          ...(writeAllowRun === undefined ? {} : { writeAllowRun }),
           ...deadlineDeps,
         });
         shadow?.turnEnd(stageInfo, shadowOutcome(r, stageInfo.t0));
@@ -13145,6 +13223,7 @@ export async function runTask(
         live,
         toolTimes,
         unattended: true,
+        ...(writeAllowRun === undefined ? {} : { writeAllowRun }),
         ...deadlineDeps,
       });
       shadow?.turnEnd(turnInfo, shadowOutcome(turn, turnInfo.t0));
@@ -13278,6 +13357,7 @@ export async function runTask(
 
   const record: TaskRecord = {
     surface_hash,
+    ...scopeMeta,
     harness: harnessBuild(),
     ...(trust ? { trust } : {}),
     // Non-fatal surface findings, so a scripted consumer can see what the

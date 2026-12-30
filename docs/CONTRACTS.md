@@ -604,6 +604,99 @@ floor), `warnings` (strings), `policy_lint` (see below; present only when
 there are findings). Each check: `id`, `status`; optionally `findings`,
 `reason`, `inspected`.
 
+**Per-run write scope** (optional). Supply the same repeated, quoted
+`--write-allow <glob>` arguments to `task` and `check --base <rev>`. Check
+does not infer the invocation's scope from the change or its author. With an
+explicit scope, the verdict and chained `check` record include
+`write_allow_run` (the normalized list). A request not provably within the
+base role is a usage error (exit 10). The existing `write_allow` check judges
+actual changed paths against both boundaries, including both sides of a
+rename; a role-permitted path outside the invocation returns exit 2 with
+`rule: "write_allow_run"`. The same scope constrains the verification,
+setup and recheck commands, which may execute code from the judged tree.
+With no flag the prior verdict is unchanged.
+
+A scoped `task` treats the operator's list as a structural ceiling, not a
+governance-level suggestion. It accepts a union of 1–64 bounded, portable
+repository-relative glob patterns, normalized by byte-order sorting and
+deduplication. A literal path, equal known pattern, or provable descendant of a
+literal subtree can be admitted; unsupported or unprovable containment is an
+error, including when a union might have been sufficient. It checks both
+lexical and resolved file paths against the current role and the run, refusing
+ambiguous aliases, symlink components and multiply-linked files. It does not
+grant tools or change the surface. The same scope is inherited by delegated
+turns and chain stages (incompatible roles refuse rather than widening it).
+The normalized list is present as `write_allow_run` in the task record,
+live/interrupted record and `session_start` audit record; an optional boolean
+`write_allow_run_denied: true` identifies an actual task-scope denial on a
+`tool_call`. Both fields are absent without a run scope.
+
+A scoped Docker attempt adds optional `scoped_docker` evidence to its
+`tool_call`, verification (including setup and must-fail-first) or bootstrap
+audit record. It contains the backend and status (`refused`, `unavailable`,
+`executed`, `start_unconfirmed`, or `cleanup_unconfirmed`), locally pinned
+image ID when known, `source_read_only: true` and `network: "none"` only after
+inspection confirms the created container's configuration, and start/cleanup
+confirmation booleans where known. `executed` requires confirmation that the
+container started; it does not mean the command passed or that a verifier
+independently proved the kernel's enforcement. Missing confirmation is not
+success. No command, host path, daemon context or credentials are copied
+into this object.
+
+Scoped task shell support without Docker is deliberately conservative: one
+literal invocation of `true`, `pwd`, `cat`, `grep`, `head`, `tail`, `wc` or
+`ls` with supported short options, or a single simple literal `echo`
+redirection, is supported; other shell commands (including arbitrary
+scripts, background jobs and unrecognized setup/verification commands)
+refuse rather than claiming their effects are limited to the requested paths.
+
+An effective, explicitly configured `exec = "docker"` admits foreground
+shell commands subject to the role's existing bash and approval policies.
+Under a run scope, Docker provides a separate read-only verification lane:
+the source bind requests recursive read-only enforcement (nested host
+mounts are also refused), network is disabled, private temporary/cache
+space is available, and no writable host bind is provided. Neither an allowed glob nor an approval changes the Docker source
+mount to writable. The configured local image must provide the toolchain and
+dependencies needed by the task; a test requiring writes to the project or
+network access may fail safely. A missing or unsuitable local Docker
+backend refuses or fails instead of executing the command on the host.
+The scoped Docker lane requires a non-root Linux user with a trusted local
+Docker Engine on the standard root-owned Unix socket, a trusted system
+Docker CLI, recursive read-only bind-mount support, and a preloaded trusted
+image without declared volumes. It resolves the image reference to a local
+image ID and refuses Docker configuration overrides or non-default contexts;
+it neither pulls an image nor accepts a remote daemon. The trusted local
+daemon must share the task's host filesystem view; a forwarded Docker
+socket is not a supported deployment. Workspace preflight
+refuses nested mounts, external/dangling links, special/multiply-linked
+files, recognized protected-secret paths, and an ambiguous or over-bound
+tree. Known audit state is masked inside the container. Interactive and
+background execution remain unsupported. The read-only bind does not protect
+all project secrets from reads; this is write containment, not a
+confidentiality guarantee, and the mounted project/image/daemon must be
+supplied by a trusted operator.
+Setup, bootstrap and verification hooks share the scoped command lane, not
+an exception that can escape it. Every scoped Docker invocation has private
+ephemeral temporary/cache storage. Setup cannot persist new files in the
+source or in the next command's scratch space; preloaded image dependencies
+or stateless setup are required. The in-process scoped setup result cache
+distinguishes scope and effective execution policy, including backend and
+configured image reference, not just worktree and command. Use native write/edit for source changes.
+
+Independent `check` judges Git-visible changes before running the
+base-declared verification as an independent checker, not as the scoped agent.
+It does not attest ignored files or final filesystem state after a verifier
+with side effects. Audit export verifies record integrity and preserves scope;
+it does not independently replay tool authorization or OS effects.
+External/MCP tools (including configured servers that could run at startup)
+and unsupported task coordinators (graphs or multiple attempts) are refused.
+The requested scope must be admitted by both the original and effective role.
+A scoped CLI task refuses if trust clamping changes any role's write allowlist,
+because a delegated role may be selected later. This is a governed tool-level ceiling,
+not OS-level per-file isolation or protection against simultaneous hostile
+filesystem changes. The surface hash remains the same for different run
+scopes on the same surface; the audit binds separately to the invocation.
+
 **Policy lint** (since 0.6.7; schema `gnomon.policy_lint/1`). `gnomon check`
 also lints the rules of the surface in `--dir`: `policy_lint` is
 `{schema, count, by_kind, findings}`, and each finding is `{kind, where, rule,

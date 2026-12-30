@@ -108,6 +108,7 @@ export interface OpenTurn {
   /** 1 for `gnomon task`; the turn's number in a session */
   turn: number;
   surface_hash: string;
+  readonly write_allow_run?: readonly string[];
   harness: string;
   trust?: TrustOutcome;
   surface_problems?: TaskRecord["surface_problems"];
@@ -301,6 +302,7 @@ export class LiveRecord implements TurnLive {
     const endpoint = now ? now.endpoint : t.endpoint;
     return {
       surface_hash: t.surface_hash,
+      ...(t.write_allow_run === undefined ? {} : { write_allow_run: t.write_allow_run }),
       harness: t.harness,
       ...(t.trust ? { trust: t.trust } : {}),
       ...(t.surface_problems && t.surface_problems.length > 0 ? { surface_problems: t.surface_problems } : {}),
