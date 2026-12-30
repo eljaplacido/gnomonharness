@@ -128,6 +128,19 @@ export const GNOMON_MCP_TOOLS = [
     },
   },
   {
+    name: "gnomon_vault_search",
+    description: "Read-only search over Obsidian-native wiki/ notes by #tag, [[wikilink]], or frontmatter key/value.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tag: { type: "string" },
+        wikilink: { type: "string" },
+        frontmatter_key: { type: "string" },
+        frontmatter_value: { type: "string" },
+      },
+    },
+  },
+  {
     name: "gnomon_policy_check",
     description: "Dry-run evaluate a proposed tool call against the committed .gnomon/policy.toml rules.",
     inputSchema: {
@@ -157,6 +170,44 @@ export const GNOMON_MCP_TOOLS = [
     },
   },
 ];
+
+function searchVaultWiki(root: string, query: { tag?: string; wikilink?: string; key?: string; value?: string }): Array<{ file: string; tags: string[]; title: string }> {
+  const wikiDir = join(root, "wiki");
+  if (!existsSync(wikiDir)) return [];
+  const hits: Array<{ file: string; tags: string[]; title: string }> = [];
+  const walk = (d: string) => {
+    for (const entry of readdirSync(d)) {
+      if (entry === ".obsidian" || entry === ".git") continue;
+      const p = join(d, entry);
+      try {
+        const sub = readdirSync(p);
+        if (sub) { walk(p); continue; }
+      } catch {
+        // file
+      }
+      if (!entry.endsWith(".md")) continue;
+      const text = readFileSync(p, "utf-8");
+      const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+      const fm = fmMatch?.[1] ?? "";
+      const titleMatch = /^title:\s*["']?([^"'\r\n]+)["']?/m.exec(fm);
+      const tags: string[] = [];
+      const inlineTags = /^tags:\s*\[([^\]]*)\]/m.exec(fm);
+      if (inlineTags) tags.push(...inlineTags[1]!.split(",").map((s) => s.trim().replace(/^["']|["']$/g, "")).filter(Boolean));
+      for (const tm of text.matchAll(/(?:^|\s)#([A-Za-z0-9_/-]+)/g)) tags.push(tm[1]!);
+      if (query.tag && !tags.some((t) => t.toLowerCase() === query.tag!.replace(/^#/, "").toLowerCase())) continue;
+      if (query.wikilink && !text.toLowerCase().includes(`[[${query.wikilink.toLowerCase()}`)) continue;
+      if (query.key) {
+        const re = new RegExp(`^${query.key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:\\s*["']?([^"'\\r\\n]+)["']?`, "mi");
+        const m = re.exec(fm);
+        if (!m) continue;
+        if (query.value && m[1]!.trim().toLowerCase() !== query.value.toLowerCase()) continue;
+      }
+      hits.push({ file: p.slice(root.length + 1).replace(/\\/g, "/"), tags: [...new Set(tags)].sort(), title: titleMatch?.[1] ?? entry });
+    }
+  };
+  walk(wikiDir);
+  return hits.sort((a, b) => a.file.localeCompare(b.file));
+}
 
 export const POLICY_ONLY_MCP_TOOLS = new Set([
   "gnomon_policy_check",
@@ -297,6 +348,15 @@ export function handleMcpRequest(
         case "gnomon_memory_read": {
           const content = readMemoryNote(root, String(a.name ?? ""));
           return content !== null ? textResult(content) : textResult({ error: "memory note not found" }, true);
+        }
+        case "gnomon_vault_search": {
+          const results = searchVaultWiki(root, {
+            tag: typeof a.tag === "string" ? a.tag : undefined,
+            wikilink: typeof a.wikilink === "string" ? a.wikilink : undefined,
+            key: typeof a.frontmatter_key === "string" ? a.frontmatter_key : undefined,
+            value: typeof a.frontmatter_value === "string" ? a.frontmatter_value : undefined,
+          });
+          return textResult({ results });
         }
         case "gnomon_policy_check": {
           const tool = String(a.tool ?? "");

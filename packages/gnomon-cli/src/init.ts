@@ -1264,7 +1264,7 @@ roles = ["implement", "implementor", "coordinator", "plan", "critique"]
 // Scaffolding
 // ---------------------------------------------------------------------------
 
-export const INIT_PRESETS = ["default", "adaptive", "thorough", "cloud-safe", "browser", "cloud-local-hybrid"] as const;
+export const INIT_PRESETS = ["default", "adaptive", "thorough", "cloud-safe", "browser", "cloud-local-hybrid", "workspace"] as const;
 export type InitPreset = (typeof INIT_PRESETS)[number];
 
 export interface InitOptions {
@@ -1628,6 +1628,96 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
           : t.path === "roles.toml" || t.path === join("profiles", "local_first.toml")
             ? { ...t, content: t.content + scoutBlock }
             : t
+    );
+  } else if (preset === "workspace") {
+    const wsRoles = [
+      "",
+      "# Added by 'gnomon init --preset workspace' — Obsidian-native Second Brain roles.",
+      "[roles.synthesizer]",
+      'description = "Digests untrusted inbox/ drops into linked wiki/ notes (no bash, no network)."',
+      `endpoint = "local"`,
+      `model = ${JSON.stringify(choice.large)}`,
+      'tools = ["read", "write", "edit", "grep", "glob"]',
+      'write_allow = ["wiki/**", "jobs/*/background/**"]',
+      "max_steps = 20",
+      "",
+      "[roles.worker]",
+      'description = "Executes a specific job folder writing drafts only under jobs/*/wip/**."',
+      `endpoint = "local"`,
+      `model = ${JSON.stringify(choice.large)}`,
+      'tools = ["read", "write", "edit", "grep", "glob", "bash"]',
+      'write_allow = ["jobs/*/wip/**"]',
+      "max_steps = 30",
+      "",
+      "[roles.archivist]",
+      'description = "Verifies frontmatter/wikilinks and promotes wip -> done -> archive (no network)."',
+      `endpoint = "local"`,
+      `model = ${JSON.stringify(choice.small)}`,
+      'tools = ["read", "write", "edit", "grep", "glob"]',
+      'write_allow = ["jobs/*/done/**", "jobs/*/archive/**", "wiki/index.md"]',
+      "max_steps = 15",
+      "",
+    ].join("\n");
+    templates = templates.map((t) =>
+      t.path === "roles.toml" ? { ...t, content: t.content + wsRoles } : t
+    );
+    const today = new Date().toISOString().slice(0, 10);
+    const root = resolve(options.dir ?? process.cwd());
+    const putWs = (rel: string, body: string) => {
+      const p = join(root, rel);
+      if (!existsSync(p)) {
+        mkdirSync(resolve(p, ".."), { recursive: true });
+        writeFileSync(p, body, "utf-8");
+      }
+    };
+    putWs("inbox/README.md", "# Inbox (Untrusted Drops)\n\nDrop raw web clips, transcripts, and notes here.\nUnder `synthesizer`, reads here cannot execute `bash` or reach the network.\n");
+    putWs(
+      "wiki/index.md",
+      [
+        "---",
+        'title: "Workspace Index"',
+        'aliases: ["Home", "MOC"]',
+        "tags: [gnomon/moc, workspace]",
+        `created: ${today}`,
+        `updated: ${today}`,
+        "status: evergreen",
+        "---",
+        "",
+        "> [!info] Obsidian-native Second Brain governed by `.gnomon/`",
+        "> Open this repository directly as an Obsidian vault. Every rule is enforced by `.gnomon/roles.toml`.",
+        "",
+        "## Hubs",
+        "- [[Gnomon-MOC]] — synced memory & audit trail links (`gnomon vault sync`)",
+        "- [[Workspace-Map.canvas]] — visual role & job map (`gnomon vault canvas`)",
+        "- Example job: `jobs/_example/instructions.md`",
+        "",
+      ].join("\n")
+    );
+    putWs(
+      "wiki/Gnomon-MOC.md",
+      [
+        "---",
+        'title: "Gnomon MOC"',
+        `updated: ${today}`,
+        "status: evergreen",
+        "tags: [gnomon/moc, workspace]",
+        "---",
+        "",
+        "> [!info] Run `gnomon vault sync` to populate committed memory notes and audit session links.",
+        "",
+        "- Back to [[index]]",
+        "",
+      ].join("\n")
+    );
+    putWs("jobs/_example/instructions.md", "# Example Job\n\nCloud-polish this contract once; run recurring executions locally at $0.\n");
+    putWs("jobs/_example/templates/report.md", "---\ntitle: \"Report Template\"\nupdated: " + today + "\nstatus: draft\n---\n\n> [!summary] Summary\n");
+    putWs("jobs/_example/background/.gitkeep", "");
+    putWs("jobs/_example/wip/.gitkeep", "");
+    putWs("jobs/_example/done/.gitkeep", "");
+    putWs("jobs/_example/archive/.gitkeep", "");
+    putWs(
+      "wiki/Workspace-Map.canvas",
+      JSON.stringify({ nodes: [{ id: "root", type: "file", file: "wiki/index.md", x: 0, y: 0, width: 280, height: 100 }], edges: [] }, null, 2) + "\n"
     );
   } else if (preset === "cloud-local-hybrid") {
     const hybridCfg = [

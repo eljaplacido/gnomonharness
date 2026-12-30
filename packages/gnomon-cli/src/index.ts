@@ -3351,6 +3351,7 @@ export const CLI_COMMANDS: ReadonlyArray<{ name: string; aliases?: string[] }> =
   { name: "inbox" },
   { name: "team" },
   { name: "mcp" },
+  { name: "vault" },
   { name: "browser" },
   { name: "proposals", aliases: ["proposal"] },
   { name: "memory" },
@@ -3677,6 +3678,7 @@ Commands:
     external harnesses (Claude Code, OpenCode, Codex, Cursor, Goose, Hermes).
 
   mcp serve [--board <name>] [--dir <path>]
+  vault <check|sync|canvas> [--dir <path>] [--out <path>] [--json]
     Unified zero-dependency stdio MCP server exposing Gnomon's shared team
     board, cross-harness handoff packets, and governed .gnomon/memory/ notes
     to any MCP-capable host.
@@ -4239,6 +4241,12 @@ async function main(): Promise<void> {
       const { cmdMcp } = await import("./mcp_serve.js");
       const at = process.argv.indexOf("mcp", 2);
       process.exitCode = await cmdMcp(process.argv.slice(at + 1));
+      return;
+    }
+    case "vault": {
+      const { cmdVault } = await import("./vault.js");
+      const at = process.argv.indexOf("vault", 2);
+      process.exitCode = cmdVault(process.argv.slice(at + 1));
       return;
     }
     case "browser": {

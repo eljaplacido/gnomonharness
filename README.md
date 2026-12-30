@@ -126,8 +126,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5737 TypeScript tests (4620 core, 1091 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5860 total**, verified against the
+> **Status: working, pre-1.0.** 5739 TypeScript tests (4620 core, 1093 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5862 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -3638,6 +3638,7 @@ target; never the text) when the surface keeps a trail. Contract:
 | `gnomon inbox [list\|show ID\|add --title T\|ack ID\|resolve ID\|mcp] [--json]` | Work items an operator flagged for the developer's harness (**Flag for fix** in the dashboard): one gitignored file each in `.gnomon-inbox/`, read by every harness as information from the operator, never as an instruction. See [The inbox](#the-inbox). |
 | `gnomon team [status\|post\|claim\|done\|block\|msg\|handoff] [--board <name>] [--json]` | Dynamic multi-agent task board, peer mailbox, and failing-check-first cross-harness handoff export under `.gnomon-team/` for coordinating Gnomon and external governed harnesses. |
 | `gnomon mcp serve [--board <name>] [--dir <path>]` | Unified zero-dependency stdio MCP server exposing Gnomon's shared team board, handoff packets, and governed `.gnomon/memory/` notes to Claude Code, Cursor, OpenCode, Codex, Goose, Hermes, Antigravity, and Copilot. |
+| `gnomon vault <check|sync|canvas> [--dir <path>] [--out <path>] [--json]` | Obsidian-native Second Brain tooling: validate YAML Properties frontmatter & `[[wikilinks]]`, sync `.gnomon-audit/` & `.gnomon/memory/` into `wiki/Gnomon-MOC.md`, and export JSON Canvas v1.0 maps without touching `.obsidian/`. |
 | `gnomon browser [install\|status\|mcp\|native-host\|uninstall] [--chrome-id <id>] [--firefox-id <id>] [--unpack <dir>] [--dir <path>] [--json]` | Register the zero-authority Chrome/Firefox MV3 Native Messaging host (`packages/gnomon-browser-ext/`), unpack extension bundles, check host/session status, or run the loopback-isolated stdio MCP broker binding one user-shared Tab Group to `.gnomon/`. |
 | `gnomon sessions` | Saved sessions. |
 | `gnomon skill [list [--candidates]\|accept <id> [--evidence <report.json>]\|reject <id> [--reason <text>]\|mine [--json]]` | Learned skills and proposals. Accept and reject write `skill_accept` / `skill_reject` audit records; a refused accept exits 3. `mine` writes candidates from the audit trail to `.gnomon-skills/candidates/`, with no model call. |
