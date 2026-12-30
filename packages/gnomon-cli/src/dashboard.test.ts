@@ -1023,10 +1023,10 @@ describe("actions: each one is a gnomon command, and one that changes anything a
     expect(Array.isArray(body.proxy_endpoints)).toBe(true);
   });
 
-  it("/api/setup lists the harnesses detected in the project across all 6 supported hosts", async () => {
+  it("/api/setup lists the harnesses detected in the project across all 9 supported hosts", async () => {
     const setup = async () => JSON.parse((await httpReq(d.port, `/api/setup?project=${P}`, { headers: { Authorization: `Bearer ${tok}` } })).body).harnesses as Array<{ harness: string; detected: boolean }>;
     const none = await setup();
-    expect(none.map((h) => h.harness)).toEqual(["claude-code", "opencode", "cursor", "codex", "qwen-code", "copilot"]);
+    expect(none.map((h) => h.harness)).toEqual(["claude-code", "opencode", "cursor", "codex", "qwen-code", "copilot", "antigravity", "mistral-vibe", "grok"]);
     expect(none.every((h) => !h.detected)).toBe(true);
     mkdirSync(join(root, ".claude"));
     writeFileSync(join(root, "opencode.json"), "{}");
