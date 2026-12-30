@@ -162,7 +162,7 @@ export interface ActionParams {
 }
 
 /** The host harnesses `gnomon guard install` knows. */
-export const GUARD_HARNESSES = ["claude-code", "opencode", "cursor", "codex", "qwen-code", "copilot"] as const;
+export const GUARD_HARNESSES = ["claude-code", "opencode", "cursor", "codex", "qwen-code", "copilot", "antigravity", "mistral-vibe", "grok"] as const;
 export type GuardHarness = (typeof GUARD_HARNESSES)[number];
 
 /** An Ollama tag or a model id: no leading `-`, no whitespace, nothing a shell would read. */
@@ -261,6 +261,9 @@ export const GUARD_TARGETS: Record<GuardHarness, { detect: string[]; writes: str
   codex: { detect: [".codex"], writes: ".codex/hooks.json" },
   "qwen-code": { detect: [".qwen"], writes: ".qwen/settings.json" },
   copilot: { detect: [".github/hooks"], writes: ".github/hooks/gnomon.json" },
+  antigravity: { detect: [".agents"], writes: ".agents/hooks.json" },
+  "mistral-vibe": { detect: [".vibe"], writes: ".vibe/hooks.toml" },
+  grok: { detect: [".grok"], writes: ".grok/hooks.json" },
 };
 
 export function detectHarnesses(root: string): Array<{ harness: GuardHarness; detected: boolean; writes: string; present: boolean }> {

@@ -1363,7 +1363,7 @@ function acquire(root: string, lock: string): boolean {
 // payload onto gnomon's tool names and argument names, and a verdict back onto
 // what that harness reads. They decide nothing.
 
-export const GUARD_HARNESSES = ["generic", "claude-code", "opencode", "cursor", "codex", "qwen-code", "copilot"] as const;
+export const GUARD_HARNESSES = ["generic", "claude-code", "opencode", "cursor", "codex", "qwen-code", "copilot", "antigravity", "mistral-vibe", "grok"] as const;
 export type GuardHarness = (typeof GUARD_HARNESSES)[number];
 
 /** A harness payload, read: the calls it proposes (none: not a call gnomon decides). */
@@ -1764,6 +1764,141 @@ export function fromCopilot(raw: Record<string, unknown>): HarnessRequest {
 }
 
 /**
+ * Google Antigravity CLI (`agy`) `.agents/hooks.json` PreToolUse payload:
+ * `{ sessionToken, toolCall: { name, args }, cwd? }` (also accepts flat
+ * `tool_name` / `tool_input` / `session_id` envelopes).
+ */
+export function fromAntigravity(raw: Record<string, unknown>): HarnessRequest {
+  const tc = obj(raw.toolCall);
+  const name = str(tc.name) ?? str(raw.tool_name) ?? str(raw.toolName) ?? "";
+  const input = tc.args !== undefined ? inputOf(tc.args) : inputOf(raw.tool_input ?? raw.toolArgs);
+  const session = str(raw.sessionToken) ?? str(raw.session_id) ?? str(raw.sessionId);
+  const base = {
+    harnessTool: name,
+    cwd: str(raw.cwd),
+    ...(str(raw.project) ? { project: str(raw.project) } : {}),
+    session,
+    ...(str(raw.tool_use_id) ? { callId: str(raw.tool_use_id) } : {}),
+  };
+  const at = input.Path ?? input.path ?? input.file_path ?? input.TargetFile ?? input.SearchPath ?? input.DirectoryPath;
+  switch (name) {
+    case "run_command":
+      return { ...base, calls: [{ tool: "bash", input: { command: input.CommandLine ?? input.command } }] };
+    case "write_to_file":
+    case "write_file":
+      return { ...base, calls: [{ tool: "write", input: { path: at, content: input.CodeContent ?? input.Content ?? input.content ?? "" } }] };
+    case "edit_file":
+    case "replace_file_content":
+    case "multi_replace_file_content":
+      return {
+        ...base,
+        calls: [{
+          tool: "edit",
+          input: {
+            path: at,
+            old_text: input.Target ?? input.TargetContent ?? input.old_string,
+            new_text: input.Replacement ?? input.ReplacementContent ?? input.new_string,
+          },
+        }],
+      };
+    case "read_file":
+    case "view_file":
+      return { ...base, calls: [{ tool: "read", input: { path: at } }] };
+    case "grep_search":
+      return { ...base, calls: [{ tool: "grep", input: { pattern: input.Query ?? input.pattern, path: at } }] };
+    case "find_by_name":
+    case "list_dir":
+      return { ...base, calls: [{ tool: "glob", input: { pattern: input.Pattern ?? input.pattern ?? "*", path: at } }] };
+    case "search_web":
+      return { ...base, calls: [{ tool: "websearch", input: { query: input.query ?? input.Query } }] };
+    case "read_url_content":
+      return { ...base, calls: [{ tool: "webfetch", input: { url: input.Url ?? input.url } }] };
+    case "invoke_subagent":
+    case "swarm":
+      return { ...base, calls: [{ tool: "agent", input: { description: input.Role ?? input.Prompt ?? input.description, subagent_type: input.TypeName ?? input.action } }] };
+    case "call_mcp_tool":
+      return { ...base, calls: [] };
+    default:
+      return { ...base, calls: [] };
+  }
+}
+
+/**
+ * Mistral Vibe `.vibe/hooks.toml` `pre_tool` JSON payload:
+ * `{ tool_name, tool_input, session_id?, cwd? }`.
+ */
+export function fromMistralVibe(raw: Record<string, unknown>): HarnessRequest {
+  const name = str(raw.tool_name) ?? str(raw.tool) ?? "";
+  const input = inputOf(raw.tool_input ?? raw.input);
+  const session = str(raw.session_id) ?? str(raw.sessionId);
+  const base = {
+    harnessTool: name,
+    cwd: str(raw.cwd),
+    session,
+    ...(str(raw.tool_use_id) ? { callId: str(raw.tool_use_id) } : {}),
+  };
+  const at = input.file_path ?? input.path ?? input.target;
+  switch (name) {
+    case "bash":
+    case "run_shell":
+      return { ...base, calls: [{ tool: "bash", input: { command: input.command ?? input.cmd } }] };
+    case "write_file":
+      return { ...base, calls: [{ tool: "write", input: { path: at, content: input.content ?? "" } }] };
+    case "edit_file":
+    case "search_replace":
+      return {
+        ...base,
+        calls: [{ tool: "edit", input: { path: at, old_text: input.old_string ?? input.search ?? input.old_text, new_text: input.new_string ?? input.replace ?? input.new_text } }],
+      };
+    case "read_file":
+      return { ...base, calls: [{ tool: "read", input: { path: at } }] };
+    case "grep":
+      return { ...base, calls: [{ tool: "grep", input: { pattern: input.pattern ?? input.query, path: at } }] };
+    case "find_files":
+    case "glob":
+      return { ...base, calls: [{ tool: "glob", input: { pattern: input.pattern ?? "*", path: at } }] };
+    case "web_fetch":
+      return { ...base, calls: [{ tool: "webfetch", input: { url: input.url } }] };
+    case "web_search":
+      return { ...base, calls: [{ tool: "websearch", input: { query: input.query } }] };
+    default:
+      return { ...base, calls: [] };
+  }
+}
+
+/**
+ * xAI Grok CLI / Grok agent `.grok/hooks.json` PreToolUse payload:
+ * accepts Claude-compatible names (`Bash`/`Write`/`Edit`/`MultiEdit`/`Read`/
+ * `Grep`/`Glob`/`WebFetch`/`WebSearch`/`Agent`/`mcp__*`) plus `run_command`,
+ * `edit_file`, and `str_replace_editor`.
+ */
+export function fromGrok(raw: Record<string, unknown>): HarnessRequest {
+  const name = str(raw.tool_name) ?? "";
+  const input = inputOf(raw.tool_input);
+  const mode = str(raw.permission_mode);
+  const base = {
+    harnessTool: name,
+    cwd: str(raw.cwd),
+    session: str(raw.session_id),
+    ...(mode ? { permissionMode: mode } : {}),
+    ...(str(raw.tool_use_id) ? { callId: str(raw.tool_use_id) } : {}),
+  };
+  const at = input.file_path ?? input.path;
+  switch (name) {
+    case "run_command":
+      return { ...base, calls: [{ tool: "bash", input: { command: input.command } }] };
+    case "edit_file":
+    case "str_replace_editor":
+      return {
+        ...base,
+        calls: [{ tool: "edit", input: { path: at, old_text: input.old_string ?? input.old_str, new_text: input.new_string ?? input.new_str } }],
+      };
+    default:
+      return fromClaudeCode(raw);
+  }
+}
+
+/**
  * The generic contract: gnomon's own names, as `gnomon guard --tool <kind>
  * --input <json>` takes them, on stdin as `{"tool", "input", "cwd"?, "project"?,
  * "session_id"?}`.
@@ -1793,6 +1928,12 @@ export function readHarness(harness: GuardHarness, raw: Record<string, unknown>)
       return fromQwenCode(raw);
     case "copilot":
       return fromCopilot(raw);
+    case "antigravity":
+      return fromAntigravity(raw);
+    case "mistral-vibe":
+      return fromMistralVibe(raw);
+    case "grok":
+      return fromGrok(raw);
     default:
       return fromGeneric(raw);
   }
@@ -1956,4 +2097,35 @@ export function toCopilot(v: GuardVerdict): string {
     permissionDecisionReason: said(v),
     hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: v.decision, permissionDecisionReason: said(v) },
   });
+}
+
+/**
+ * Antigravity CLI's PreToolUse answer: `{"decision":"allow"}` or
+ * `{"decision":"deny","reason":"..."}`, always exit 0. Workspace hooks
+ * fail-open on non-zero crashes and only support allow/deny, so `ask` maps to
+ * `deny` (fail-closed) explaining a person must approve it.
+ */
+export function toAntigravity(v: GuardVerdict): string {
+  if (v.decision === "allow") return JSON.stringify({ decision: "allow" });
+  const reason =
+    v.decision === "ask"
+      ? `${said(v)} (Antigravity hooks support allow/deny only, so this call is refused until a person approves it.)`
+      : said(v);
+  return JSON.stringify({ decision: "deny", reason });
+}
+
+/**
+ * Mistral Vibe's `pre_tool` answer: JSON decision on stdout; exit 0 on allow,
+ * exit 2 on deny/ask (fail-closed).
+ */
+export function toMistralVibe(v: GuardVerdict): string {
+  if (v.decision === "allow") return JSON.stringify({ decision: "allow" });
+  return JSON.stringify({ decision: v.decision, reason: said(v) });
+}
+
+/**
+ * Grok CLI's PreToolUse answer: Claude-compatible `hookSpecificOutput`.
+ */
+export function toGrok(v: GuardVerdict): string {
+  return toClaudeCode(v);
 }
