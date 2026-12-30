@@ -79,6 +79,24 @@
       "allow": {},
       "deny": { "permissionDecision": "deny", "permissionDecisionReason": "<string>", "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "<string>" } },
       "ask": { "permissionDecision": "ask", "permissionDecisionReason": "<string>", "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "<string>" } }
+    },
+    "antigravity": {
+      "_comment": "Antigravity CLI workspace hooks fail open on non-zero exit and accept allow/deny only: ask is answered deny (fail-closed) with reason.",
+      "allow": { "decision": "allow" },
+      "deny": { "decision": "deny", "reason": "<string>" },
+      "ask": { "decision": "deny", "reason": "<string>" }
+    },
+    "mistral-vibe": {
+      "_comment": "Mistral Vibe pre_tool hook reads JSON decision on stdout and exits 0 on allow, 2 on deny/ask.",
+      "allow": { "decision": "allow" },
+      "deny": { "decision": "deny", "reason": "<string>" },
+      "ask": { "decision": "ask", "reason": "<string>" }
+    },
+    "grok": {
+      "_comment": "Grok CLI reads Claude Code's hookSpecificOutput answer.",
+      "allow": "",
+      "deny": { "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "<string>" } },
+      "ask": { "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "<string>" } }
     }
   },
   "project_sources": {
@@ -87,6 +105,8 @@
     "cursor": "payload:workspace_roots",
     "opencode": "payload:directory",
     "qwen-code": "env:QWEN_PROJECT_DIR",
+    "antigravity": "payload:project",
+    "grok": "env:GROK_PROJECT_DIR",
     "generic": "payload:project"
   },
   "hook_agents": {
@@ -96,6 +116,9 @@
     "cursor": "cursor",
     "codex": "codex",
     "qwen-code": "qwen-code",
-    "copilot": "copilot"
+    "copilot": "copilot",
+    "antigravity": "antigravity",
+    "mistral-vibe": "mistral-vibe",
+    "grok": "grok"
   }
 }
