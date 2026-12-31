@@ -1444,6 +1444,8 @@ export function applyAdaptiveTurnBlock(config: string): string {
   return (
     config.slice(0, idx) +
     "nudge_after_idle = 0         # --preset adaptive: do not nudge early on deep multi-file work\n" +
+    "phase_stepdown = true        # --preset adaptive: cache-safe cloud effort step-down after exploration\n" +
+    "deadline_guard = true        # --preset adaptive: suppress late re-entry & emit wrap-up notice\n" +
     config.slice(idx + THOROUGH_IDLE.length)
   );
 }
@@ -1539,7 +1541,7 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
       preset === "thorough"
         ? `max_rounds = 2\nrequire_change = true\nrequire_exec_after_last_write = true\nfinish_gate = "v2"\n`
         : preset === "adaptive"
-          ? `max_rounds = 1\nrequire_exec_after_last_write = true\nfinish_gate = "adaptive"\n`
+          ? `max_rounds = 1\nrequire_exec_after_last_write = true\nfinish_gate = "adaptive"\nrequire_f2p = true\nedit_sensor = true\nimpact_lens = true\nsmart_edit = true\n`
           : `max_rounds = 1\n`;
     templates = templates.map((t) =>
       t.path === "policy.toml"
@@ -1585,7 +1587,11 @@ export async function initSurface(options: InitOptions = {}): Promise<InitResult
               `\n# Added by 'gnomon init --preset adaptive' (no project test command declared).\n` +
               `[verify]\n` +
               `require_exec_after_last_write = true\n` +
-              `finish_gate = "adaptive"\n`,
+              `finish_gate = "adaptive"\n` +
+              `require_f2p = true\n` +
+              `edit_sensor = true\n` +
+              `impact_lens = true\n` +
+              `smart_edit = true\n`,
           }
         : t
     );

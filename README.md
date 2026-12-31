@@ -127,8 +127,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5757 TypeScript tests (4633 core, 1098 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5880 total**, verified against the
+> **Status: working, pre-1.0.** 5763 TypeScript tests (4639 core, 1098 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5886 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -4084,7 +4084,7 @@ scaffolded regexes actually match the inputs they claim to — if you touch
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Issues, pull requests, and discussion in
-the [Gnomon Ecosystem Discord](https://discord.gg/YDNrDgcqbr) are welcome
+the [Gnomon Ecosystem Community (GEC)](https://discord.gg/YDNrDgcqbr) on Discord are welcome
 (merged PRs, releases, and major updates stream automatically to the read-only
 `#gnomon-update-agent` channel).
 

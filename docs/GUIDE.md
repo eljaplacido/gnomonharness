@@ -2722,7 +2722,17 @@ mid-session with `/handoff adaptive` or `/handoff thorough`.
 # policy.toml: inside the existing [verify] block
 [verify]
 finish_gate = "adaptive"          # "off" (default), "v2", or "adaptive"
+require_f2p = true                # opt-in: check passing test fails on pre-image
+edit_sensor = true                # opt-in: <50ms syntax check on .json/.py/.js/.sh
+impact_lens = true                # opt-in: list untouched callers on multi-file edits
+smart_edit = true                 # opt-in: unambiguous rtrim/indent-delta edit match
 ```
+
+In `config.toml` under `[turn]`, `phase_stepdown = true` lowers cloud
+reasoning effort after clean exploration while staying cache-safe on local
+endpoints, and `deadline_guard = true` suppresses optional re-entry below 35%
+budget remaining and emits a wrap-up notice below 22%. All six default to
+`false` on standard `gnomon init` and are enabled by `--preset adaptive`.
 
 **Opt-in: deliverable-first notes and the first-token watchdog.** Two keys
 for long hosted tasks ([CONTRACTS.md §35](CONTRACTS.md)), both off by default;

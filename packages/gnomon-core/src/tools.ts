@@ -77,6 +77,7 @@ import {
   fuzzyEdit,
   type EditMatchTier,
 } from "./sweep_knobs.js";
+import { findUntouchedCallSites, runFastEditSensor, smartIndentEdit, type HypFlags } from "./hyp_lab.js";
 import {
   HASHLINE_EDIT_DESCRIPTION,
   HASHLINE_EDIT_PARAMETERS,
@@ -1510,6 +1511,7 @@ export interface ToolContext {
    * is the state at the START of the turn rather than the previous step.
    */
   preImages?: Map<string, string>;
+  hypFlags?: HypFlags;
   /**
    * Where a degradation inside a tool is recorded. Optional: a tool that runs
    * without one still behaves identically, it just cannot write to the trail.
@@ -8490,9 +8492,10 @@ async function writeTool(
 
   try {
     writeModelFile(ctx, abs, content);
+    const wSensor = ctx.hypFlags?.edit_sensor ? runFastEditSensor(abs, content) : null;
     return {
       code: TOOL_OK,
-      content: `Wrote ${path} (+${added} −${removed}).`,
+      content: `Wrote ${path} (+${added} −${removed}).` + (wSensor ? "\n" + wSensor : ""),
       summary: `write ${path} (+${added} −${removed})`,
     };
   } catch (err) {
@@ -8607,14 +8610,33 @@ async function editTool(
   } else if (compat) {
     tier = "exact";
   }
+  let smartTierNote = "";
   if (!compat && hits === 0) {
-    const closest = findClosestLines(before, oldTextRaw);
-    const base = `old_text not found in ${path}. It must match exactly, including indentation.`;
-    return {
-      code: TOOL_FAILED,
-      content: closest ? `${base}\n\nClosest lines in ${path}:\n${closest}` : base,
-      summary: `edit ${path} — no match`,
-    };
+    if (ctx.hypFlags?.smart_edit) {
+      const sm = smartIndentEdit(before, oldTextRaw, newTextRaw);
+      if (sm.ok) {
+        fuzzyAfter = sm.after;
+        smartTierNote = sm.tier === "rtrim" ? " Matched with trailing whitespace ignored." : ` Matched with uniform indent delta (${sm.delta >= 0 ? "+" : ""}${sm.delta} spaces).`;
+      } else {
+        const closest = sm.why === "not_found" ? findClosestLines(before, oldTextRaw) : null;
+        const base = sm.why === "ambiguous"
+          ? `old_text matches ${sm.hits} places in ${path} once whitespace/indentation is ignored (ambiguous — refused).`
+          : `old_text not found in ${path}. It must match exactly, including indentation.`;
+        return {
+          code: TOOL_FAILED,
+          content: closest ? `${base}\n\nClosest lines in ${path}:\n${closest}` : base,
+          summary: sm.why === "ambiguous" ? `edit ${path} — ${sm.hits} matches` : `edit ${path} — no match`,
+        };
+      }
+    } else {
+      const closest = findClosestLines(before, oldTextRaw);
+      const base = `old_text not found in ${path}. It must match exactly, including indentation.`;
+      return {
+        code: TOOL_FAILED,
+        content: closest ? `${base}\n\nClosest lines in ${path}:\n${closest}` : base,
+        summary: `edit ${path} — no match`,
+      };
+    }
   }
   if (!compat && hits > 1) {
     return {
@@ -8696,11 +8718,22 @@ async function editTool(
         edit_tier: tier,
       };
     }
+    const hypNotes: string[] = [];
+    if (ctx.hypFlags?.edit_sensor) {
+      const s = runFastEditSensor(abs, after);
+      if (s) hypNotes.push(s);
+    }
+    if (ctx.hypFlags?.impact_lens) {
+      const il = findUntouchedCallSites(resolve(ctx.root), abs, diff);
+      if (il) hypNotes.push(il);
+    }
+    const hypSuffix = hypNotes.length > 0 ? "\n" + hypNotes.join("\n") : "";
     return {
       code: TOOL_OK,
       content:
-        `Edited ${path} (+${added} −${removed}).` +
-        (hashline ? refreshedAnchorsNote(after, anchorRegions) : previewSuffix),
+        `Edited ${path} (+${added} −${removed}).${smartTierNote}` +
+        (hashline ? refreshedAnchorsNote(after, anchorRegions) : previewSuffix) +
+        hypSuffix,
       summary: `edit ${path} (+${added} −${removed})`,
       ...(tier ? { edit_tier: tier } : {}),
     };
