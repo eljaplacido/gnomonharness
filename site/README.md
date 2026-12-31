@@ -8,6 +8,9 @@ beside them. No build step.
 |---|---|
 | `index.html` | The landing page (`v0.6.25+`): interactive orthographic 3D blueprint paper drawing (`GN-0624`, 9-host guard), 3 buyer personas (`CTO` / `CISO` / `Developer`), 26-second zero-API-key self-audit box, 3-layer ecosystem map (`Gnomon` / `Rihmasto` / `Gnomodian`), modular expanding `<details>` sections, 9-host Live Guard Simulator, Enterprise Review CTA & Gnomon Ecosystem Community (GEC) (`discord.gg/YDNrDgcqbr`). |
 | `fi/index.html` | The Finnish landing page (`/fi/`, `v0.6.25+`, Finnish 3D blueprint drawing, 3 buyer personas, 26s self-audit, 3-layer ecosystem, Discord invite & lazy-loaded 17-slide PDF deck). |
+| `community/index.html` & `fi/community/index.html` | Dedicated bilingual Gnomon Ecosystem Community (GEC) pages with `og:image` banner, 4 working tracks, `#gnomon-update-agent` live feed preview, and 60s contributor quickstart. |
+| `assets/benchmarks-v0625-3arm.json` | Deterministic 13-family × 3-arm benchmark dataset + 12-row master peer & industry SOTA comparison backing the interactive explorer. |
+| `whitepaper/gnomon-v0625-13family-3arm-audit.pdf` & `-fi.pdf` | 11-slide EN & FI `v0.6.25` audit decks including full peer & SOTA comparison table, Augur PR #49, and Relay v0.3.0. |
 | `integrations.html` | Dedicated Integrations tab/page listing verified inference engines, cloud APIs, model families, MCP/ACP/ETP v1 protocols, coding harnesses, editors, sandboxes, cloud safety, and governed LoRA integrations. |
 | `augur-synergy.html` | Dedicated architecture & benchmark deep-dive on Gnomon × Augur closed-loop inference telemetry and RTX 5090 results. |
 | `mobile.html` | Installable Gnomon Mobile PWA (`gnomon remote` QR pairing, phone hardware scan, offline conformal scorer & WebCrypto SHA-256 verifier). |
