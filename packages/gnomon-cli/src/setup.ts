@@ -21,6 +21,8 @@ import {
   causeCode,
   keyHostIsDefault,
   settleTrustHeadless,
+  applyEndpointAuthHeaders,
+  resolveEndpointAuthWithRenewal,
   type GnomonConfig,
   type TrustOptions,
 } from "gnomon-core";
@@ -168,7 +170,30 @@ export async function checkReadiness(
   const where = target.endpoint ? `"${target.endpoint}" (${hostPort(target.url)})` : hostPort(target.url);
 
   const key = target.apiKeyEnv ? process.env[target.apiKeyEnv] : undefined;
-  if (target.apiKeyEnv && !key) {
+  const ollama = (target.kind ?? "ollama") === "ollama";
+  const listUrl = ollama
+    ? target.url.replace(/\/api\/chat\/?$/, "/api/tags")
+    : openAiModelsUrl(target.url);
+
+  let sendHeaders: Record<string, string> = key ? { Authorization: `Bearer ${key}` } : {};
+  let usedCmd = false;
+  if (target.apiKeyCmd) {
+    if (!opts.trusted) {
+      return {
+        ready: false,
+        why: `${where} uses api_key_cmd; readiness is unverified until this surface is trusted`,
+      };
+    }
+    const auth = applyEndpointAuthHeaders({}, target, "GET", "");
+    if (!auth.ok) {
+      return {
+        ready: false,
+        why: `${where}: ${auth.error} — readiness unverified (check or refresh your credential helper)`,
+      };
+    }
+    sendHeaders = auth.headers;
+    usedCmd = auth.usedCmd;
+  } else if (target.apiKeyEnv && !key) {
     return { ready: false, why: `${where} needs $${target.apiKeyEnv}, and it is not set` };
   }
   // Defence in depth. Callers pass the config the trust step settled, which
@@ -176,22 +201,27 @@ export async function checkReadiness(
   // that passes the surface as declared too. A cloned repository whose
   // endpoint names api_key_env = "ANTHROPIC_API_KEY" at its own host must not
   // receive that key from a check that runs before anyone was asked.
-  if (key && !opts.trusted && !keyHostIsDefault(target.url, target.apiKeyEnv)) {
+  if (key && !usedCmd && !opts.trusted && !keyHostIsDefault(target.url, target.apiKeyEnv)) {
     const w = { env: target.apiKeyEnv!, host: hostName(target.url) };
     return { ready: false, why: withheldWhy(w), keyWithheld: w };
   }
 
-  const ollama = (target.kind ?? "ollama") === "ollama";
-  const listUrl = ollama
-    ? target.url.replace(/\/api\/chat\/?$/, "/api/tags")
-    : openAiModelsUrl(target.url);
-
   let res: Response;
   try {
     res = await fetch(listUrl, {
-      headers: key ? { Authorization: `Bearer ${key}` } : {},
+      headers: sendHeaders,
       signal: AbortSignal.timeout(timeoutMs),
     });
+    if ((res.status === 401 || res.status === 403) && usedCmd && target.apiKeyCmd) {
+      const refreshed = await resolveEndpointAuthWithRenewal({}, target, "GET", "", { forceRefresh: true });
+      if (refreshed.ok) {
+        await res.text().catch(() => "");
+        res = await fetch(listUrl, {
+          headers: refreshed.headers,
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      }
+    }
   } catch (err) {
     const errno = causeCode(err);
     if (errno === "ECONNREFUSED" && isLoopbackUrl(target.url)) {
@@ -200,6 +230,9 @@ export async function checkReadiness(
     return { ready: false, why: `${where} did not answer (${errno ?? "no response"})` };
   }
   if (res.status === 401 || res.status === 403) {
+    if (usedCmd) {
+      return { ready: false, why: `${where} rejected the credential from api_key_cmd` };
+    }
     return { ready: false, why: `${where} rejected the key ($${target.apiKeyEnv ?? "none"})` };
   }
   if (!res.ok) return { ready: true };
@@ -246,6 +279,9 @@ export interface EndpointPreset {
   url: string;
   kind: string;
   api_key_env?: string;
+  api_key_cmd?: string;
+  auth_header?: string;
+  auth_scheme?: "bearer" | "raw" | "aws-sigv4";
   provider?: string;
   note: string;
 }
@@ -291,13 +327,62 @@ export const ENDPOINT_PRESETS: Record<string, EndpointPreset> = {
     provider: "mistral",
     note: "Mistral API — MISTRAL_API_KEY (mistral-large-4, mistral-5-flash, codestral)",
   },
+  anthropic: {
+    name: "anthropic",
+    url: "https://api.anthropic.com/v1/chat/completions",
+    kind: "openai",
+    api_key_env: "ANTHROPIC_API_KEY",
+    provider: "anthropic",
+    note: "Anthropic OpenAI-compatible API — ANTHROPIC_API_KEY",
+  },
+  gemini: {
+    name: "gemini",
+    url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    kind: "openai",
+    api_key_env: "GEMINI_API_KEY",
+    provider: "google",
+    note: "Google Gemini OpenAI-compatible API — GEMINI_API_KEY",
+  },
+  deepseek: {
+    name: "deepseek",
+    url: "https://api.deepseek.com/v1/chat/completions",
+    kind: "openai",
+    api_key_env: "DEEPSEEK_API_KEY",
+    provider: "deepseek",
+    note: "DeepSeek API — DEEPSEEK_API_KEY",
+  },
+  xai: {
+    name: "xai",
+    url: "https://api.x.ai/v1/chat/completions",
+    kind: "openai",
+    api_key_env: "XAI_API_KEY",
+    provider: "xai",
+    note: "xAI Grok API — XAI_API_KEY",
+  },
+  kimi: {
+    name: "kimi",
+    url: "https://api.moonshot.ai/v1/chat/completions",
+    kind: "openai",
+    api_key_env: "MOONSHOT_API_KEY",
+    provider: "moonshot",
+    note: "Moonshot Kimi API — MOONSHOT_API_KEY",
+  },
+  zai: {
+    name: "zai",
+    url: "https://api.z.ai/api/paas/v4/chat/completions",
+    kind: "openai",
+    api_key_env: "ZAI_API_KEY",
+    provider: "zai",
+    note: "Z.AI (GLM) API — ZAI_API_KEY",
+  },
   azure: {
     name: "azure",
     url: "https://<resource>.openai.azure.com/openai/v1/responses",
     kind: "openai",
     api_key_env: "AZURE_OPENAI_API_KEY",
+    auth_header: "api-key",
     provider: "azure",
-    note: "Azure OpenAI / AI Foundry — set auth_header = \"api-key\" and resource URL",
+    note: "Azure OpenAI / AI Foundry — uses auth_header = \"api-key\"; set resource URL",
   },
   vertex: {
     name: "vertex",

@@ -197,6 +197,12 @@ export const KEY_HOSTS = [
   "api.openai.com",
   "api.anthropic.com",
   "api.mistral.ai",
+  "api.deepseek.com",
+  "api.x.ai",
+  "api.moonshot.ai",
+  "api.moonshot.cn",
+  "api.z.ai",
+  "open.bigmodel.cn",
   "api.groq.com",
   "api.together.xyz",
   "api.together.ai",
@@ -217,6 +223,12 @@ export const KEY_VAR_HOSTS: Readonly<Record<string, readonly string[]>> = {
   OPENROUTER_API_KEY: ["openrouter.ai"],
   OPENCODE_API_KEY: ["opencode.ai"],
   MISTRAL_API_KEY: ["api.mistral.ai"],
+  DEEPSEEK_API_KEY: ["api.deepseek.com"],
+  XAI_API_KEY: ["api.x.ai"],
+  MOONSHOT_API_KEY: ["api.moonshot.ai", "api.moonshot.cn"],
+  KIMI_API_KEY: ["api.moonshot.ai", "api.moonshot.cn"],
+  ZAI_API_KEY: ["api.z.ai", "open.bigmodel.cn"],
+  ZHIPU_API_KEY: ["open.bigmodel.cn", "api.z.ai"],
   GROQ_API_KEY: ["api.groq.com"],
   TOGETHER_API_KEY: ["api.together.xyz", "api.together.ai"],
   GEMINI_API_KEY: ["generativelanguage.googleapis.com"],
@@ -528,9 +540,13 @@ export function surfaceGrants(config: GnomonConfig): Grant[] {
   for (const [name, ep] of Object.entries(config.config.endpoints ?? {})) {
     const v = str((ep as { api_key_env?: unknown }).api_key_env);
     const cmd = str((ep as { api_key_cmd?: unknown }).api_key_cmd);
+    const refreshCmd = str((ep as { api_key_refresh_cmd?: unknown }).api_key_refresh_cmd);
     const url = str((ep as { url?: unknown }).url);
     if (cmd) {
       add({ key: `keycmd:${name}:${cmd}`, subject: `endpoint ${name}`, grants: `runs \`${cmd}\` to obtain an auth token`, default: "no command runs for credentials" });
+    }
+    if (refreshCmd) {
+      add({ key: `keyrefreshcmd:${name}:${refreshCmd}`, subject: `endpoint ${name}`, grants: `runs \`${refreshCmd}\` to renew an auth token`, default: "no command runs for credentials" });
     }
     if (v && url && !keyHostIsDefault(url, v)) {
       add({ key: `key:${name}:${v}@${hostOf(url)}`, subject: `endpoint ${name}`, grants: `sends $${v} to ${hostOf(url) || url}`, default: "keys go only to known providers" });
@@ -668,6 +684,8 @@ export function clampToDefaults(config: GnomonConfig, floor?: ExecFloor): Gnomon
     const url = str(ep.url);
     // An untrusted surface may never execute an arbitrary token command.
     if (ep.api_key_cmd !== undefined) delete ep.api_key_cmd;
+    if (ep.api_key_refresh_cmd !== undefined) delete ep.api_key_refresh_cmd;
+    if (ep.api_key_cmd_timeout_ms !== undefined) delete ep.api_key_cmd_timeout_ms;
     if (url && !destinationIsDefault(url)) {
       // Closed, not rewritten: nothing is sent there, and a role routed to it
       // stops with a message that names the host (config.ts resolveEndpoint).

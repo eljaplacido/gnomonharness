@@ -19,6 +19,7 @@ import { SourceEntry } from "./session.js";
 // exactly what the turn will see.
 import { loadSkills } from "./skills.js";
 import { harnessBuild } from "./build.js";
+import { resolveEndpointAuthWithRenewal } from "./endpoint_auth.js";
 import { AUTO_WINDOW, rememberedWindow, windowProbes, type ContextSource } from "./context_window.js";
 import { knownHostedWindow } from "./known_windows.js";
 import { COMPLETION_GATE_MODES, auditCompletionGate } from "./completion_gate.js";
@@ -199,6 +200,18 @@ export interface EndpointConfig {
    * in memory (5 min TTL) and stripped by `trust.ts` on untrusted surfaces.
    */
   api_key_cmd?: string;
+  /**
+   * Optional separate renewal command (e.g. `helper ensure`) run via async
+   * single-flight `execFile` on **trusted surfaces only** when `api_key_cmd`
+   * fails pre-HTTP (e.g. near expiry after an approval wait) or returns 401.
+   * Stripped by `trust.ts` on untrusted surfaces.
+   */
+  api_key_refresh_cmd?: string;
+  /**
+   * Optional bounded timeout in ms (`1000..60000`) for `api_key_cmd` (default
+   * 10000) and `api_key_refresh_cmd` (default 30000).
+   */
+  api_key_cmd_timeout_ms?: number;
   /**
    * Custom auth header name (default `"Authorization"`). When set to a header
    * other than `"Authorization"` (e.g. `"api-key"` for Azure OpenAI), the
@@ -1180,6 +1193,16 @@ export interface McpServerDef {
   url?: string;
   /** Optional env var NAME holding a bearer token for HTTP MCP. */
   api_key_env?: string;
+  /** Optional short-lived token command (argv, no shell) for HTTP MCP. */
+  api_key_cmd?: string;
+  /** Optional separate renewal command run on HTTP MCP expiry/401. */
+  api_key_refresh_cmd?: string;
+  /** Optional timeout (ms, 1000..60000) for HTTP MCP auth commands. */
+  api_key_cmd_timeout_ms?: number;
+  /** Optional auth header name for HTTP MCP (e.g. `"api-key"`, `"x-api-key"`). */
+  auth_header?: string;
+  /** Optional auth scheme for HTTP MCP (`"bearer" | "raw" | "aws-sigv4"`). */
+  auth_scheme?: "bearer" | "raw" | "aws-sigv4";
   /** Optional static non-secret headers for HTTP MCP requests. */
   headers?: Record<string, string>;
   /** Optional governance class (`"browser"` or `"computer_use"`). */
@@ -2622,6 +2645,10 @@ export interface RouteTarget {
   apiKeyEnv?: string;
   /** Opt-in short-lived token command (trusted surfaces only). */
   apiKeyCmd?: string;
+  /** Opt-in serialized token-renewal command (trusted surfaces only). */
+  apiKeyRefreshCmd?: string;
+  /** Optional bounded timeout in ms (`1000..60000`) for credential commands. */
+  apiKeyCmdTimeoutMs?: number;
   /** Optional custom auth header name (e.g. `"api-key"` for Azure). */
   authHeader?: string;
   /** Optional auth scheme: `"bearer"` | `"raw"` | `"aws-sigv4"`. */
@@ -3011,6 +3038,8 @@ const ENDPOINT_KEYS = new Set([
   "kind",
   "api_key_env",
   "api_key_cmd",
+  "api_key_refresh_cmd",
+  "api_key_cmd_timeout_ms",
   "auth_header",
   "auth_scheme",
   "aws_region",
@@ -6063,13 +6092,38 @@ function auditGovernance(config: GnomonConfig): SurfaceProblem[] {
  */
 export const PROBE_TIMEOUT_MS = 45000;
 
+function endpointAuthFields(endpoint: EndpointConfig | undefined): {
+  apiKeyCmd?: string;
+  apiKeyRefreshCmd?: string;
+  apiKeyCmdTimeoutMs?: number;
+  authHeader?: string;
+  authScheme?: "bearer" | "raw" | "aws-sigv4";
+  awsRegion?: string;
+  awsService?: string;
+} {
+  if (!endpoint) return {};
+  return {
+    ...(endpoint.api_key_cmd ? { apiKeyCmd: endpoint.api_key_cmd } : {}),
+    ...(endpoint.api_key_refresh_cmd ? { apiKeyRefreshCmd: endpoint.api_key_refresh_cmd } : {}),
+    ...(typeof endpoint.api_key_cmd_timeout_ms === "number" && Number.isFinite(endpoint.api_key_cmd_timeout_ms)
+      ? { apiKeyCmdTimeoutMs: Math.min(60_000, Math.max(1_000, Math.round(endpoint.api_key_cmd_timeout_ms))) }
+      : {}),
+    ...(endpoint.auth_header ? { authHeader: endpoint.auth_header } : {}),
+    ...(endpoint.auth_scheme ? { authScheme: endpoint.auth_scheme } : {}),
+    ...(endpoint.aws_region ? { awsRegion: endpoint.aws_region } : {}),
+    ...(endpoint.aws_service ? { awsService: endpoint.aws_service } : {}),
+  };
+}
+
 export async function probeEndpointAuth(
   endpoint: EndpointConfig,
   model: string,
   timeoutMs = PROBE_TIMEOUT_MS
 ): Promise<{ ok: boolean; status?: number; detail?: string }> {
+  const usesCmd = Boolean(endpoint.api_key_cmd);
+  const usesSigV4 = endpoint.auth_scheme === "aws-sigv4";
   const key = endpoint.api_key_env ? process.env[endpoint.api_key_env] : undefined;
-  if (endpoint.api_key_env && !key) {
+  if (endpoint.api_key_env && !key && !usesCmd && !usesSigV4) {
     return { ok: false, detail: `$${endpoint.api_key_env} is not set` };
   }
 
@@ -6080,22 +6134,53 @@ export async function probeEndpointAuth(
     : responses
       ? { model, input: "hi", max_output_tokens: 16, store: false, stream: true }
       : { model, messages: [{ role: "user", content: "hi" }], max_tokens: 1 };
+  const payload = JSON.stringify(body);
+  const baseHeaders: Record<string, string> = {
+    "Content-Type": "application/json",
+    "User-Agent": harnessBuild(),
+    "x-opencode-session": `gnomon-probe-${process.pid}-${Date.now()}`,
+  };
+  let isAnthropicHost = false;
+  try {
+    isAnthropicHost = new URL(endpoint.url).hostname.toLowerCase() === "api.anthropic.com";
+  } catch {
+    isAnthropicHost = false;
+  }
+  if (isAnthropicHost && endpoint.auth_header?.toLowerCase() === "x-api-key") {
+    baseHeaders["anthropic-version"] = "2023-06-01";
+  }
+  const authTarget = {
+    url: endpoint.url,
+    ...(endpoint.api_key_env ? { apiKeyEnv: endpoint.api_key_env } : {}),
+    ...endpointAuthFields(endpoint),
+  };
 
   try {
-    const res = await fetch(endpoint.url, {
+    const auth = await resolveEndpointAuthWithRenewal(baseHeaders, authTarget, "POST", payload);
+    if (!auth.ok) {
+      return { ok: false, detail: auth.error };
+    }
+    let res = await fetch(endpoint.url, {
       method: "POST",
       // The same client identity a real turn sends (callEndpoint in
       // prompt_loop.ts). Without it opencode's Console Go answers 400
       // MissingSessionID, and the probe reported a working key as a failure.
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": harnessBuild(),
-        "x-opencode-session": `gnomon-probe-${process.pid}-${Date.now()}`,
-        ...(key ? { Authorization: `Bearer ${key}` } : {}),
-      },
-      body: JSON.stringify(body),
+      headers: auth.headers,
+      body: payload,
       signal: AbortSignal.timeout(timeoutMs),
     });
+    if ((res.status === 401 || res.status === 403) && auth.usedCmd && authTarget.apiKeyCmd) {
+      const refreshed = await resolveEndpointAuthWithRenewal(baseHeaders, authTarget, "POST", payload, { forceRefresh: true });
+      if (refreshed.ok) {
+        await res.body?.cancel().catch(() => {});
+        res = await fetch(endpoint.url, {
+          method: "POST",
+          headers: refreshed.headers,
+          body: payload,
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      }
+    }
     if (res.ok) {
       await res.body?.cancel().catch(() => {});
       return { ok: true, status: res.status };
@@ -6519,11 +6604,7 @@ export function routeRole(
     top_p,
     url,
     apiKeyEnv: endpoint.api_key_env,
-    ...(endpoint.api_key_cmd ? { apiKeyCmd: endpoint.api_key_cmd } : {}),
-    ...(endpoint.auth_header ? { authHeader: endpoint.auth_header } : {}),
-    ...(endpoint.auth_scheme ? { authScheme: endpoint.auth_scheme } : {}),
-    ...(endpoint.aws_region ? { awsRegion: endpoint.aws_region } : {}),
-    ...(endpoint.aws_service ? { awsService: endpoint.aws_service } : {}),
+    ...endpointAuthFields(endpoint),
     endpoint: endpointName,
     kind,
     stream: resolveStream(endpoint, "ollama", config.config.defaults?.stream),
@@ -6572,6 +6653,7 @@ export function routeRole(
       top_p,
       url: fbUrl,
       apiKeyEnv: fb.api_key_env ?? fbEndpoint?.api_key_env,
+      ...endpointAuthFields(fbEndpoint),
       endpoint: fbEndpointName,
       kind: fbKind,
       stream: resolveStream(fbEndpoint ?? { url: fb.url }, "openai", config.config.defaults?.stream),
@@ -6614,6 +6696,7 @@ export function routeRole(
       top_p,
       url: escUrl,
       apiKeyEnv: esc.api_key_env ?? escEndpoint?.api_key_env,
+      ...endpointAuthFields(escEndpoint),
       endpoint: escEndpointName,
       kind: escKind,
       stream: resolveStream(escEndpoint ?? { url: esc.url }, "openai", config.config.defaults?.stream),

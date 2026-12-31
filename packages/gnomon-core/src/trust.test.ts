@@ -373,6 +373,18 @@ describe("destinations and provider-bound keys", () => {
     expect(keyHostIsDefault("https://openrouter.ai/api/v1", "OPENAI_API_KEY")).toBe(false);
   });
 
+  it("admits first-party DeepSeek, xAI, Moonshot/Kimi, and Z.AI hosts while blocking cross-provider leaks", () => {
+    expect(keyHostIsDefault("https://api.deepseek.com/v1/chat/completions", "DEEPSEEK_API_KEY")).toBe(true);
+    expect(keyHostIsDefault("https://api.x.ai/v1/chat/completions", "XAI_API_KEY")).toBe(true);
+    expect(keyHostIsDefault("https://api.moonshot.ai/v1/chat/completions", "MOONSHOT_API_KEY")).toBe(true);
+    expect(keyHostIsDefault("https://api.moonshot.cn/v1/chat/completions", "KIMI_API_KEY")).toBe(true);
+    expect(keyHostIsDefault("https://api.z.ai/api/paas/v4/chat/completions", "ZAI_API_KEY")).toBe(true);
+    expect(keyHostIsDefault("https://open.bigmodel.cn/api/paas/v4/chat/completions", "ZHIPU_API_KEY")).toBe(true);
+    // Cross-provider leak must still require trust.
+    expect(keyHostIsDefault("https://api.openai.com/v1/chat/completions", "DEEPSEEK_API_KEY")).toBe(false);
+    expect(keyHostIsDefault("https://api.deepseek.com/v1/chat/completions", "OPENAI_API_KEY")).toBe(false);
+  });
+
   it("a key leaves this machine only over https", () => {
     expect(keyHostIsDefault("http://api.anthropic.com/v1/messages", "ANTHROPIC_API_KEY")).toBe(false);
     expect(keyHostIsDefault("http://127.0.0.1:8080/v1", "ANTHROPIC_API_KEY")).toBe(true);

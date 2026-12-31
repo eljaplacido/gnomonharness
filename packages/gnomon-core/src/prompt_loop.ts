@@ -20,7 +20,7 @@ import { existsSync, readFileSync, writeFileSync, readdirSync, mkdirSync, realpa
 import { readRegular } from "./root_fs.js";
 import { createHash } from "node:crypto";
 import { buildResponsesPayload, classifyStreamBody, isResponsesUrl, openAiModelsUrl, parseOpenAiModelIds, parseResponsesObject, readResponsesStream } from "./openai_responses.js";
-import { applyEndpointAuthHeaders } from "./endpoint_auth.js";
+import { applyEndpointAuthHeaders, resolveEndpointAuthWithRenewal } from "./endpoint_auth.js";
 import { gnomonDataDir } from "./credentials.js";
 import { sayOnce, noticeKey, isAttention } from "./startup_notes.js";
 import { plain as stripAnsi } from "./width.js";
@@ -2764,7 +2764,9 @@ async function callEndpointOnce(
     let sendHeaders = headers;
     let usedAuthCmd = false;
     if (needsAuthCmd || needsSigV4 || target.authHeader || target.authScheme) {
-      const auth = applyEndpointAuthHeaders(headers, target, "POST", body);
+      const auth = needsAuthCmd
+        ? await resolveEndpointAuthWithRenewal(headers, target, "POST", body)
+        : applyEndpointAuthHeaders(headers, target, "POST", body);
       if (!auth.ok) {
         return { content: auth.error, code: 10, toolCalls: [] };
       }
@@ -2779,9 +2781,10 @@ async function callEndpointOnce(
       // No undici timeouts of its own: the clocks above are the only ones.
       ...(dispatcher ? { dispatcher } : {}),
     } as RequestInit);
-    // One-time token refresh if a short-lived api_key_cmd token expired mid-session.
+    // One-time token refresh (and optional api_key_refresh_cmd) if a short-lived
+    // api_key_cmd token expired mid-session or across a long approval wait.
     if (res.status === 401 && usedAuthCmd && target.apiKeyCmd) {
-      const refreshed = applyEndpointAuthHeaders(headers, target, "POST", body, { forceRefresh: true });
+      const refreshed = await resolveEndpointAuthWithRenewal(headers, target, "POST", body, { forceRefresh: true });
       if (refreshed.ok) {
         await res.text().catch(() => "");
         res = await fetch(target.url, {
@@ -2850,8 +2853,20 @@ async function callEndpointOnce(
       const authHint =
         res.status === 401 || res.status === 403
           ? `\n\n` +
-            (target.apiKeyEnv
+            (target.authScheme === "aws-sigv4"
+              ? `AWS SigV4 signed this request` +
+                (target.endpoint ? ` (endpoint "${target.endpoint}")` : "") +
+                `, so AWS rejected the credentials or region. Check AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN, and aws_region (or AWS_REGION).`
+              : target.apiKeyCmd
+              ? `The credential came from api_key_cmd` +
+                (target.endpoint ? ` (endpoint "${target.endpoint}")` : "") +
+                `, so the provider rejected it (expired, revoked, or wrong account). ` +
+                (target.apiKeyRefreshCmd
+                  ? `Renewal via api_key_refresh_cmd was attempted; re-authenticate your credential helper.`
+                  : `Refresh or re-authenticate your credential helper (or declare api_key_refresh_cmd in .gnomon/config.toml).`)
+              : target.apiKeyEnv
               ? `The key came from $${target.apiKeyEnv}` +
+                (target.authHeader ? ` via header "${target.authHeader}"` : "") +
                 (target.endpoint ? ` (endpoint "${target.endpoint}")` : "") +
                 `, so it is set but the provider rejected it — wrong key, wrong ` +
                 `account, or expired. Replace it with: gnomon key set ` +
@@ -4603,14 +4618,27 @@ export function printEndpoints(
       if (row.escalation.length > 0) console.log(`      escalation for: ${row.escalation.join(", ")}`);
     }
 
-    if (ep.api_key_env) {
+    if (ep.auth_scheme === "aws-sigv4") {
+      const awsOk = Boolean(process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY && (ep.aws_region ?? process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION));
+      if (!awsOk) {
+        console.log(
+          paint(ui, "yellow", `      auth: aws-sigv4 — missing AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, or aws_region/AWS_REGION`)
+        );
+      } else {
+        console.log(`      auth: aws-sigv4 (${ep.aws_region ?? process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION})${probes ? "" : " (untested)"}`);
+      }
+    } else if (ep.api_key_cmd) {
+      const refreshNote = ep.api_key_refresh_cmd ? " (+ api_key_refresh_cmd)" : "";
+      console.log(`      auth: api_key_cmd${refreshNote}${probes ? "" : " (untested)"}`);
+    } else if (ep.api_key_env) {
       const set = Boolean(process.env[ep.api_key_env]);
       if (!set) {
         console.log(
           paint(ui, "yellow", `      key: $${ep.api_key_env} — NOT SET — run: gnomon key set ${name}`)
         );
       } else {
-        console.log(`      key: $${ep.api_key_env} — set${probes ? "" : " (untested)"}`);
+        const hdr = ep.auth_header ? ` [${ep.auth_header}]` : "";
+        console.log(`      key: $${ep.api_key_env}${hdr} — set${probes ? "" : " (untested)"}`);
       }
     }
 
@@ -4648,9 +4676,13 @@ export function printEndpoints(
         paint(ui, "red", `      ✗ ${status}${(probe.detail ?? "no response").replace(/\s+/g, " ").slice(0, 160)}`)
       );
       if (probe.status === 401 || probe.status === 403) {
-        console.log(
-          paint(ui, "gray", `      → the key is rejected for inference. Replace it: gnomon key set ${name}`)
-        );
+        const hint =
+          ep.auth_scheme === "aws-sigv4"
+            ? `      → AWS SigV4 credentials or region rejected. Check AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN, and aws_region.`
+            : ep.api_key_cmd
+              ? `      → api_key_cmd credential rejected. Refresh or re-authenticate your credential helper${ep.api_key_refresh_cmd ? " (api_key_refresh_cmd was attempted)" : ""}.`
+              : `      → the key is rejected for inference. Replace it: gnomon key set ${name}`;
+        console.log(paint(ui, "gray", hint));
       } else if (probe.status === 404 || probe.status === 400) {
         console.log(
           paint(ui, "gray", `      → "${row.probeModel}" may not be a tag this endpoint serves. /models lists them.`)
@@ -4693,8 +4725,8 @@ export function cacheMissNotice(model: string, reusable: number, columns: number
   const lead = "  [endpoint] ";
   const text =
     `${model} reported 0 cached prompt tokens on a request that only appended to the one before ` +
-    `(${reusable} tokens were there to reuse) — a prefix-cache miss, so the whole prompt was ` +
-    `prefilled again. Said once this session; counters.prefix_cache_misses counts every one.`;
+    `(${reusable} tokens were there to reuse) — a prefix-cache miss by provider telemetry ` +
+    `(does not guarantee extra billing). Said once this session; counters.prefix_cache_misses counts every one.`;
   return wordWrap(text, Math.max(8, columns - lead.length - 1)).map((r, i) => (i === 0 ? lead : " ".repeat(lead.length)) + r);
 }
 
@@ -11577,7 +11609,14 @@ async function agenticTurn(
                 top_p: 1,
                 ...(sideEp.api_key_env ? { apiKeyEnv: sideEp.api_key_env } : {}),
                 ...(sideEp.api_key_cmd ? { apiKeyCmd: sideEp.api_key_cmd } : {}),
+                ...(sideEp.api_key_refresh_cmd ? { apiKeyRefreshCmd: sideEp.api_key_refresh_cmd } : {}),
+                ...(typeof sideEp.api_key_cmd_timeout_ms === "number" && Number.isFinite(sideEp.api_key_cmd_timeout_ms)
+                  ? { apiKeyCmdTimeoutMs: Math.min(60_000, Math.max(1_000, Math.round(sideEp.api_key_cmd_timeout_ms))) }
+                  : {}),
                 ...(sideEp.auth_header ? { authHeader: sideEp.auth_header } : {}),
+                ...(sideEp.auth_scheme ? { authScheme: sideEp.auth_scheme } : {}),
+                ...(sideEp.aws_region ? { awsRegion: sideEp.aws_region } : {}),
+                ...(sideEp.aws_service ? { awsService: sideEp.aws_service } : {}),
                 cachePriority: "ephemeral",
                 agentPhase: "verify",
               }
@@ -12149,8 +12188,10 @@ export async function listModels(config: GnomonConfig): Promise<EndpointModels[]
         ? ep.url.replace(/\/api\/chat\/?$/, "/api/tags")
         : openAiModelsUrl(ep.url);
 
+    const usesCmd = Boolean(ep.api_key_cmd);
+    const usesSigV4 = ep.auth_scheme === "aws-sigv4";
     const key = ep.api_key_env ? process.env[ep.api_key_env] : undefined;
-    if (ep.api_key_env && !key) {
+    if (ep.api_key_env && !key && !usesCmd && !usesSigV4) {
       out.push({
         endpoint: name,
         url: listUrl,
@@ -12160,11 +12201,49 @@ export async function listModels(config: GnomonConfig): Promise<EndpointModels[]
       continue;
     }
 
+    const baseHeaders: Record<string, string> = {};
     try {
-      const res = await fetch(listUrl, {
-        headers: key ? { Authorization: `Bearer ${key}` } : {},
+      if (new URL(listUrl).hostname.toLowerCase() === "api.anthropic.com" && ep.auth_header?.toLowerCase() === "x-api-key") {
+        baseHeaders["anthropic-version"] = "2023-06-01";
+      }
+    } catch {
+      /* ignore invalid URL */
+    }
+    const authTarget = {
+      endpoint: name,
+      url: listUrl,
+      ...(ep.api_key_env ? { apiKeyEnv: ep.api_key_env } : {}),
+      ...(ep.api_key_cmd ? { apiKeyCmd: ep.api_key_cmd } : {}),
+      ...(ep.api_key_refresh_cmd ? { apiKeyRefreshCmd: ep.api_key_refresh_cmd } : {}),
+      ...(typeof ep.api_key_cmd_timeout_ms === "number" && Number.isFinite(ep.api_key_cmd_timeout_ms)
+        ? { apiKeyCmdTimeoutMs: Math.min(60_000, Math.max(1_000, Math.round(ep.api_key_cmd_timeout_ms))) }
+        : {}),
+      ...(ep.auth_header ? { authHeader: ep.auth_header } : {}),
+      ...(ep.auth_scheme ? { authScheme: ep.auth_scheme } : {}),
+      ...(ep.aws_region ? { awsRegion: ep.aws_region } : {}),
+      ...(ep.aws_service ? { awsService: ep.aws_service } : {}),
+    };
+
+    try {
+      const auth = await resolveEndpointAuthWithRenewal(baseHeaders, authTarget, "GET", "");
+      if (!auth.ok) {
+        out.push({ endpoint: name, url: listUrl, models: [], problem: auth.error });
+        continue;
+      }
+      let res = await fetch(listUrl, {
+        headers: auth.headers,
         signal: AbortSignal.timeout(8000),
       });
+      if ((res.status === 401 || res.status === 403) && auth.usedCmd && authTarget.apiKeyCmd) {
+        const refreshed = await resolveEndpointAuthWithRenewal(baseHeaders, authTarget, "GET", "", { forceRefresh: true });
+        if (refreshed.ok) {
+          await res.body?.cancel().catch(() => {});
+          res = await fetch(listUrl, {
+            headers: refreshed.headers,
+            signal: AbortSignal.timeout(8000),
+          });
+        }
+      }
       if (!res.ok) {
         out.push({
           endpoint: name,
@@ -14519,7 +14598,18 @@ export function chooseAdaptiveEffort(
 export function setEndpointBlock(
   text: string,
   name: string,
-  fields: { url: string; kind: string; api_key_env?: string; provider?: string; steer_role?: string; reasoning_effort?: string }
+  fields: {
+    url: string;
+    kind: string;
+    api_key_env?: string;
+    api_key_cmd?: string;
+    api_key_refresh_cmd?: string;
+    auth_header?: string;
+    auth_scheme?: "bearer" | "raw" | "aws-sigv4";
+    provider?: string;
+    steer_role?: string;
+    reasoning_effort?: string;
+  }
 ): string {
   const lines = text.split("\n");
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -14527,6 +14617,10 @@ export function setEndpointBlock(
 
   const body = [`url = "${fields.url}"`, `kind = "${fields.kind}"`];
   if (fields.api_key_env) body.push(`api_key_env = "${fields.api_key_env}"`);
+  if (fields.api_key_cmd) body.push(`api_key_cmd = "${fields.api_key_cmd}"`);
+  if (fields.api_key_refresh_cmd) body.push(`api_key_refresh_cmd = "${fields.api_key_refresh_cmd}"`);
+  if (fields.auth_header) body.push(`auth_header = "${fields.auth_header}"`);
+  if (fields.auth_scheme) body.push(`auth_scheme = "${fields.auth_scheme}"`);
   if (fields.provider) body.push(`provider = "${fields.provider}"`);
   if (fields.steer_role) body.push(`steer_role = "${fields.steer_role}"`);
   if (fields.reasoning_effort) body.push(`reasoning_effort = "${fields.reasoning_effort}"`);
@@ -15859,6 +15953,10 @@ export function processCommand(cmd: string, state: PromptState): boolean {
         `  estimated tokens   ~${built.tokens} / ${ctx.max_context_tokens}` +
           `  (${ctx.reserve_output} reserved for the reply)`
       );
+      const endpointWin = currentTarget(state)?.contextTokens;
+      if (endpointWin && endpointWin !== ctx.max_context_tokens) {
+        console.log(`  endpoint window    ${endpointWin} tok (policy budget differs)`);
+      }
       const folded = state.exchanges.filter((e) => e.folded).length;
       if (folded > 0 || state.summary) {
         console.log(`  turns folded       ${folded} (in the summary)`);
@@ -17784,13 +17882,19 @@ export async function runPromptLoop(
           // A rule above the prompt; nothing is drawn beside or below the input
           // line, because readline's refresh would erase it.
           const r = routeRole(config, state.currentRole);
-          const last = state.exchanges[state.exchanges.length - 1];
-          const win = r.target.contextTokens;
+          const ctx = resolveContext(config, r.target);
+          const win = ctx.max_context_tokens;
+          const estTokens =
+            state.exchanges.length > 0
+              ? buildMessages(state, config.system.content ?? "", "", r.target).tokens
+              : undefined;
           console.log(
             statusRule(boxP, {
               role: state.currentRole,
               model: r.model,
-              ctxPct: last?.context_tokens !== undefined && win ? (last.context_tokens / win) * 100 : undefined,
+              ctxPct: estTokens !== undefined && win > 0 ? (estTokens / win) * 100 : undefined,
+              ctxTokens: estTokens,
+              ctxWindow: estTokens !== undefined && win > 0 ? win : undefined,
               branch: branchOf(workRootOf(config)),
             })
           );

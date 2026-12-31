@@ -335,7 +335,15 @@ export function resolveCloudEndpoint(value: string, configText: string | undefin
   const preset = ENDPOINT_PRESETS[value] ?? Object.entries(ENDPOINT_PRESETS).find(([, p]) => p.url === value)?.[1];
   const presetKey = Object.entries(ENDPOINT_PRESETS).find(([, p]) => p === preset)?.[0];
   if (preset && presetKey !== "ollama") {
-    const block: EndpointBlock = { url: preset.url, kind: preset.kind, ...(preset.api_key_env ? { api_key_env: preset.api_key_env } : {}), ...(preset.provider ? { provider: preset.provider } : {}) };
+    const block: EndpointBlock = {
+      url: preset.url,
+      kind: preset.kind,
+      ...(preset.api_key_env ? { api_key_env: preset.api_key_env } : {}),
+      ...(preset.api_key_cmd ? { api_key_cmd: preset.api_key_cmd } : {}),
+      ...(preset.auth_header ? { auth_header: preset.auth_header } : {}),
+      ...(preset.auth_scheme ? { auth_scheme: preset.auth_scheme } : {}),
+      ...(preset.provider ? { provider: preset.provider } : {}),
+    };
     const existing = Object.entries(declared).find(([, u]) => u === preset.url);
     return { name: existing?.[0] ?? preset.name, block, declared: Boolean(existing), preset: presetKey };
   }
@@ -362,10 +370,21 @@ function configTextEndpoints(configText: string | undefined): Record<string, End
     const start = lines.findIndex((l) => l.trim() === `[endpoints.${name}]`);
     const block: Record<string, string> = {};
     for (let i = start + 1; i < lines.length && !/^\s*\[/.test(lines[i]!); i++) {
-      const m = lines[i]!.match(/^\s*(url|kind|api_key_env|provider)\s*=\s*"([^"]*)"/);
+      const m = lines[i]!.match(/^\s*(url|kind|api_key_env|api_key_cmd|api_key_refresh_cmd|auth_header|auth_scheme|provider)\s*=\s*"([^"]*)"/);
       if (m) block[m[1]!] = m[2]!;
     }
-    out[name] = { url: block.url ?? all[name]!, kind: block.kind ?? (/\/api\/chat/.test(all[name]!) ? "ollama" : "openai"), ...(block.api_key_env ? { api_key_env: block.api_key_env } : {}), ...(block.provider ? { provider: block.provider } : {}) };
+    out[name] = {
+      url: block.url ?? all[name]!,
+      kind: block.kind ?? (/\/api\/chat/.test(all[name]!) ? "ollama" : "openai"),
+      ...(block.api_key_env ? { api_key_env: block.api_key_env } : {}),
+      ...(block.api_key_cmd ? { api_key_cmd: block.api_key_cmd } : {}),
+      ...(block.api_key_refresh_cmd ? { api_key_refresh_cmd: block.api_key_refresh_cmd } : {}),
+      ...(block.auth_header ? { auth_header: block.auth_header } : {}),
+      ...(block.auth_scheme === "bearer" || block.auth_scheme === "raw" || block.auth_scheme === "aws-sigv4"
+        ? { auth_scheme: block.auth_scheme }
+        : {}),
+      ...(block.provider ? { provider: block.provider } : {}),
+    };
   }
   return out;
 }

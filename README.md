@@ -127,8 +127,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5747 TypeScript tests (4626 core, 1095 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5870 total**, verified against the
+> **Status: working, pre-1.0.** 5757 TypeScript tests (4633 core, 1098 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5880 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
