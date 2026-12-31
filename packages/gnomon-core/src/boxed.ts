@@ -291,8 +291,15 @@ export interface StatusInfo {
   role: string;
   model?: string;
   ctxPct?: number;
+  ctxTokens?: number;
+  ctxWindow?: number;
   cost?: string;
   branch?: string;
+}
+
+function fmtCompactTok(n: number): string {
+  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k`;
+  return `${Math.max(0, Math.round(n))}`;
 }
 
 /** The status rule printed before each prompt. Only the values the loop has. */
@@ -301,7 +308,14 @@ export function statusRule(ctx: BoxCtx, s: StatusInfo): string {
   const d = ` ${dot(ctx)} `;
   const left = [s.role, s.model].filter(Boolean) as string[];
   const right: string[] = [];
-  if (s.ctxPct !== undefined) right.push(`ctx ${Math.max(0, Math.min(999, Math.round(s.ctxPct)))}%`);
+  if (s.ctxPct !== undefined) {
+    const pct = `ctx ${Math.max(0, Math.min(999, Math.round(s.ctxPct)))}%`;
+    if (s.ctxTokens !== undefined && s.ctxWindow !== undefined && s.ctxWindow > 0 && ctx.columns >= 72) {
+      right.push(`${pct} (~${fmtCompactTok(s.ctxTokens)}/${fmtCompactTok(s.ctxWindow)})`);
+    } else {
+      right.push(pct);
+    }
+  }
   if (s.cost) right.push(s.cost);
   if (s.branch) right.push(s.branch);
   const rightRaw = right.join(d);

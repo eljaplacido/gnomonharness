@@ -32,6 +32,8 @@ interface PinnedEndpoint {
   url: unknown;
   api_key_env: unknown;
   api_key_cmd: unknown;
+  api_key_refresh_cmd: unknown;
+  api_key_cmd_timeout_ms: unknown;
   auth_header: unknown;
   auth_scheme: unknown;
   aws_region: unknown;
@@ -122,6 +124,8 @@ export function pinCredentials(config: GnomonConfig): CredentialPin {
       url?: unknown;
       api_key_env?: unknown;
       api_key_cmd?: unknown;
+      api_key_refresh_cmd?: unknown;
+      api_key_cmd_timeout_ms?: unknown;
       auth_header?: unknown;
       auth_scheme?: unknown;
       aws_region?: unknown;
@@ -131,6 +135,8 @@ export function pinCredentials(config: GnomonConfig): CredentialPin {
       url: e?.url,
       api_key_env: e?.api_key_env,
       api_key_cmd: e?.api_key_cmd,
+      api_key_refresh_cmd: e?.api_key_refresh_cmd,
+      api_key_cmd_timeout_ms: e?.api_key_cmd_timeout_ms,
       auth_header: e?.auth_header,
       auth_scheme: e?.auth_scheme,
       aws_region: e?.aws_region,
@@ -184,7 +190,7 @@ export function holdCredentials(pin: CredentialPin, fresh: GnomonConfig): { conf
       held.push(`a new endpoint "${name}"`);
       continue;
     }
-    for (const field of ["url", "api_key_env", "api_key_cmd", "auth_header", "auth_scheme", "aws_region", "aws_service"] as const) {
+    for (const field of ["url", "api_key_env", "api_key_cmd", "api_key_refresh_cmd", "api_key_cmd_timeout_ms", "auth_header", "auth_scheme", "aws_region", "aws_service"] as const) {
       if (!same(ep[field], was[field])) {
         held.push(`endpoints.${name}.${field} = ${JSON.stringify(ep[field])} (pinned: ${JSON.stringify(was[field])})`);
         if (was[field] === undefined) delete ep[field];

@@ -397,3 +397,13 @@ describe("tinted panels ([ui] panels = tinted)", () => {
     expect(visibleWidth(panelHeader(tinted(80), { role: "build", model: "m" }))).toBe(79);
   });
 });
+
+describe("statusRule context ratio display", () => {
+  it("shows compact tokens/window alongside ctx % when width allows, keeping bare % otherwise", () => {
+    const wide = plain(statusRule(ctxOf(100), { role: "implement", model: "gpt-test", ctxPct: 2, ctxTokens: 5400, ctxWindow: 272000 }));
+    expect(wide).toContain("ctx 2% (~5.4k/272k)");
+    const narrow = plain(statusRule(ctxOf(64), { role: "implement", model: "gpt-test", ctxPct: 2, ctxTokens: 5400, ctxWindow: 272000 }));
+    expect(narrow).toContain("ctx 2%");
+    expect(narrow).not.toContain("272k");
+  });
+});
