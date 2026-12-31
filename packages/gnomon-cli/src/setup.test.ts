@@ -297,4 +297,54 @@ describe("gnomon endpoint add --preset ollama", () => {
       server.close();
     }
   });
+
+  it("exposes first-party presets for major families and sets Azure auth_header", async () => {
+    const { ENDPOINT_PRESETS } = await import("./setup.js");
+    expect(ENDPOINT_PRESETS.azure?.auth_header).toBe("api-key");
+    expect(ENDPOINT_PRESETS.anthropic?.api_key_env).toBe("ANTHROPIC_API_KEY");
+    expect(ENDPOINT_PRESETS.gemini?.api_key_env).toBe("GEMINI_API_KEY");
+    expect(ENDPOINT_PRESETS.deepseek?.api_key_env).toBe("DEEPSEEK_API_KEY");
+    expect(ENDPOINT_PRESETS.xai?.api_key_env).toBe("XAI_API_KEY");
+    expect(ENDPOINT_PRESETS.kimi?.api_key_env).toBe("MOONSHOT_API_KEY");
+    expect(ENDPOINT_PRESETS.zai?.api_key_env).toBe("ZAI_API_KEY");
+  });
+
+  it("cloudKeyRefusal refuses untrusted api_key_cmd and aws-sigv4 endpoints", async () => {
+    const { cloudKeyRefusal } = await import("./dashboard_chat.js");
+    const root = project("http://127.0.0.1:11434", "placeholder:1b");
+    writeFileSync(
+      join(root, ".gnomon", "config.toml"),
+      readFileSync(join(root, ".gnomon", "config.toml"), "utf-8") +
+        `\n[endpoints.sub]\nurl = "https://api.openai.com/v1/responses"\nkind = "openai"\napi_key_cmd = "helper get"\n`,
+      "utf-8"
+    );
+    const cfg = loadConfig(root);
+    const trustPath = join(root, "empty-trust.json");
+    const baseEp = {
+      role: "implement",
+      endpoint: "sub",
+      model: "m",
+      url: "https://api.openai.com/v1/responses",
+      local: false,
+      source: "role" as const,
+      target: {
+        url: "https://api.openai.com/v1/responses",
+        model: "m",
+        temperature: 0,
+        top_p: 1,
+        apiKeyCmd: "helper get",
+      },
+    };
+    expect(cloudKeyRefusal(cfg, baseEp, trustPath)).toMatch(/api_key_cmd/);
+    expect(
+      cloudKeyRefusal(
+        cfg,
+        {
+          ...baseEp,
+          target: { url: "https://bedrock-mantle.eu-north-1.api.aws/v1/chat/completions", model: "m", temperature: 0, top_p: 1, authScheme: "aws-sigv4" },
+        },
+        trustPath
+      )
+    ).toMatch(/aws-sigv4/);
+  });
 });

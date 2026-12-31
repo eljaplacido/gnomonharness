@@ -32,6 +32,10 @@ export interface EndpointBlock {
   url: string;
   kind: string;
   api_key_env?: string;
+  api_key_cmd?: string;
+  api_key_refresh_cmd?: string;
+  auth_header?: string;
+  auth_scheme?: "bearer" | "raw" | "aws-sigv4";
   provider?: string;
   steer_role?: string;
   reasoning_effort?: string;

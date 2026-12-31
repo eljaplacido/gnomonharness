@@ -855,8 +855,17 @@ async function cmdEndpoint(args: CliArgs): Promise<void> {
   // "ANTHROPIC_API_KEY" is listed as declared but asked nothing with the key
   // (docs/CONTRACTS.md §8). `add` writes the URL the user typed or chose.
   const { config: reach, trusted } = preSessionSurface(config, trustOptions(args));
-  const keyHeld = (ep: { url: string; api_key_env?: string }): boolean =>
-    Boolean(ep.api_key_env) && !trusted && !keyHostIsDefault(ep.url, ep.api_key_env);
+  const keyHeld = (ep: { url: string; api_key_env?: string; api_key_cmd?: string; api_key_refresh_cmd?: string; auth_scheme?: string }): boolean => {
+    if (trusted) return false;
+    if (ep.api_key_cmd || ep.api_key_refresh_cmd || ep.auth_scheme === "aws-sigv4") return true;
+    return Boolean(ep.api_key_env) && !keyHostIsDefault(ep.url, ep.api_key_env);
+  };
+  const authHeldWhy = (ep: { url: string; api_key_env?: string; api_key_cmd?: string; api_key_refresh_cmd?: string; auth_scheme?: string }): string =>
+    ep.api_key_cmd || ep.api_key_refresh_cmd
+      ? `uses api_key_cmd; run \`gnomon trust\` before running credential helpers`
+      : ep.auth_scheme === "aws-sigv4"
+        ? `uses aws-sigv4; run \`gnomon trust\` before signing with host AWS credentials`
+        : withheldWhy({ env: ep.api_key_env!, host: hostName(ep.url) });
   // Keyless too: a surface's endpoint at a public host that is not a known
   // provider is not contacted before the trust step has accepted it -- a
   // probe would already send that host the model id and a prompt.
@@ -875,7 +884,7 @@ async function cmdEndpoint(args: CliArgs): Promise<void> {
     const rows = describeEndpoints(config);
     printEndpoints(rows, resolveUi(config), null, modelChecks, config.profile);
     for (const r of rows.filter((r) => keyHeld(r.endpoint))) {
-      console.log(`  ${r.name}: ${withheldWhy({ env: r.endpoint.api_key_env!, host: hostName(r.endpoint.url) })}.`);
+      console.log(`  ${r.name}: ${authHeldWhy(r.endpoint)}.`);
     }
     for (const r of rows.filter((r) => !keyHeld(r.endpoint) && destHeld(r.endpoint))) {
       console.log(`  ${r.name}: not contacted — ${destWhy(r.endpoint)}.`);
@@ -918,7 +927,7 @@ async function cmdEndpoint(args: CliArgs): Promise<void> {
     printEndpoints(rows, resolveUi(config), probes, modelChecks, config.profile);
     for (const n of withheld) {
       const ep = rows.find((r) => r.name === n)!.endpoint;
-      console.log(`  ${n}: NOT TESTED — ${keyHeld(ep) ? withheldWhy({ env: ep.api_key_env!, host: hostName(ep.url) }) : destWhy(ep)}.`);
+      console.log(`  ${n}: NOT TESTED — ${keyHeld(ep) ? authHeldWhy(ep) : destWhy(ep)}.`);
     }
     // An endpoint with no role routed to it has no model to ask for, and was
     // skipped without a word — `gnomon endpoint test go` printed the listing
@@ -1072,7 +1081,15 @@ async function endpointAdd(
     }
   }
 
-  const endpoint = { url, kind: kind as "openai" | "ollama", api_key_env: keyEnv, provider };
+  const endpoint = {
+    url,
+    kind: kind as "openai" | "ollama",
+    api_key_env: keyEnv,
+    ...(preset?.api_key_cmd ? { api_key_cmd: preset.api_key_cmd } : {}),
+    ...(preset?.auth_header ? { auth_header: preset.auth_header } : {}),
+    ...(preset?.auth_scheme ? { auth_scheme: preset.auth_scheme } : {}),
+    provider,
+  };
 
   // ── 4. Which model, from what the endpoint actually offers ───────────────
   let model = args.flags.model;
@@ -1164,10 +1181,14 @@ async function endpointAdd(
     console.error(`\n  ✗ ${probe.status ?? ""} ${(probe.detail ?? "no response").slice(0, 300)}`);
     if (probe.status === 401 || probe.status === 403) {
       console.error(
-        `\n  The key is rejected for inference. Note that a model listing is not a\n` +
-          `  test of a key — opencode.ai serves one to no key at all — so a working\n` +
-          `  /models is not evidence here.\n` +
-          `  Get a fresh key and run: gnomon key set ${keyEnv ?? name}`
+        endpoint.auth_scheme === "aws-sigv4"
+          ? `\n  AWS SigV4 rejected the request. Check AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,\n  AWS_SESSION_TOKEN, and aws_region (or AWS_REGION).`
+          : endpoint.api_key_cmd
+            ? `\n  The api_key_cmd credential was rejected. Refresh or re-authenticate your helper.`
+            : `\n  The key is rejected for inference. Note that a model listing is not a\n` +
+              `  test of a key — opencode.ai serves one to no key at all — so a working\n` +
+              `  /models is not evidence here.\n` +
+              `  Get a fresh key and run: gnomon key set ${keyEnv ?? name}`
       );
     } else if (probe.status === 404 || probe.status === 400) {
       if (modelWasChosenForYou) {
@@ -1191,7 +1212,18 @@ async function endpointAdd(
   // ── 6. Write the surface ─────────────────────────────────────────────────
   const configPath = join(config.gnomonDir, "config.toml");
   const before = readFileSync(configPath, "utf-8");
-  writeFileSync(configPath, setEndpointBlock(before, name, { url, kind, api_key_env: keyEnv, provider }));
+  writeFileSync(
+    configPath,
+    setEndpointBlock(before, name, {
+      url,
+      kind,
+      api_key_env: keyEnv,
+      ...(preset?.api_key_cmd ? { api_key_cmd: preset.api_key_cmd } : {}),
+      ...(preset?.auth_header ? { auth_header: preset.auth_header } : {}),
+      ...(preset?.auth_scheme ? { auth_scheme: preset.auth_scheme } : {}),
+      provider,
+    })
+  );
   console.log(`\n  ✓ .gnomon/config.toml — [endpoints.${name}]`);
 
   // ── 7. Point roles at it ─────────────────────────────────────────────────

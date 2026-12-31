@@ -22,6 +22,7 @@ import { existsSync } from "node:fs";
 import { win32 as win32Path } from "node:path";
 import type { McpServerDef } from "./config.js";
 import { recordDegradation, type DegradationSink } from "./degradation.js";
+import { resolveEndpointAuthWithRenewal } from "./endpoint_auth.js";
 import { AGENT_SESSION_ENV } from "./tools.js";
 
 /**
@@ -517,9 +518,6 @@ class HttpMcpConnection {
       "Content-Type": "application/json",
       "Accept": "application/json, text/event-stream",
     };
-    if (this.def.api_key_env && process.env[this.def.api_key_env]) {
-      h["Authorization"] = `Bearer ${process.env[this.def.api_key_env]}`;
-    }
     if (this.sessionId) h["Mcp-Session-Id"] = this.sessionId;
     return h;
   }
@@ -529,13 +527,41 @@ class HttpMcpConnection {
     const id = this.nextId++;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    const body = JSON.stringify({ jsonrpc: "2.0", id, method, params });
+    const baseHeaders = this.headers();
+    const authTarget = {
+      endpoint: `mcp:${this.name}`,
+      url: this.endpoint.toString(),
+      ...(this.def.api_key_env ? { apiKeyEnv: this.def.api_key_env } : {}),
+      ...(this.def.api_key_cmd ? { apiKeyCmd: this.def.api_key_cmd } : {}),
+      ...(this.def.api_key_refresh_cmd ? { apiKeyRefreshCmd: this.def.api_key_refresh_cmd } : {}),
+      ...(typeof this.def.api_key_cmd_timeout_ms === "number" && Number.isFinite(this.def.api_key_cmd_timeout_ms)
+        ? { apiKeyCmdTimeoutMs: Math.min(60_000, Math.max(1_000, Math.round(this.def.api_key_cmd_timeout_ms))) }
+        : {}),
+      ...(this.def.auth_header ? { authHeader: this.def.auth_header } : {}),
+      ...(this.def.auth_scheme ? { authScheme: this.def.auth_scheme } : {}),
+    };
     try {
-      const resp = await fetch(this.endpoint.toString(), {
+      const auth = await resolveEndpointAuthWithRenewal(baseHeaders, authTarget, "POST", body);
+      if (!auth.ok) throw new Error(auth.error);
+      let resp = await fetch(this.endpoint.toString(), {
         method: "POST",
-        headers: this.headers(),
-        body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+        headers: auth.headers,
+        body,
         signal: ctrl.signal,
       });
+      if ((resp.status === 401 || resp.status === 403) && auth.usedCmd && authTarget.apiKeyCmd) {
+        const refreshed = await resolveEndpointAuthWithRenewal(baseHeaders, authTarget, "POST", body, { forceRefresh: true });
+        if (refreshed.ok) {
+          await resp.body?.cancel().catch(() => {});
+          resp = await fetch(this.endpoint.toString(), {
+            method: "POST",
+            headers: refreshed.headers,
+            body,
+            signal: ctrl.signal,
+          });
+        }
+      }
       const sid = resp.headers.get("mcp-session-id");
       if (sid) this.sessionId = sid;
       if (!resp.ok) {

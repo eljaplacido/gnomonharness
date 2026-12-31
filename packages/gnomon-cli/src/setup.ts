@@ -279,6 +279,9 @@ export interface EndpointPreset {
   url: string;
   kind: string;
   api_key_env?: string;
+  api_key_cmd?: string;
+  auth_header?: string;
+  auth_scheme?: "bearer" | "raw" | "aws-sigv4";
   provider?: string;
   note: string;
 }
@@ -324,13 +327,62 @@ export const ENDPOINT_PRESETS: Record<string, EndpointPreset> = {
     provider: "mistral",
     note: "Mistral API — MISTRAL_API_KEY (mistral-large-4, mistral-5-flash, codestral)",
   },
+  anthropic: {
+    name: "anthropic",
+    url: "https://api.anthropic.com/v1/chat/completions",
+    kind: "openai",
+    api_key_env: "ANTHROPIC_API_KEY",
+    provider: "anthropic",
+    note: "Anthropic OpenAI-compatible API — ANTHROPIC_API_KEY",
+  },
+  gemini: {
+    name: "gemini",
+    url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    kind: "openai",
+    api_key_env: "GEMINI_API_KEY",
+    provider: "google",
+    note: "Google Gemini OpenAI-compatible API — GEMINI_API_KEY",
+  },
+  deepseek: {
+    name: "deepseek",
+    url: "https://api.deepseek.com/v1/chat/completions",
+    kind: "openai",
+    api_key_env: "DEEPSEEK_API_KEY",
+    provider: "deepseek",
+    note: "DeepSeek API — DEEPSEEK_API_KEY",
+  },
+  xai: {
+    name: "xai",
+    url: "https://api.x.ai/v1/chat/completions",
+    kind: "openai",
+    api_key_env: "XAI_API_KEY",
+    provider: "xai",
+    note: "xAI Grok API — XAI_API_KEY",
+  },
+  kimi: {
+    name: "kimi",
+    url: "https://api.moonshot.ai/v1/chat/completions",
+    kind: "openai",
+    api_key_env: "MOONSHOT_API_KEY",
+    provider: "moonshot",
+    note: "Moonshot Kimi API — MOONSHOT_API_KEY",
+  },
+  zai: {
+    name: "zai",
+    url: "https://api.z.ai/api/paas/v4/chat/completions",
+    kind: "openai",
+    api_key_env: "ZAI_API_KEY",
+    provider: "zai",
+    note: "Z.AI (GLM) API — ZAI_API_KEY",
+  },
   azure: {
     name: "azure",
     url: "https://<resource>.openai.azure.com/openai/v1/responses",
     kind: "openai",
     api_key_env: "AZURE_OPENAI_API_KEY",
+    auth_header: "api-key",
     provider: "azure",
-    note: "Azure OpenAI / AI Foundry — set auth_header = \"api-key\" and resource URL",
+    note: "Azure OpenAI / AI Foundry — uses auth_header = \"api-key\"; set resource URL",
   },
   vertex: {
     name: "vertex",

@@ -460,11 +460,13 @@ export function recordEgress(p: DashboardProject, config: GnomonConfig, ep: Chat
 
 /** Whether a cloud send may carry this endpoint's key: gnomon's own rule, then trust. */
 export function cloudKeyRefusal(config: GnomonConfig, ep: ChatEndpoint, trustPath?: string): string | null {
-  if (!ep.apiKeyEnv) return null;
-  if (keyHostIsDefault(ep.target.url, ep.apiKeyEnv)) return null;
+  const usesCmd = Boolean(ep.target.apiKeyCmd || ep.target.apiKeyRefreshCmd);
+  const usesSigV4 = ep.target.authScheme === "aws-sigv4";
+  if (!ep.apiKeyEnv && !usesCmd && !usesSigV4) return null;
+  if (!usesCmd && !usesSigV4 && keyHostIsDefault(ep.target.url, ep.apiKeyEnv ?? undefined)) return null;
   const ev = evaluateTrust(config, { path: trustPath });
   return ev.status === "untrusted"
-    ? `${ep.endpoint} is a host this surface chose and this machine has not trusted, so its key is not sent. Run \`gnomon trust\` in a terminal first.`
+    ? `${ep.endpoint} requires credentials (${usesCmd ? "api_key_cmd" : usesSigV4 ? "aws-sigv4" : ep.apiKeyEnv}) and this machine has not trusted the surface. Run \`gnomon trust\` in a terminal first.`
     : null;
 }
 
@@ -494,7 +496,7 @@ export function loadChatConfig(p: DashboardProject): GnomonConfig {
 export function chatStatus(p: DashboardProject): Record<string, unknown> {
   const plan = planChat(loadChatConfig(p));
   const view = (e: ChatEndpoint | null) =>
-    e ? { role: e.role, endpoint: e.endpoint, model: e.model, url: e.url, local: e.local, source: e.source, keyed: Boolean(e.apiKeyEnv) } : null;
+    e ? { role: e.role, endpoint: e.endpoint, model: e.model, url: e.url, local: e.local, source: e.source, keyed: Boolean(e.apiKeyEnv || e.target.apiKeyCmd || e.target.authScheme === "aws-sigv4") } : null;
   return {
     local: view(plan.local),
     cloud: view(plan.cloud),

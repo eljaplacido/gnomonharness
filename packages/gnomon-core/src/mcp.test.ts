@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
+import { createServer } from "node:http";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -214,6 +215,64 @@ describe("mcp", () => {
     } finally {
       delete process.env.TEST_HTTP_MCP_TOKEN;
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("HttpMcpClient supports api_key_cmd, custom auth_header, and single 401 refresh retry", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gnomon-mcp-auth-"));
+    const stateFile = join(dir, "state.json");
+    const helper = join(dir, "helper.cjs");
+    writeFileSync(stateFile, JSON.stringify({ token: "stale" }), "utf8");
+    writeFileSync(
+      helper,
+      `const fs = require('fs');
+if (process.argv[2] === 'refresh') { fs.writeFileSync(${JSON.stringify(stateFile)}, JSON.stringify({ token: 'fresh' })); process.exit(0); }
+process.stdout.write(JSON.parse(fs.readFileSync(${JSON.stringify(stateFile)}, 'utf8')).token);`,
+      "utf8"
+    );
+    const seenKeys: string[] = [];
+    const server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += String(c)));
+      req.on("end", () => {
+        const key = String(req.headers["x-mcp-key"] ?? "");
+        seenKeys.push(key);
+        if (key !== "fresh") {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "expired" }));
+          return;
+        }
+        const m = JSON.parse(body) as { id: number; method: string };
+        const result =
+          m.method === "initialize"
+            ? { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "auth-mcp", version: "1" } }
+            : m.method === "tools/list"
+              ? { tools: [{ name: "echo", description: "e", inputSchema: { type: "object" } }] }
+              : { content: [{ type: "text", text: "authed" }], isError: false };
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    try {
+      const reg = await connectMcp({
+        secure: {
+          transport: "http",
+          url: `http://127.0.0.1:${port}/mcp`,
+          api_key_cmd: `${process.execPath} ${JSON.stringify(helper)} get`,
+          api_key_refresh_cmd: `${process.execPath} ${JSON.stringify(helper)} refresh`,
+          auth_header: "x-mcp-key",
+        },
+      });
+      const r = await reg.call(mcpToolName("secure", "echo"), {});
+      expect(r).toEqual({ content: "authed", isError: false });
+      expect(seenKeys).toContain("stale");
+      expect(seenKeys).toContain("fresh");
+      reg.close();
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
