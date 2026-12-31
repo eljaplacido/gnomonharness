@@ -43,6 +43,13 @@ priced, and without a hidden regression in latency, reliability or governance?
   - **The hybrid was slower.** Median wall clock was 322 s against 243 s, with
     8 capped tasks against 6.
 
+  **Update (2026-12-31):** Local-first escalation with `[verify]` and
+  `carry = "handover"` (`E-HYB-V2`, [`v069-hyb-v2`](../../benchmarks/results/v069-hyb-v2/openrouter-deepseek-2026-12-11/))
+  decisively beat local-only on task completion (**16/16 vs 5/16**, McNemar
+  `11 vs 0`, `p = 0.00098`, `13/13` rescue conversion). However, `E-HYB-V2`
+  had no cloud-only dollar arm, so a pre-registered cost advantage over
+  cloud-only remains open under the GPU-priced standard in this spec.
+
   A claim that leaves out any one of these misleads. This spec makes all four
   mandatory.
 
