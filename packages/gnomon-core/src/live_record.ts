@@ -108,6 +108,7 @@ export interface OpenTurn {
   /** 1 for `gnomon task`; the turn's number in a session */
   turn: number;
   surface_hash: string;
+  readonly write_allow_run?: readonly string[];
   harness: string;
   trust?: TrustOutcome;
   surface_problems?: TaskRecord["surface_problems"];
@@ -301,6 +302,7 @@ export class LiveRecord implements TurnLive {
     const endpoint = now ? now.endpoint : t.endpoint;
     return {
       surface_hash: t.surface_hash,
+      ...(t.write_allow_run === undefined ? {} : { write_allow_run: t.write_allow_run }),
       harness: t.harness,
       ...(t.trust ? { trust: t.trust } : {}),
       ...(t.surface_problems && t.surface_problems.length > 0 ? { surface_problems: t.surface_problems } : {}),
@@ -460,4 +462,46 @@ export function onKillSignal(flush: (signal: KillSignal) => void, signals: KillS
     signals.on(sig, fn);
   }
   return release;
+}
+
+
+/** Scoped CLI cancellation waits for the active command to unwind. Signals
+ * still terminate the process with their original OS meaning, but no second
+ * signal bypasses the cleanup window. This does not cover SIGKILL or crashes. */
+export function onScopedKillSignal(
+  flush: (signal: KillSignal) => void,
+  noteUnconfirmed: () => void,
+  signals: KillSignals = processSignals,
+  cleanupMs = 40_000,
+): { signal: AbortSignal; finish: () => boolean } {
+  const controller = new AbortController();
+  const handlers = new Map<KillSignal, () => void>();
+  let received: KillSignal | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let ended = false;
+  const finish = (): boolean => {
+    if (ended) return received !== undefined;
+    ended = true;
+    if (timer) clearTimeout(timer);
+    for (const [sig, fn] of handlers) signals.off(sig, fn);
+    handlers.clear();
+    if (received) signals.reraise(received);
+    return received !== undefined;
+  };
+  for (const sig of KILL_SIGNALS) {
+    const fn = () => {
+      if (received || ended) return;
+      received = sig;
+      // Preserve the ABI of the existing killed task: its record and seal
+      // reflect the instant of the signal, not the later cleanup outcome.
+      try { flush(sig); } catch { /* cancellation still has to proceed */ }
+      controller.abort(sig);
+      timer = setTimeout(() => {
+        try { noteUnconfirmed(); } finally { finish(); }
+      }, cleanupMs);
+    };
+    handlers.set(sig, fn);
+    signals.on(sig, fn);
+  }
+  return { signal: controller.signal, finish };
 }

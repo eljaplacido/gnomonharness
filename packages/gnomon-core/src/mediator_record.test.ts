@@ -17,7 +17,8 @@
  * "nothing the model sees changed" is a measurement, not a claim. Every server
  * here is a fake on 127.0.0.1; nothing reaches a network or a model.
  */
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import * as mcp from "./mcp.js";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createHash } from "node:crypto";
@@ -25,7 +26,8 @@ import { PassThrough } from "node:stream";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runTask, runSessionTurn, platformBlock } from "./prompt_loop.js";
+import { runTask, runSessionTurn, platformBlock, validateTaskWriteScope } from "./prompt_loop.js";
+import { clampToDefaults } from "./trust.js";
 import { auditSurface, loadConfig, recomputeManifest, resolveContext, resolveUi } from "./config.js";
 import { CallLedger, readUsageDetail } from "./mediators.js";
 import { messagesTokens } from "./message_tokens.js";
@@ -460,6 +462,178 @@ describe("the per-call record, on a streamed reply with reasoning and usage", ()
       "model_call",
       "turn",
     ]);
+  });
+
+  it("audits an actual scoped Docker preflight failure without claiming execution", async () => {
+    const { url, raws } = await serve((_body, n) => {
+      const op = n === 1 ? ["bash", { command: "npm test" }] :
+        n === 2 ? ["write", { path: "result.txt", content: "scoped change" }] : undefined;
+      if (!op) return json(n, null);
+      return { json: { choices: [{ message: { role: "assistant", content: "", tool_calls: [
+        { id: `c${n}`, type: "function", function: { name: op[0], arguments: JSON.stringify(op[1]) } }
+      ] }, finish_reason: "tool_calls" }], usage: usage(n) } };
+    });
+    const root = surface(url, { endpoint: "stream = false" });
+    writeFileSync(join(root, ".gnomon", "roles.toml"),
+      '[roles.smol]\nmodel = "m1"\nendpoint = "target"\ntools = ["write", "bash"]\nmax_steps = 8\n');
+    writeFileSync(join(root, ".gnomon", "tools.toml"), ["write", "bash"].map((tool) =>
+      `[[tools]]\nname = "${tool}"\ndescription = "${tool}"\nenabled = true\n`).join("\n"));
+    writeFileSync(join(root, ".gnomon", "policy.toml"),
+      '[sandbox]\nexec = "docker"\nimage = "project-test-image:local"\n[verify]\ncommand = "npm test"\nafter = "write"\nmax_rounds = 1\n');
+    // An override is explicitly refused before connecting to any daemon, on
+    // every machine; this test never requires Docker or pulls an image.
+    const previous = process.env.DOCKER_CONTEXT;
+    process.env.DOCKER_CONTEXT = "unsupported-test-context";
+    try {
+      await runTask(loadConfig(root), "prepare output", { role: "smol", yes: true, writeAllowRun: ["result.txt"] });
+    } finally {
+      if (previous === undefined) delete process.env.DOCKER_CONTEXT;
+      else process.env.DOCKER_CONTEXT = previous;
+    }
+    expect(raws.length).toBeGreaterThanOrEqual(3);
+    const calls = trail(root, "tool_call");
+    const scoped = calls.find((r) => r.tool === "bash")!.scoped_docker;
+    expect(scoped).toMatchObject({ backend: "scoped_docker", status: "unavailable", start_confirmed: false });
+    expect(scoped).not.toHaveProperty("image_id");
+    expect(scoped).not.toHaveProperty("source_read_only");
+    expect(scoped).not.toHaveProperty("network");
+    expect(calls.find((r) => r.tool === "write")).not.toHaveProperty("scoped_docker");
+    expect(readFileSync(join(root, "result.txt"), "utf8")).toBe("scoped change");
+    expect(trail(root, "verify").some((r) => r.scoped_docker?.status === "unavailable" && r.scoped_docker.start_confirmed === false)).toBe(true);
+  });
+
+  it.each(["docker", "host", "unscoped"] as const)("explains the effective %s verification lane on the task wire", async (mode) => {
+    const { url, raws } = await serve((_body, n) => json(n, null));
+    const root = surface(url, { endpoint: "stream = false" });
+    writeFileSync(join(root, ".gnomon", "policy.toml"), '[sandbox]\nexec = "docker"\nimage = "project-test-image:local"\nnetwork = true\n');
+    const config = loadConfig(root);
+    // A role-level override, not the global setting, controls the shell lane.
+    if (mode === "host") config.roles.smol!.exec = "off";
+    await runTask(config, "prepare a report", {
+      role: "smol", yes: true, ...(mode === "unscoped" ? {} : { writeAllowRun: ["docs/reports/**"] })
+    });
+    expect(raws).toHaveLength(1);
+    const system = JSON.parse(raws[0]!).messages.find((m: { role: string }) => m.role === "system").content as string;
+    if (mode === "unscoped") {
+      expect(system).not.toContain("## Task write scope");
+      return;
+    }
+    const note = system.split("## Task write scope")[1]!;
+    expect(note).toContain('["docs/reports/**"]');
+    expect(note).toContain("Use native write and edit tools for project changes");
+    if (mode === "docker") {
+      expect(note).toContain("configured Docker image");
+      expect(note).toContain("mounts the project read-only");
+      expect(note).toContain("no network access");
+      expect(note).toContain("tests requiring project writes may fail");
+    } else {
+      expect(note).toContain("limited to recognized read-only commands and simple literal redirections");
+      expect(note).not.toContain("configured Docker image");
+    }
+  });
+
+  it.each(["chain", "delegate"] as const)("keeps the run write scope in a %s child", async (mode) => {
+    const { url, raws } = await serve((_body, n) => {
+      // Only a native task tool call or the next chain stage can reach this child.
+      const op = mode === "delegate" && n === 1 ? ["task", { role: "helper", instruction: "prepare output" }] :
+        n === 2 ? ["write", { path: "other.txt", content: "outside run" }] :
+        n === 3 ? ["write", { path: "result.txt", content: "inside run" }] : undefined;
+      if (!op) return json(n, null);
+      return { json: { choices: [{ message: { role: "assistant", content: "", tool_calls: [
+        { id: `c${n}`, type: "function", function: { name: op[0], arguments: JSON.stringify(op[1]) } }
+      ] }, finish_reason: "tool_calls" }], usage: usage(n) } };
+    });
+    const root = surface(url, { endpoint: "stream = false" });
+    const conf = join(root, ".gnomon", "config.toml");
+    writeFileSync(conf, readFileSync(conf, "utf8") + '\n[routing]\ndefault = "smol"\n' +
+      (mode === "chain" ? '\n[chain]\nstages = ["smol", "helper"]\n' : ""));
+    writeFileSync(join(root, ".gnomon", "roles.toml"),
+      '[roles.smol]\nmodel = "m1"\nendpoint = "target"\ntools = ["task"]\n' +
+      '[roles.helper]\nmodel = "m1"\nendpoint = "target"\ntools = ["write"]\nmax_steps = 8\n');
+    writeFileSync(join(root, ".gnomon", "tools.toml"), ["task", "write"].map((tool) =>
+      `[[tools]]\nname = "${tool}"\ndescription = "${tool}"\nenabled = true\n`).join("\n"));
+    const options = { yes: true, writeAllowRun: ["result.txt"], ...(mode === "delegate" ? { role: "smol" } : {}) };
+    const record = await runTask(loadConfig(root), "prepare output", options);
+    expect(record.write_allow_run).toEqual(["result.txt"]);
+    expect(raws.length).toBeGreaterThanOrEqual(4);
+    for (const raw of raws) {
+      const system = JSON.parse(raw).messages.find((m: { role: string }) => m.role === "system");
+      expect(system?.content).toContain("## Task write scope");
+      expect(system?.content).toContain('["result.txt"]');
+    }
+    expect(existsSync(join(root, "other.txt"))).toBe(false);
+    expect(readFileSync(join(root, "result.txt"), "utf8")).toBe("inside run");
+    const writes = trail(root, "tool_call").filter((r) => r.tool === "write");
+    expect(writes).toHaveLength(2);
+    expect(writes[0]).toMatchObject({ role: "helper", bucket: "refusal", write_allow_run_denied: true });
+    expect(writes[1]).not.toHaveProperty("write_allow_run_denied");
+  });
+
+  it("prevalidates the declared role even when clamping replaces its write_allow", () => {
+    const root = surface("http://127.0.0.1:1");
+    const config = loadConfig(root);
+    config.roles.coordinator = { model: "m1", tools: ["write"], write_allow: ["docs/reports/**"] };
+    const accepted = { role: "coordinator", writeAllowRun: ["docs/reports/budget.md"] };
+    const refused = { role: "coordinator", writeAllowRun: ["docs/other.md"] };
+    const effective = clampToDefaults(config);
+    // Scaffold coordinator scope is docs/**, specs/** and *.md, which
+    // demonstrates why pre-clamp admission is needed even though runtime
+    // retains its own effective-role admission.
+    expect(effective.roles.coordinator!.write_allow).toContain("docs/**");
+    expect(validateTaskWriteScope(config, "prepare report", accepted)).toEqual(accepted.writeAllowRun);
+    expect(validateTaskWriteScope(effective, "prepare report", accepted)).toEqual(accepted.writeAllowRun);
+    expect(validateTaskWriteScope(effective, "prepare report", refused)).toEqual(refused.writeAllowRun);
+    expect(() => validateTaskWriteScope(config, "prepare report", refused)).toThrow(/write-allow/);
+  });
+
+  it("prevalidates exact auto, default and explicit roles with chain precedence", () => {
+    const root = surface("http://127.0.0.1:1");
+    const config = loadConfig(root);
+    config.roles.smol!.write_allow = ["docs/**"];
+    config.roles.helper = { model: "m1", tools: ["write"], write_allow: ["src/**"] };
+    config.config.routing = { mode: "auto", default: "smol", rules: [{ match: "code", role: "helper" }] };
+    const write = { writeAllowRun: ["src/z.ts", "src/a.ts", "src/z.ts"] };
+    const scope = validateTaskWriteScope(config, "fix code", write);
+    expect(scope).toEqual(["src/a.ts", "src/z.ts"]);
+    expect(Object.isFrozen(scope)).toBe(true);
+    expect(() => validateTaskWriteScope(config, "prepare report", write)).toThrow(/write-allow/);
+    expect(() => validateTaskWriteScope(config, "fix code", { ...write, role: "smol" })).toThrow(/write-allow/);
+    expect(validateTaskWriteScope(config, "prepare report", { ...write, role: "helper" })).toEqual(scope);
+    config.config.chain = { stages: ["helper", "helper"] };
+    expect(validateTaskWriteScope(config, "prepare report", write)).toEqual(scope);
+    expect(() => validateTaskWriteScope(config, "fix code", { ...write, role: "smol" })).toThrow(/write-allow/);
+    config.config.chain = { stages: ["helper", "smol"] };
+    expect(() => validateTaskWriteScope(config, "fix code", write)).toThrow(/write-allow/);
+    expect(validateTaskWriteScope(config, "fix code", { ...write, role: "helper" })).toEqual(scope);
+  });
+
+  it("rejects scoped MCP before server connection, model request, or trail creation", async () => {
+    const { url, raws } = await serve((_body, n) => json(n, null));
+    const root = surface(url, { endpoint: "stream = false" });
+    const config = loadConfig(root);
+    config.tools.mcp_servers = { example: { command: "unused-test-server" } };
+    const connect = vi.spyOn(mcp, "connectMcp").mockImplementation(async () => { throw new Error("unexpected server startup"); });
+    try {
+      await expect(runTask(config, "read the docs", { role: "smol", writeAllowRun: ["docs/one.md"] })).rejects.toThrow(/write-allow.*MCP/);
+      expect(connect).not.toHaveBeenCalled();
+      expect(raws).toEqual([]);
+      expect(existsSync(join(root, ".gnomon-audit"))).toBe(false);
+    } finally {
+      connect.mockRestore();
+    }
+  });
+
+  it("rejects an incompatible later chain stage before any model request or trail", async () => {
+    const { url, raws } = await serve((_body, n) => json(n, null));
+    const root = surface(url, { endpoint: "stream = false" });
+    const conf = join(root, ".gnomon", "config.toml");
+    writeFileSync(conf, readFileSync(conf, "utf8") + '\n[routing]\ndefault = "smol"\n[chain]\nstages = ["smol", "helper"]\n');
+    writeFileSync(join(root, ".gnomon", "roles.toml"),
+      '[roles.smol]\nmodel = "m1"\nendpoint = "target"\ntools = ["read"]\nwrite_allow = ["docs/**"]\n' +
+      '[roles.helper]\nmodel = "m1"\nendpoint = "target"\ntools = ["read"]\nwrite_allow = ["src/**"]\n');
+    await expect(runTask(loadConfig(root), "read the docs", { writeAllowRun: ["docs/one.md"] })).rejects.toThrow(/write-allow/);
+    expect(raws).toEqual([]);
+    expect(existsSync(join(root, ".gnomon-audit"))).toBe(false);
   });
 
   it("records a delegated sub-turn's requests in its parent's record, at depth 1", async () => {

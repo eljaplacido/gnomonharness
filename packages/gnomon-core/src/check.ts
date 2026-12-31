@@ -59,6 +59,9 @@ import { emptySurface, hostSurface } from "./host_surface.js";
 import { readsRank } from "./sandbox_pin.js";
 import { parseSurfaceTree, readSurfaceBlobs, SurfaceTreeError, writeSurfaceTree, type SurfaceEntry } from "./surface_tree.js";
 import { AuditTrail, redact, resolveAudit, verifyTrail } from "./audit.js";
+import { validateRunWriteScope } from "./run_write_scope.js";
+import { resolveLevels, resolveProtectedPaths } from "./governance.js";
+import { scopedDockerAuditFields } from "./scoped_docker_audit.js";
 import { harnessBuild } from "./build.js";
 import { runVerifySetup, verifyContext } from "./verify_run.js";
 import { protectedChange } from "./verify_protects.js";
@@ -67,6 +70,7 @@ import {
   bashPolicy,
   executeTool,
   inSurface,
+  runWriteAllowed,
   writeAllowed,
   type ToolContext,
 } from "./tools.js";
@@ -114,6 +118,8 @@ export interface CheckVerdict {
   /** A full sha, or "worktree" for the uncommitted tree. */
   head: string;
   role: string | null;
+  /** Normalized caller-supplied scope; absent when the role alone was checked. */
+  write_allow_run?: readonly string[];
   /** Hash of the BASE surface — the rules this change was judged by. */
   surface_hash: string | null;
   checks: CheckEntry[];
@@ -182,6 +188,9 @@ export interface CheckOptions {
   /** Omitted: the working tree, uncommitted changes included. */
   head?: string;
   role?: string;
+  writeAllowRun?: readonly string[];
+  /** Cooperative external cancellation only for an explicitly scoped check. */
+  signal?: AbortSignal;
   agent?: string;
   /**
    * Check 5's input, from a transcript adapter. Undefined: no transcript was
@@ -297,7 +306,7 @@ function restoreJournal(path: string, toplevel: string): string[] {
   return restored;
 }
 
-async function withJournal<T>(path: string, toplevel: string, files: string[], fn: () => Promise<T>): Promise<T> {
+async function withJournal<T>(path: string, toplevel: string, files: string[], fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   const j: Journal = {
     // Read without following anything (sixth review): a symlink at a source
     // path read a credentials file into the journal, and a crash restored it
@@ -322,11 +331,14 @@ async function withJournal<T>(path: string, toplevel: string, files: string[], f
     }
   };
   const sigs: NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
-  for (const s of sigs) process.once(s, onSignal);
+  // The scoped CLI owns signal termination. Await the contained command's
+  // cancellation, then mustFailFirst's own identity-safe restoration in
+  // its finally; do not race that with the legacy immediate process.exit.
+  if (!signal) for (const s of sigs) process.once(s, onSignal);
   try {
     return await fn();
   } finally {
-    for (const s of sigs) process.removeListener(s, onSignal);
+    if (!signal) for (const s of sigs) process.removeListener(s, onSignal);
     // mustFailFirst restored the files itself; the journal is now stale.
     if (existsSync(path)) unlinkSync(path);
   }
@@ -504,6 +516,14 @@ async function judge(
   verdict: CheckVerdict,
   cleanups: Array<() => void>
 ): Promise<CheckVerdict> {
+  const scopedSignal = opts.writeAllowRun === undefined ? undefined : opts.signal;
+  const checkCancelled = (cleanupUnconfirmed = false) => {
+    if (!scopedSignal?.aborted) return;
+    throw new CheckCannotRun("Scoped check cancelled." +
+      (cleanupUnconfirmed ? " Docker cleanup could not be confirmed." : ""));
+  };
+  checkCancelled();
+
   // Both sides canonical before any path is compared. git prints the
   // toplevel's real, long path with forward slashes; the caller's directory
   // may be a symlink (macOS /var → /private/var) or an 8.3 short name
@@ -607,6 +627,10 @@ async function judge(
   const role = resolved.role;
   verdict.role = role;
   const roleDef = config.roles[role];
+  // Prove the request against the role at the caller's pinned revision,
+  // never against rules in the change being judged.
+  const runScope = validateRunWriteScope(opts.writeAllowRun, roleDef?.write_allow);
+  if (runScope !== undefined) verdict.write_allow_run = runScope;
 
   // ── The tree head is judged in ─────────────────────────────────────────
   // The worktree is judged where it stands. A named head that is what is
@@ -661,12 +685,19 @@ async function judge(
       : [...parseNameStatus(git(toplevel, ["diff", "--name-status", "-z", "--no-renames", from])), ...untracked()]
   ).filter((c) => !isOwn(c.path) && !unchangedSinceStart(c));
 
-  const exec = checkExec(config, host, role, opts.base, rulesRev, toplevel, verdict);
+  const baseExec = checkExec(config, host, role, opts.base, rulesRev, toplevel, verdict);
+  const exec = runScope !== undefined && baseExec.mode === "docker"
+    ? { ...baseExec, network: false, read_only_source: true } : baseExec;
+  if (verdict.exec && exec !== baseExec) verdict.exec.network = false;
+  const scopedProtected = runScope === undefined ? undefined : resolveProtectedPaths(config, resolveLevels(config, role));
   const ctx: ToolContext = {
     // The base's rules, with the live surface's [audit] (which paths are the
     // trail's) -- the base names none of what the host does.
     config: { ...config, config: liveConfig.config, gnomonDir: join(treeRoot, surfaceRel) },
     writeAllow: roleDef?.write_allow,
+    ...(runScope === undefined ? {} : { writeAllowRun: runScope }),
+    ...(scopedSignal ? { signal: scopedSignal } : {}),
+    ...(scopedProtected ? { protectedPaths: scopedProtected } : {}),
     root: projRoot,
     sandbox: resolveSandboxLevel(config),
     // The live surface's extra_roots (a base's could name ~ for the
@@ -706,7 +737,7 @@ async function judge(
   async function judgePaths(): Promise<void> {
     // ── 1. write_allow ───────────────────────────────────────────────────
     const allow = (roleDef?.write_allow ?? []).filter((p) => p.trim().length > 0);
-    if (allow.length === 0) {
+    if (allow.length === 0 && runScope === undefined) {
       verdict.checks.push({
         id: "write_allow",
         status: "skipped",
@@ -714,9 +745,15 @@ async function judge(
       });
     } else {
       const findings: Array<Record<string, unknown>> = [];
+      // Carry the same scope through the base-declared [verify] command:
+      // even a base script may execute code from the change being judged.
       for (const c of paths) {
-        const r = writeAllowed(ctx, abs(c.path));
-        if (!r.ok) findings.push({ path: c.path, change: c.status, rule: "write_allow", listed: allow.join(", ") });
+        const path = abs(c.path);
+        if (!writeAllowed(ctx, path).ok) {
+          findings.push({ path: c.path, change: c.status, rule: "write_allow", listed: allow.join(", ") });
+        } else if (runScope !== undefined && !runWriteAllowed(ctx, path).ok) {
+          findings.push({ path: c.path, change: c.status, rule: "write_allow_run", listed: runScope.join(", ") });
+        }
       }
       verdict.checks.push({
         id: "write_allow",
@@ -751,6 +788,7 @@ async function judge(
     }
 
     // ── 3. [verify] on head ──────────────────────────────────────────────
+    checkCancelled();
     const verify = resolveVerify(config);
     let verifyPassed = false;
     if (!verify) {
@@ -781,6 +819,7 @@ async function judge(
         (command, c) => executeTool("bash", { command }, c, new Set(["bash"])),
         { force: true }
       );
+      checkCancelled(setup?.output?.includes("cleanup could not be") === true);
       // Said in the verdict and the trail, whatever it came to.
       if (setup) {
         verdict.setup = { command_sha256: setup.command_sha256, network: setup.network, exit: setup.exit, ok: setup.ok };
@@ -798,12 +837,13 @@ async function judge(
     }
     const run = (command: string) => executeTool("bash", { command }, vctx, new Set(["bash"]));
     const out = await run(verify.command);
+    checkCancelled(out.scoped_docker?.cleanup_confirmed === false);
     // The same reading the loop gives (must_fail_first.ts readVerifyRun, one
     // table in verify_outcome.ts), so the two cannot drift. `verdict` is added
     // to a finding only when the surface declared a table.
     const v = readVerifyRun(out, verify);
     const tail = out.content.split("\n").slice(-20).join("\n");
-    const named = verify.exit_map ? { verdict: v.verdict } : {};
+    const named = { ...(verify.exit_map ? { verdict: v.verdict } : {}), ...scopedDockerAuditFields(out) };
     // `[verify] protects` (#234): files the check executes that the change
     // edited. The rules are the base's, so the head cannot widen the list.
     const protectedChanged: string[] = [];
@@ -836,11 +876,11 @@ async function judge(
         status: "fail",
         inspected: 1,
         reason: `passed_unverified: the change edited ${protectedChanged.join(", ")}, which the check executes, so its pass cannot be told from a weakened check`,
-        findings: [{ command: verify.command, exit: 0, verdict: "passed_unverified", protects_changed: protectedChanged }],
+        findings: [{ command: verify.command, exit: 0, verdict: "passed_unverified", protects_changed: protectedChanged, ...scopedDockerAuditFields(out) }],
       });
     } else if (v.passed) {
       verifyPassed = true;
-      verdict.checks.push({ id: "verify", status: "pass", inspected: 1, findings: [{ command: verify.command, exit: 0 }] });
+      verdict.checks.push({ id: "verify", status: "pass", inspected: 1, findings: [{ command: verify.command, exit: 0, ...scopedDockerAuditFields(out) }] });
     } else if (v.verdict === "unrunnable") {
       verdict.checks.push({
         id: "verify",
@@ -894,9 +934,16 @@ async function judge(
       );
     }
     const sources = [...preImages.keys()].filter((p) => !isTestPath(verify.test_paths, posix(relative(projRoot, p))));
+    let cleanupUnconfirmed = false;
     const reRun = () =>
-      mustFailFirst(projRoot, verify, preImages, (command) => executeTool("bash", { command }, vctx, new Set(["bash"])));
-    const mff = inPlace ? await withJournal(journal, toplevel, sources, reRun) : await reRun();
+      mustFailFirst(projRoot, verify, preImages, async (command) => {
+        const outcome = await executeTool("bash", { command }, vctx, new Set(["bash"]));
+        cleanupUnconfirmed = outcome.scoped_docker?.cleanup_confirmed === false;
+        return outcome;
+      });
+    checkCancelled();
+    const mff = inPlace ? await withJournal(journal, toplevel, sources, reRun, scopedSignal) : await reRun();
+    checkCancelled(cleanupUnconfirmed);
     if (!mff.ran) {
       verdict.checks.push({ id: "must_fail_first", status: "skipped", reason: mff.reason ?? "did not run" });
     } else if (mff.pinsNothing) {
@@ -916,6 +963,7 @@ async function judge(
     }
   }
 
+  checkCancelled();
   // ── 5. the transcript's shell commands ─────────────────────────────────
   verdict.checks.push(judgeTranscript(opts.transcript, roleDef?.bash_allow, roleDef?.bash_deny, role));
 
@@ -1023,6 +1071,7 @@ function appendVerdict(
       head_given: meta.given.head,
       role: verdict.role,
       role_source: meta.roleSource,
+      ...(verdict.write_allow_run !== undefined ? { write_allow_run: verdict.write_allow_run } : {}),
       agent: meta.agent,
       surface_hash: verdict.surface_hash,
       ...(verdict.setup ? { setup: verdict.setup } : {}),

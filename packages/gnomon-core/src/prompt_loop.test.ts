@@ -3951,8 +3951,14 @@ describe("a declared chain is the shape of the turn", () => {
     // Asking for one role and silently getting three would be worse than
     // having no chain -- the same reason an explicit /role prefix beats the
     // routing rules.
-    const src = String(promptLoop.runTask);
-    expect(src).toContain("options.role || declaredChain.length < 2");
+    const config = loadConfig(fixtureRoot);
+    config.roles.narrow = { model: "m", tools: ["write"], write_allow: ["docs/**"] };
+    config.roles.wide = { model: "m", tools: ["write"], write_allow: ["src/**"] };
+    config.config.chain = { stages: ["wide", "narrow"] };
+    const scope = ["src/reports/**"];
+    expect(String(promptLoop.runTask)).toContain("selectTaskRoles");
+    expect(() => promptLoop.validateTaskWriteScope(config, "fix code", { writeAllowRun: scope })).toThrow(/write-allow/);
+    expect(promptLoop.validateTaskWriteScope(config, "fix code", { role: "wide", writeAllowRun: scope })).toEqual(scope);
   });
 });
 

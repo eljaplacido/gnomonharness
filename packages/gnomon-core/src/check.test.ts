@@ -82,6 +82,74 @@ afterEach(() => {
 
 const byId = (v: CheckVerdict, id: string) => v.checks.find((c) => c.id === id);
 
+describe("gnomon check — per-run write scope", () => {
+  it("uses the base role even if the changed tree would grant the supplied scope", async () => {
+    surface({ verify: "true" });
+    const base = commit("base");
+    put(".gnomon/roles.toml", '[roles.implement]\nmodel = "m"\nwrite_allow = ["**"]\n');
+    put("docs/readme.md", "updated");
+    const v = await runCheck({ dir: repo, base, role: "implement", writeAllowRun: ["docs/**"] });
+    expect(v).toMatchObject({ exit: 10, rules_rev: base, checks: [] });
+    expect(v.error).toBeTruthy();
+    expect(v.audit).toBeUndefined();
+  });
+
+  it("applies a run scope even when the role has no write_allow; includes the removed side of a rename", async () => {
+    surface({ verify: "true" });
+    const base = commit("base");
+    sh(["mv", "src/pay.txt", "src/moved.txt"]);
+    const head = commit("rename");
+    const v = await runCheck({ dir: repo, base, head, role: "plan", writeAllowRun: ["src/moved.txt"] });
+    expect(v).toMatchObject({ exit: 2, write_allow_run: ["src/moved.txt"] });
+    expect(byId(v, "write_allow")).toMatchObject({
+      status: "fail", inspected: 2,
+      findings: [{ path: "src/pay.txt", change: "D", rule: "write_allow_run", listed: "src/moved.txt" }],
+    });
+    const check = readFileSync(v.audit!.trail, "utf8").trim().split("\n")
+      .map((l) => JSON.parse(l) as AuditRecord).find((r) => r.kind === "check")!;
+    expect(check).toMatchObject({ hash: v.audit!.hash, write_allow_run: ["src/moved.txt"], exit: 2 });
+    expect(verifyTrail(v.audit!.trail)).toMatchObject({ ok: true, sealed: true });
+  });
+
+  it("accepts changes in either allowed path, but only records the normalized opt-in", async () => {
+    surface({ verify: "true" });
+    const base = commit("base");
+    put("src/a.txt", "a");
+    put("src/b.txt", "b");
+    const v = await runCheck({ dir: repo, base, role: "implement", writeAllowRun: ["src/b.txt", "src/a.txt", "src/b.txt"] });
+    expect(v).toMatchObject({ exit: 0, write_allow_run: ["src/a.txt", "src/b.txt"] });
+    expect(byId(v, "write_allow")).toMatchObject({ status: "pass", inspected: 2 });
+    const legacy = await runCheck({ dir: repo, base, role: "implement" });
+    expect(legacy.exit).toBe(0);
+    expect(legacy).not.toHaveProperty("write_allow_run");
+  });
+  it.skipIf(process.platform !== "linux" || !process.getuid?.() || !process.getgid?.())(
+    "scoped check's Docker preflight honors base-declared secret globs", async () => {
+    surface({ verify: "true" });
+    put(".gnomon/policy.toml", '[verify]\ncommand = "true"\n[sandbox]\nexec = "docker"\nimage = "fixture:1"\n[governance]\nlevel = "prevent"\n[governance.paths]\nsecrets = ["fixture-private.txt"]\n');
+    put("fixture-private.txt", "harmless synthetic marker");
+    const base = commit("base");
+    put("src/a.txt", "a");
+    const verdict = await runCheck({ dir: repo, base, role: "implement", writeAllowRun: ["src/**"] });
+    expect(verdict.exit).toBe(10);
+    expect(byId(verdict, "verify")).toMatchObject({
+      status: "error", findings: [expect.objectContaining({ output: expect.stringContaining("protected secret path") })],
+    });
+  });
+  it("does not execute arbitrary host verification scripts under a scoped check", async () => {
+    surface({ verify: "sh run_tests.sh" });
+    const base = commit("base");
+    // The pinned command is still trusted as a rule but the script it runs
+    // comes from the worktree. It must not be a back door around the scope.
+    put("run_tests.sh", "echo checked > verification-marker.txt\n");
+    put("src/a.txt", "a");
+    const scoped = await runCheck({ dir: repo, base, role: "plan", writeAllowRun: ["src/**"] });
+    expect(scoped.exit).toBe(2);
+    expect(byId(scoped, "verify")?.status).not.toBe("pass");
+    expect(existsSync(join(repo, "verification-marker.txt"))).toBe(false);
+  });
+});
+
 describe("gnomon check — a check that fails", () => {
   it("write_allow: a path outside the role's list fails, and says which", async () => {
     surface();

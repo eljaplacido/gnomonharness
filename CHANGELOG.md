@@ -26,6 +26,8 @@
 
 ## [Unreleased]
 
+- Add opt-in per-task `--write-allow` scope and matching independent check: mandatory non-widening path ceiling, immutable audit provenance, and explicit refusal of unsupported writers, plus a read-only, network-disabled Docker lane for foreground build and test commands.
+
 ## [0.6.24] — 2026-12-30
 
 Deterministic T0 log-extractor upgrade, cross-protocol escalation handover, session audit seal hardening, RFC 3161 DER leading-zero nonce normalization, authenticated session release, GBS v0.3 live-audited community benchmark suites, and 365° multi-machine verification & site updates (PRs #428–#431).

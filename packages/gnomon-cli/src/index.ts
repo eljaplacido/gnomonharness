@@ -51,6 +51,7 @@ import {
   evalExit,
   EVAL_SCHEMA,
   runTask,
+  validateTaskWriteScope,
   parseDeadline,
   unstartedTaskRecord,
   taskExitCode,
@@ -118,6 +119,8 @@ import {
   type TrustOutcome,
   type SettleOptions,
   onKillSignal,
+  onScopedKillSignal,
+  type KillSignal,
   type TaskInterrupt,
 } from "gnomon-core";
 import { runAttempts, formatAttemptsReport, type AttemptsReport } from "./attempts_run.js";
@@ -194,6 +197,8 @@ interface CliArgs {
   /** init: store .gnomon/ and .gnomon-* state out-of-tree (zero repo edits) */
   external?: boolean;
   from?: string;
+  /** Per-invocation path patterns. Repeat occurrences are a union, never last-wins. */
+  writeAllowRun?: string[];
   role?: string;
   yes?: boolean;
   json?: boolean;
@@ -284,6 +289,14 @@ export function parseArgs(args: string[]): CliArgs {
       // Bare: `audit verify --sealed [trail...]` fails (exit 1) when any
       // verified trail lacks a `session_end` seal (tail truncation / crash).
       result.flags.sealed = "true";
+    } else if (arg === "--write-allow" || arg.startsWith("--write-allow=")) {
+      // Preserve an empty occurrence for the command to reject, including
+      // when a later occurrence is valid. Never turn a bare flag into "true".
+      const inline = arg.startsWith("--write-allow=");
+      const next = args[i + 1];
+      const value = inline ? arg.slice("--write-allow=".length)
+        : next !== undefined && !next.startsWith("-") ? args[++i]! : "";
+      (result.writeAllowRun ??= []).push(value);
     } else if (arg === "--task-file") {
       // Always takes the next argument: `-` (stdin) is its value here, where
       // the generic branch below would read it as another option.
@@ -311,6 +324,12 @@ export function parseArgs(args: string[]): CliArgs {
     }
     i++;
   }
+
+  // Legacy value options (e.g. --from) consume even an option-looking
+  // next token. If one swallowed a run-scope flag, refuse at dispatch;
+  // never accidentally turn an expressly scoped invocation into a normal one.
+  const requested = args.filter((a) => a === "--write-allow" || a.startsWith("--write-allow=")).length;
+  if (requested > (result.writeAllowRun?.length ?? 0)) (result.writeAllowRun ??= []).push("");
 
   return result;
 }
@@ -2003,6 +2022,14 @@ async function cmdTaskGraph(args: CliArgs, text: string): Promise<void> {
 }
 
 async function cmdTask(args: CliArgs): Promise<void> {
+  if (args.writeAllowRun?.some((pattern) => !pattern.trim())) {
+    console.error("gnomon task: --write-allow needs a nonempty repository-relative glob on every occurrence");
+    process.exit(10);
+  }
+  if (args.writeAllowRun !== undefined && args.flags["graph"] !== undefined) {
+    console.error("gnomon task: --write-allow is not supported with --graph; no task was started");
+    process.exit(10);
+  }
   let text = [args.subcommand, ...args.positional].filter(Boolean).join(" ").trim();
   // `--graph <file>`: a task graph whose every node has its own external
   // check, run in clones and merged in dependency order (graph_run.ts,
@@ -2068,6 +2095,10 @@ async function cmdTask(args: CliArgs): Promise<void> {
       process.exit(10);
     }
     if (k > 1) {
+      if (args.writeAllowRun !== undefined) {
+        console.error("gnomon task: --write-allow is not supported with multiple attempts; no task was started");
+        process.exit(10);
+      }
       let result: AttemptsReport;
       try {
         const base = loadConfig(args.dir, args.flags["profile"]);
@@ -2109,7 +2140,7 @@ async function cmdTask(args: CliArgs): Promise<void> {
   // it did before (live_record.ts onKillSignal). Before this, a killed task
   // printed nothing at all (C5: 19 of 21 capped cells in P2G attempt 1).
   const interrupt: TaskInterrupt = {};
-  const releaseSignals = onKillSignal((signal) => {
+  const flushKilled = (signal: KillSignal) => {
     const killed = interrupt.kill?.(signal);
     if (!killed) return;
     try {
@@ -2120,16 +2151,34 @@ async function cmdTask(args: CliArgs): Promise<void> {
     } catch {
       // A closed pipe or terminal: the file beside the trail still has it.
     }
-  });
+  };
+  const cancel = args.writeAllowRun !== undefined
+    ? onScopedKillSignal(flushKilled, () => console.error("Scoped task cleanup could not be confirmed before the cancellation deadline."))
+    : undefined;
+  const releaseSignals = cancel ? undefined : onKillSignal(flushKilled);
   try {
-    const settled = settleTrustHeadless(
-      loadConfig(args.dir, args.flags['profile']),
-      trustOptions(args)
-    );
+    const declared = loadConfig(args.dir, args.flags['profile']);
+    // Trust clamping may replace role globs with scaffold defaults. The
+    // operator's request has to be admitted by the original role as well
+    // as the effective role that runTask validates after clamping.
+    const writeAllowRun = validateTaskWriteScope(declared, text, {
+      role: args.role, writeAllowRun: args.writeAllowRun,
+    });
+    // A delegate may be selected later, after the initial role was checked.
+    // In v1 refuse a clamp that rewrites ANY role's declared write ceiling,
+    // rather than risk a dynamic child gaining a different scope.
+    const ceilings = (c: typeof declared) => JSON.stringify(Object.keys(c.roles).sort().map((name) =>
+      [name, [...new Set((c.roles[name]?.write_allow ?? []).filter((p) => p.trim()))].sort()]));
+    const originalCeilings = writeAllowRun === undefined ? undefined : ceilings(declared);
+    const settled = settleTrustHeadless(declared, trustOptions(args));
+    if (originalCeilings !== undefined && ceilings(settled.config) !== originalCeilings) {
+      throw new Error("--write-allow: trust clamping changed a declared role write_allow; scoped tasks require stable role ceilings");
+    }
     pinSessionAnchor(settled.config);
     requireVerify = verifyExitRequested(settled.config, requireVerify);
     record = await runTask(settled.config, text, {
       role: args.role,
+      ...(writeAllowRun !== undefined ? { writeAllowRun, signal: cancel?.signal } : {}),
       yes: args.yes,
       ...(args.flags["require-verify"] === "true" ? { requireVerify: true } : {}),
       verbose: !args.json,
@@ -2148,11 +2197,16 @@ async function cmdTask(args: CliArgs): Promise<void> {
     // (2026-11-12) lost a 58-call run to this catch as "could not start",
     // tool_steps 0, duration 0. (A throw inside the turn no longer leaves
     // runTask at all: the turn ends on it.)
+    if (cancel?.signal.aborted) {
+      cancel.finish();
+      return;
+    }
     if (err instanceof TrustRequiredError) exitTrustRequired(err, Boolean(args.json));
     const why = err instanceof Error ? err.message : String(err);
     record = (await interrupt.fail?.(err)) ?? unstartedTaskRecord(text, args.role, `gnomon task could not start: ${why}`);
   }
-  releaseSignals();
+  if (cancel?.finish()) return;
+  releaseSignals?.();
 
   // Non-fatal surface problems go to stderr in BOTH modes. They are the ones
   // that change what ran without stopping it -- a role_profile whose file is
@@ -3605,12 +3659,15 @@ Commands:
     skill_trial audit record. Exit 0 meets the declared thresholds, 2 does
     not, 10 no answer. Never accepts anything.
 
-  task "<what to do>" [--role <name>] [--yes] [--json] [--trust] [--dir <path>]
+  task "<what to do>" [--role <name>] [--write-allow <glob>] [--yes] [--json] [--trust] [--dir <path>]
        [--deadline <seconds|ISO time>] [--attempts <k> [--apply]]
   task --graph <file> [--yes] [--apply] [--json] [--role <name>] [--dir <path>]
   task --task-file <path|-> [...the same options]
     Run one task without a terminal and print the result. --json emits a
     record whose only run-to-run differences are under "volatile".
+    --write-allow narrows writes for this run, not the role. Repeat it for
+    multiple paths; quote globs so the shell does not expand them. A scope
+    not provably within the role is refused. Not for graphs or multiple attempts.
     --task-file reads the task text from a file, or from stdin with "-",
     so a wrapper need not put it on a command line, where a model's
     \`pkill -f <a word from the task>\` would match the wrapper's shell.
@@ -3730,11 +3787,12 @@ Commands:
     inspect status, unpack extension bundles, or run the loopback-isolated
     stdio MCP server that binds one user-shared Tab Group to .gnomon/.
 
-  check --base <rev> [--head <rev>] [--role <role> | --agent <name>] [--json]
+  check --base <rev> [--head <rev>] [--role <role> | --agent <name>] [--write-allow <glob>] [--json]
     Judge a change another harness made (Claude Code, opencode, a CI
     branch) by this surface's rules, as they stood at <rev>: every changed
     path inside the role's write_allow, .gnomon/ not edited, [verify] passes
     on head, a new test fails on the old sources (test_must_fail_first).
+    Repeat --write-allow to judge actual changed paths against a narrower scope.
     --head defaults to the working tree. The role is --role, else
     [check.roles] in policy.toml maps --agent to one; never guessed. The
     verdict is appended to the hash-chained audit trail; --json carries
@@ -4026,6 +4084,11 @@ async function main(): Promise<void> {
   // (proc_title.ts).
   setProcessTitle(process.argv.slice(2));
   const args = parseArgs(process.argv.slice(2));
+  if (args.writeAllowRun !== undefined &&
+      ((args.command !== "task" && args.command !== "check") || args.printSession || args.resume)) {
+    console.error("gnomon: --write-allow is supported only on a fresh task or an independent check");
+    process.exit(10);
+  }
 
   // [audit.anchor] delivers sealed heads after the checkpoint at session end.
   // In this process that delivery would die with `gnomon task`'s exit, so the
@@ -4256,8 +4319,21 @@ async function main(): Promise<void> {
       return;
     }
     case "check": {
-      const { cmdCheck } = await import("./check.js");
-      process.exit(await cmdCheck(args));
+      if (args.writeAllowRun === undefined) {
+        const { cmdCheck } = await import("./check.js");
+        process.exit(await cmdCheck(args));
+      }
+      const cancel = onScopedKillSignal(() => {}, () =>
+        console.error("Scoped check cleanup could not be confirmed before the cancellation deadline."));
+      try {
+        const { cmdCheck } = await import("./check.js");
+        const code = await cmdCheck({ ...args, signal: cancel.signal });
+        if (cancel.finish()) return;
+        process.exit(code);
+      } catch (error) {
+        if (cancel.finish()) return;
+        throw error;
+      }
     }
     case "security": {
       const code = await cmdSecurity(args);

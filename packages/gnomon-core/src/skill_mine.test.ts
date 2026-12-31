@@ -157,6 +157,48 @@ describe("gnomon skill mine", () => {
     expect(mineCandidates(cfg())).toEqual([]);
   });
 
+  it("keeps task-scope denials audited but never mines them as role-level patterns", async () => {
+    const base: ToolContext = {
+      root,
+      sandbox: "confined",
+      gate: "never",
+      approve: async () => true,
+      timeoutMs: 2000,
+      maxOutputBytes: 800,
+      writeAllow: ["gen/**"],
+      writeAllowRun: ["docs/**"],
+      governance: { levels: { write: "advise", bash: "prevent", network: "prevent", secrets: "prevent", rules: "prevent", ci: "prevent" }, layers: ["repo"] },
+    };
+    for (const [i, path] of ["gen/a.ts", "gen/b.ts", "gen/c.ts"].entries()) {
+      // The missing edit text also causes schema repair to append its advice.
+      // Neither transformation may discard the typed scope-denial marker.
+      const refused = await executeTool("edit", { path }, base, new Set(["edit"]));
+      expect(refused.code).toBe(2);
+      expect(refused.write_allow_run_denied).toBe(true);
+      expect(refused.governance).toMatchObject({ rule: "write_allow", family: null, level: null, decision: "deny" });
+      expect(refused.content).toContain("does not match its parameters");
+      const record = new AuditTrail(settings(), `scope${i}`).write("tool_call", {
+        role: "implement", tool: "edit", target: path, gated: false,
+        code: refused.code, bucket: "refusal", summary: refused.summary,
+        write_allow_run_denied: refused.write_allow_run_denied, governance: refused.governance,
+      })!;
+      expect(record.write_allow_run_denied).toBe(true);
+      expect(classifyRefusal(record)).toBeNull();
+      // The marker is authoritative even when the summary is altered.
+      expect(classifyRefusal({ ...record, summary: "edit path — not permitted for this role" })).toBeNull();
+      // The summary preserves the same exclusion for older records.
+      expect(classifyRefusal({ ...record, write_allow_run_denied: undefined })).toBeNull();
+    }
+    expect(mineCandidates(cfg())).toEqual([]);
+    // Legacy, genuinely role-level denials are still counted.
+    for (const [i, path] of ["gen/a.ts", "gen/b.ts", "gen/c.ts"].entries()) {
+      refusedWrite(new AuditTrail(settings(), `role${i}`), path);
+    }
+    const candidates = mineCandidates(cfg());
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({ rule: "write_allow", role: "implement", pattern: "gen/*.ts" });
+  });
+
   it("counts sessions, not records: one session refused five times is not a pattern", () => {
     // Fails on the first version, which counted records: five retries inside
     // one session made a candidate.

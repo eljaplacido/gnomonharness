@@ -36,7 +36,10 @@ import {
 import type { OsSandbox } from "gnomon-natives";
 import { resolve, relative, isAbsolute, dirname, basename, join, sep, win32 as win32Path } from "node:path";
 import { escapesBase } from "./rel_path.js";
-import { createHash } from "node:crypto";
+import { globToRegExp, isRunScopePath, scopeGlobMatches } from "./run_write_scope.js";
+import { buildScopedDockerPlan, type ScopedDockerPlan } from "./scoped_docker.js";
+import { runScopedDockerLifecycle } from "./scoped_docker_lifecycle.js";
+import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { lookup as dnsLookupCb } from "node:dns";
 import { homedir, tmpdir } from "node:os";
@@ -59,7 +62,7 @@ import { noteKeyVars, sessionKeyVars } from "./credential_pin.js";
 import { proposeSkill, ProposalRefused, renderSkill, SkillProposal } from "./skills.js";
 import { memoryProposeEnabled, memoryId, MEMORY_LIMITS } from "./memory.js";
 import { outputGlimpse } from "./render.js";
-import { adviseText, levelAtLeast, type GovernanceFamily, type GovernanceLevel, type GovernanceLevels, type ProtectedPathLists } from "./governance.js";
+import { adviseText, levelAtLeast, DEFAULT_SECRET_PATHS, type GovernanceFamily, type GovernanceLevel, type GovernanceLevels, type ProtectedPathLists } from "./governance.js";
 import { compute, ComputeError } from "./compute.js";
 import type { ImageAttachment, McpRegistry, McpToolInfo } from "./mcp.js";
 import { computeObservationHash, evaluateComputerUseCall, type ComputerUsePolicy } from "./computer_use.js";
@@ -169,8 +172,29 @@ function unreadable(tool: "write" | "edit", path: string, err: unknown): ToolOut
 }
 
 /** Write a model-named file: never through a symlink, a hard link, or into a non-regular file. */
-function writeModelFile(ctx: Pick<ToolContext, "sandbox" | "root" | "extraRoots">, abs: string, text: string): void {
-  writeRegular(fsRoots(ctx), abs, text);
+function writeModelFile(ctx: Pick<ToolContext, "sandbox" | "root" | "extraRoots" | "writeAllowRun" | "signal">, abs: string, text: string): void {
+  if (ctx.writeAllowRun === undefined) {
+    writeRegular(fsRoots(ctx), abs, text);
+    return;
+  }
+  // An approval can finish after the scoped CLI has sealed its killed
+  // record. The common synchronous mutation boundary is the final guard.
+  if (ctx.signal?.aborted) throw new RootWriteError("Scoped invocation was cancelled before this file could be changed.");
+  // An explicit task scope has a repository root even when the ordinary
+  // role's file sandbox is "off". Preserve the scoped name: unlike
+  // writeRegular's real-path resolution, writeFileIn's rooted walk never
+  // deliberately follows a newly introduced symlink to another in-root file.
+  let mode = 0o644;
+  try {
+    const st = lstatSync(abs);
+    if (!st.isFile() || st.isSymbolicLink() || st.nlink !== 1 || (st.mode & 0o6000) !== 0) {
+      throw new RootWriteError("Not a single-link regular file without setuid/setgid bits: " + abs);
+    }
+    mode = st.mode & 0o777;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  writeFileIn(ctx.root, abs, text, mode);
 }
 
 // ---------------------------------------------------------------------------
@@ -203,11 +227,30 @@ export interface ToolGovernance {
   advised?: true;
 }
 
+/** Evidence from a scoped Docker attempt, not a claim that a plan ran.
+ * image_id is the locally pinned image ID; the optional containment fields
+ * are present only when the created container's configuration was verified.
+ * A confirmed start is separate from cleanup and the tool's success/exit.
+ */
+export interface ScopedDockerOutcome {
+  backend: "scoped_docker";
+  status: "refused" | "unavailable" | "executed" | "start_unconfirmed" | "cleanup_unconfirmed";
+  image_id?: string;
+  source_read_only?: true;
+  network?: "none";
+  start_confirmed?: boolean;
+  cleanup_confirmed?: boolean;
+}
+
 export interface ToolOutcome {
   /** Maps to a bucket via conformance/exit_codes.json */
   code: number;
   /** Present only under a declared `[governance]`: the verdict, the decision and the level. */
   governance?: ToolGovernance;
+  /** Structural per-task denial, even when role governance is not declared. */
+  write_allow_run_denied?: true;
+  /** Metadata only for a scoped Docker attempt. */
+  scoped_docker?: ScopedDockerOutcome;
   /** What goes back to the model as the tool message */
   content: string;
   /** One line for the transcript */
@@ -1298,6 +1341,8 @@ export interface ToolContext {
    * revising a file in place — `write` will happily create src/main.rs.
    */
   writeAllow?: string[];
+  /** Optional immutable per-task ceiling; independent of advisory role levels. */
+  readonly writeAllowRun?: readonly string[];
   root: string;
   /**
    * Where a bash call's line starts, for `[approval] readonly_bash`'s git
@@ -2462,6 +2507,27 @@ export function shq(value: string): string {
   return "'" + value.split("'").join("'\\''") + "'";
 }
 
+// Scoped explicit Docker turns get an argv-only, read-only workspace. The
+// usual Docker plan below is unchanged for every other task.
+export function scopedDockerPlan(command: string, ctx: ToolContext, name: string): ScopedDockerPlan {
+  if (ctx.writeAllowRun === undefined || ctx.exec?.mode !== "docker" || !isValidImageRef(ctx.exec.image)) {
+    throw new RootWriteError("Scoped Docker verification requires an explicit run scope and a valid declared Docker image");
+  }
+  if (ctx.exec.loopback !== undefined && ctx.exec.loopback !== "allow") {
+    throw new RootWriteError("Scoped Docker verification does not support loopback deny or invalid loopback settings");
+  }
+  if (ctx.exec.reads !== undefined && ctx.exec.reads !== "all") {
+    throw new RootWriteError("Scoped Docker verification does not implement reads = scoped or invalid read settings");
+  }
+  const declaredSecrets = ctx.protectedPaths?.secrets ?? DEFAULT_SECRET_PATHS;
+  return buildScopedDockerPlan(
+    command, ctx.root, ctx.exec.image, name, CONTAINER_ROOT_LABEL,
+    AGENT_SESSION_ENV + "=" + (ctx.agentSession || `pid-${process.pid}`),
+    [...recordDirs(ctx), join(ctx.root, ".gnomon-loops")],
+    (p) => pathListed(declaredSecrets, ctx.root, p) || ENV_DUMP_PATH.test(resolve(p).split(sep).join("/"))
+  );
+}
+
 export function sandboxCommand(
   command: string,
   ctx: { root: string; exec?: { mode: ExecMode; image: string; network: boolean; read_only_source?: boolean }; agentSession?: string },
@@ -3612,6 +3678,12 @@ export function bashPrecheck(args: Record<string, unknown>, ctx: ToolContext): P
     return { code: TOOL_FAILED, content: "Empty command.", summary: "bash — empty" };
   }
 
+  if (ctx.writeAllowRun !== undefined) {
+    if (args.interactive === true || args.background === true) return scopedRefusal("bash", "Interactive or background execution is not scoped.");
+    const r = scopedShellRefusal(command, ctx);
+    if (r) return r;
+  }
+
   // Deny first, then the allow-list: see bashPolicy.
   const refused = bashPolicy(command, ctx.bashAllow, ctx.bashDeny);
   if (refused && applies(ctx, "bash", refused)) return refused;
@@ -3638,7 +3710,8 @@ export function bashPrecheck(args: Record<string, unknown>, ctx: ToolContext): P
   // With exec = "docker" the container
   // also gets --network none, which is isolation; this check runs there too,
   // so the same command gets the same answer on either side of that switch.
-  if (ctx.network === false) {
+  const scopedDockerNetwork = ctx.writeAllowRun !== undefined && ctx.exec?.mode === "docker";
+  if (ctx.network === false || scopedDockerNetwork) {
     // `[sandbox] allow_package_index` (sweep_knobs.ts): a package download
     // from a listed host is not refused. Empty, the default, is the filter as
     // it was: the same call, the same answer. Inert under exec = "docker",
@@ -3654,7 +3727,8 @@ export function bashPrecheck(args: Record<string, unknown>, ctx: ToolContext): P
         code: TOOL_DENIED,
         content:
           `Refused: "${egress.command.slice(0, 80)}" reaches the network (${egress.why}), ` +
-          `and .gnomon/policy.toml sets [sandbox] network = false.\n\n` +
+          (scopedDockerNetwork ? "and scoped Docker commands run with network disabled.\n\n" :
+            "and .gnomon/policy.toml sets [sandbox] network = false.\n\n") +
           (listed.length > 0
             ? `The only exception is a package download from ${listed.join(", ")} ` +
               `([sandbox] allow_package_index): pip, uv or npm install or download, or a plain curl or wget GET, ` +
@@ -5281,7 +5355,7 @@ function archiveMembers(abs: string, kind: "tar" | "unzip", roots: string[] = []
 /** A precheck's answer, minus the bookkeeping a tool does not hand the model. */
 function outcomeOf(pre: Precheck): ToolOutcome {
   const { rule: _rule, pattern: _pattern, ...outcome } = pre;
-  return outcome;
+  return _pattern === "run:write_allow" ? { ...outcome, write_allow_run_denied: true } : outcome;
 }
 
 /**
@@ -5321,8 +5395,13 @@ async function bashTool(
   args: Record<string, unknown>,
   ctx: ToolContext
 ): Promise<ToolOutcome> {
+  const scopedBackend = ctx.writeAllowRun !== undefined && ctx.exec?.mode === "docker";
+  const refusedDocker = scopedBackend ? { scoped_docker: {
+    backend: "scoped_docker" as const, status: "refused" as const,
+    start_confirmed: false, cleanup_confirmed: true,
+  } } : {};
   const pre = bashPrecheck(args, ctx);
-  if (pre) return outcomeOf(pre);
+  if (pre) return { ...outcomeOf(pre), ...refusedDocker };
   const command = args.command as string;
   // soft_timeout = "handle" only: stdin stays a live pipe for `job send`.
   // Otherwise -- and always in kill mode -- it is closed, and a command that
@@ -5378,8 +5457,14 @@ async function bashTool(
         code: TOOL_DENIED,
         content: "Refused: the user declined to run this command.",
         summary: `bash — denied`,
+        ...refusedDocker,
       };
     }
+    if (ctx.writeAllowRun !== undefined && ctx.signal?.aborted) {
+      return { code: TOOL_FAILED, ...refusedDocker, content: "Scoped invocation was cancelled before this command ran.", summary: "bash — scoped task stopped" };
+    }
+    const stillScoped = scopedShellRefusal(command, ctx);
+    if (stillScoped) return { ...outcomeOf(stillScoped), ...refusedDocker };
   }
 
   // A command that already timed out this turn will time out again, and the
@@ -5398,9 +5483,9 @@ async function bashTool(
         `Refused: this exact command already timed out after ${ctx.timeoutMs}ms in this turn, ` +
         `so running it unchanged will time out again and spend the same budget for the same result.\n\n` +
         `Do one of these instead:\n` +
-        `  - start it in the background and poll the log:\n` +
-        `      ${backgroundRecipe(command)}\n` +
-        `    then read that log on a later step\n` +
+        (ctx.writeAllowRun === undefined
+          ? `  - start it in the background and poll the log:\n      ${backgroundRecipe(command)}\n    then read that log on a later step\n`
+          : "") +
         `  - narrow it so it finishes inside the limit (a single test, a smaller range)\n` +
         `  - or say plainly that this step cannot be completed within the tool timeout.`,
       summary: `bash — refused (already timed out this turn)`,
@@ -5417,6 +5502,9 @@ async function bashTool(
   // Where this command will actually operate. A command that cd's elsewhere, or
   // installs into /usr/local, does work the ctx.root stamp cannot see.
   const shellCwd = ((): string | undefined => {
+    // A container's absolute cd destination need not name a corresponding
+    // host path; the scoped command cannot choose what host Git we measure.
+    if (ctx.writeAllowRun !== undefined && ctx.exec?.mode === "docker") return undefined;
     const m = /(?:^|\s|&&|;)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/.exec(command);
     if (!m) return undefined;
     const raw = m[1].replace(/^["']|["']$/g, "");
@@ -5443,11 +5531,16 @@ async function bashTool(
   if (ctx.exec?.mode === "docker" && process.platform === "win32") {
     return {
       code: TOOL_FAILED,
-      content:
-        "Refused: [sandbox] exec = \"docker\" is not supported on native Windows yet. " +
-        "It mounts the repository at its host path inside a Linux container, and a " +
-        "drive-letter path does not exist there. Set exec = \"off\" for this machine, " +
-        "or run gnomon inside WSL where the sandbox works.",
+      ...(scopedBackend ? { scoped_docker: {
+        backend: "scoped_docker" as const, status: "unavailable" as const,
+        start_confirmed: false, cleanup_confirmed: true,
+      } } : {}),
+      content: scopedBackend
+        ? "Refused: scoped Docker requires a supported local Linux Docker Engine. No container was created or started, and the command is not retried on the host."
+        : "Refused: [sandbox] exec = \"docker\" is not supported on native Windows yet. " +
+          "It mounts the repository at its host path inside a Linux container, and a " +
+          "drive-letter path does not exist there. Set exec = \"off\" for this machine, " +
+          "or run gnomon inside WSL where the sandbox works.",
       summary: "bash — refused (docker sandbox unsupported on Windows)",
     };
   }
@@ -5462,14 +5555,60 @@ async function bashTool(
   // A stable, unique name so a cancelled or timed-out turn can remove the
   // container. Killing the process group stops `docker run`, not the container
   // it started -- the work would keep going with nobody watching it.
-  const sandboxName = `gnomon-${process.pid}-${startedAt.toString(36)}`;
+  const sandboxName = ctx.writeAllowRun !== undefined && ctx.exec?.mode === "docker"
+    ? `gnomon-scope-${randomUUID()}` : `gnomon-${process.pid}-${startedAt.toString(36)}`;
   let spawned: string;
   try {
+    if (scopedBackend) {
+      if (ctx.signal?.aborted || (ctx.deadlineAt !== undefined && Date.now() >= ctx.deadlineAt)) {
+        return { code: TOOL_FAILED, ...refusedDocker, content: "The scoped Docker command was stopped before preflight.", summary: "bash — scoped Docker did not start" };
+      }
+      const plan = scopedDockerPlan(command, ctx, sandboxName);
+      const outCap = new StreamCapture(ctx, "bash-stdout");
+      const errCap = new StreamCapture(ctx, "bash-stderr");
+      const result = await runScopedDockerLifecycle(plan, {
+        name: sandboxName,
+        deadline: Math.min(startedAt + limitMs, ctx.deadlineAt ?? Infinity),
+        signal: ctx.signal,
+        stdout: (data) => outCap.push(data),
+        stderr: (data) => errCap.push(data),
+        known: containerStarted,
+        gone: containerGone,
+      });
+      const resultCtx = outCap.overflowed || errCap.overflowed ? { ...ctx, spill: undefined } : ctx;
+      const stdout = outCap.text(), stderr = errCap.text();
+      if (result.kind === "exit") {
+        const outcome = { ...exitOutcome({ command, exit: result.exit, stdout, stderr, ctx: resultCtx,
+          surfaceBefore, worktreeBefore, shellCwd }), scoped_docker: result.audit };
+        return result.exit === 0 ? outcome : {
+          ...outcome,
+          content: outcome.content + "\n\nThe scoped Docker workspace is read-only. Use native write/edit for approved project changes and private scratch space for build/test output.",
+        };
+      }
+      // A killed task seals its turn record before cleanup finishes. There
+      // is no later tool event on that chain, so uncertainty must be visible
+      // to the operator independently of the already sealed record.
+      if (ctx.signal?.aborted && result.cleanupUncertain) {
+        try { process.stderr.write("Scoped Docker cleanup could not be confirmed; inspect the local Docker engine.\n"); }
+        catch { /* a closed controlling terminal must not interrupt cleanup */ }
+      }
+      return {
+        code: TOOL_FAILED,
+        scoped_docker: result.audit,
+        summary: result.kind === "timeout" ? "bash — timeout (scoped Docker)" : "bash — scoped Docker did not complete",
+        content: result.reason + "\nThe command is not retried on the host." +
+          (result.cleanupUncertain ? "\nDocker cleanup could not be fully confirmed." : "") +
+          "\n" + clampEnds([stderr, stdout].filter(Boolean).join("\n"), resultCtx, "bash-scoped-docker"),
+      };
+    }
     spawned = sandboxCommand(command, ctx, sandboxName, interactive ? { interactive: true } : {});
   } catch (e) {
     if (!(e instanceof RootWriteError)) throw e;
     return {
       code: TOOL_FAILED,
+      ...(ctx.writeAllowRun !== undefined && ctx.exec?.mode === "docker"
+        ? { scoped_docker: { backend: "scoped_docker" as const, status: "unavailable" as const,
+            start_confirmed: false, cleanup_confirmed: true } } : {}),
       content: `Refused: ${e.message}`,
       summary: "bash — refused (sandbox could not be set up safely)",
     };
@@ -5511,7 +5650,7 @@ async function bashTool(
   // soft_timeout = "handle": not killed at the limit, handed back as a job.
   // Not under exec = "os": a job runs `sh -c` directly, and would leave the
   // kernel sandbox; the call runs to its limit as before instead.
-  if (ctx.jobs && !osPlan) {
+  if (ctx.writeAllowRun === undefined && ctx.jobs && !osPlan) {
     return ctx.jobs.run({
       command,
       spawned,
@@ -5615,8 +5754,9 @@ async function bashTool(
             : `Command timed out after ${ctx.timeoutMs}ms and was killed. Output captured before the kill:\n`) +
           clampEnds(cappedCapture.text, cappedCapture.ctx, `bash-timeout`) +
           `\n\nIt did not finish, so this output is partial. Re-running it unchanged will time out again: ` +
-          `narrow it, or start it in the background and poll:\n      ${backgroundRecipe(command)}\n` +
-          `    then read ${JOB_LOG_DIR}/job.log on a later step.` +
+          (ctx.writeAllowRun === undefined
+            ? `narrow it, or start it in the background and poll:\n      ${backgroundRecipe(command)}\n    then read ${JOB_LOG_DIR}/job.log on a later step.`
+            : "narrow the foreground command; background jobs are unavailable in scoped tasks.") +
           (drift ? `\n\n${drift.notice}` : "") +
           (containerLeft ? CONTAINER_NOT_GONE : ""),
         summary: `bash — timeout${clamped ? " (deadline)" : ""}${drift ? " · surface changed" : ""}`,
@@ -6423,44 +6563,7 @@ async function jobTool(args: Record<string, unknown>, ctx: ToolContext): Promise
   return jobReport(job, table, ctx);
 }
 
-/**
- * Compile one glob to an anchored RegExp.
- *
- * Globs, not regexes, unlike bash_allow. A path pattern written as a regex is
- * over-permissive by default in a way that is easy to miss: `docs/` matches
- * `src/docs/anything`, because an unanchored regex matches a substring and `.`
- * is any character. A scope that silently permits more than it reads is worse
- * than no scope, so paths take the notation where the obvious spelling is also
- * the safe one.
- *
- * `*` stops at a separator, `**` crosses them, and `**` followed by a
- * separator also matches nothing at all — so `**\/*.md` covers both `NOTES.md`
- * and `docs/NOTES.md`.
- */
-export function globToRegExp(glob: string, flags = ""): RegExp {
-  let out = "";
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === "*") {
-      if (glob[i + 1] === "*") {
-        if (glob[i + 2] === "/") {
-          out += "(?:.*/)?";
-          i += 2;
-        } else {
-          out += ".*";
-          i += 1;
-        }
-      } else {
-        out += "[^/]*";
-      }
-    } else if (c === "?") {
-      out += "[^/]";
-    } else {
-      out += c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    }
-  }
-  return new RegExp(`^${out}$`, flags);
-}
+export { globToRegExp } from "./run_write_scope.js";
 
 /**
  * Is this role allowed to modify this path?
@@ -7238,6 +7341,95 @@ export function writeAllowed(
     ? { ok: true }
     : { ok: false, rel, listed: allowed.map((p) => `"${p}"`).join(", ") };
 }
+
+
+// A scoped task constrains BOTH the name that changes in a Git diff and the
+// object written. Links and ambiguous filesystem errors abstain rather than
+// projecting an allow decision onto an object we cannot identify.
+export function runWriteAllowed(ctx: ToolContext, abs: string): ReturnType<typeof writeAllowed> {
+  const run = ctx.writeAllowRun;
+  if (run === undefined) return { ok: true };
+  const root = resolve(ctx.root);
+  const rel = relative(root, abs).split(sep).join("/");
+  const deny = { ok: false as const, rel, listed: run.map((p) => JSON.stringify(p)).join(", ") };
+  if (!isRunScopePath(rel) || escapesBase(rel) || !run.some((p) => scopeGlobMatches(p, rel))) return deny;
+  let at = root;
+  const parts = rel.split("/");
+  for (let i = 0; i < parts.length; i++) {
+    at = join(at, parts[i]!);
+    try {
+      const s = lstatSync(at);
+      if (s.isSymbolicLink() || (i < parts.length - 1 ? !s.isDirectory() :
+        (!s.isDirectory() && (!s.isFile() || s.nlink !== 1 || (s.mode & 0o6000) !== 0)))) return deny;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") break;
+      return deny;
+    }
+  }
+  const physical = relative(realpathOrSelf(root), realpathOfNearest(abs)).split(sep).join("/");
+  if (!isRunScopePath(physical) || escapesBase(physical) || !run.some((p) => scopeGlobMatches(p, physical))) return deny;
+  const role = ctx.writeAllow?.filter((p) => p.trim().length > 0) ?? [];
+  if (role.length && (!role.some((p) => scopeGlobMatches(p, rel)) || !role.some((p) => scopeGlobMatches(p, physical)))) return deny;
+  return { ok: true };
+}
+
+const scopedRefusal = (tool: string, why: string): Precheck => ({
+  rule: "write_allow", pattern: "run:write_allow", code: TOOL_DENIED,
+  summary: tool + " — refused (task write scope)",
+  content: "Refused (write_allow_run): " + why,
+});
+
+function scopedFileRefusal(tool: string, ctx: ToolContext, abs: string): Precheck | null {
+  if (ctx.writeAllowRun === undefined) return null;
+  const verdict = runWriteAllowed(ctx, abs);
+  return verdict.ok ? null : scopedRefusal(tool, "This task does not permit the write to " + JSON.stringify(verdict.rel) + ".");
+}
+
+// The ordinary read-only approval classifier covers much more than a
+// scoped task needs, including config-dependent programs and pipelines.
+// Restrict the scoped form to one command with literal words and a small
+// allow-list of read-only short options. This is intentionally incomplete:
+// absence from the grammar means use the native reads/search tools instead.
+function scopedReadOnlyBash(command: string, where: { root: string; cwd: string | null }): boolean {
+  const text = command.trim();
+  if (text !== command || !/^[A-Za-z0-9._+@/-]+(?: +[A-Za-z0-9._+@/-]+)*$/.test(text)) return false;
+  const [prog, ...words] = text.split(/ +/);
+  const flags: Readonly<Record<string, RegExp>> = {
+    cat: /^-[AbEnsTtuv]+$/,
+    grep: /^-[EFGchilnqsvwx]+$/,
+    head: /^(?:-[0-9]+|-n)$/,
+    tail: /^(?:-[0-9]+|-n)$/,
+    wc: /^-[clmwL]+$/,
+    ls: /^-[aAldh1]+$/,
+  };
+  if (prog === "true" || prog === "pwd") return words.length === 0 && readOnlyBash(command, where).readonly;
+  if (!prog || !Object.hasOwn(flags, prog)) return false;
+  const allowedFlag = flags[prog]!;
+  if (words.some((w) => w.startsWith("-") && w !== "-" && w !== "--" && !allowedFlag.test(w))) return false;
+  return readOnlyBash(command, where).readonly;
+}
+
+function scopedShellRefusal(command: string, ctx: ToolContext): Precheck | null {
+  if (ctx.writeAllowRun === undefined) return null;
+  // The explicit Docker backend bounds arbitrary foreground commands using a
+  // read-only source mount and private ephemeral writes, not a text parser.
+  // Existing role rules, approval gates, and all other prechecks still apply.
+  if (ctx.exec?.mode === "docker") return null;
+  const where = { root: ctx.root, cwd: ctx.bashCwd === undefined ? ctx.root : ctx.bashCwd };
+  if (scopedReadOnlyBash(command, where)) return null;
+  // A single builtin with simple literal words and one literal redirection.
+  // Never infer that a general script only writes targets extracted from its text.
+  const out = /^echo(?: [A-Za-z0-9_+.@-]+)* +>>? +([A-Za-z0-9_.+@/-]+)$/;
+  const m = out.exec(command);
+  if (m && m[0] === command && where.cwd && resolve(where.cwd) === resolve(ctx.root) && isRunScopePath(m[1]!)) {
+    return scopedFileRefusal("bash", ctx, resolve(ctx.root, m[1]!));
+  }
+  return scopedRefusal("bash", "The effects of this command are not bounded by the task write scope. Use write/edit for a permitted file or a read-only command.");
+}
+
+// An allow-list here is intentional: new or external tools do not silently
+// acquire the right to mutate a workspace that was explicitly narrowed.
+const RUN_SCOPE_TOOLS = new Set(["read", "write", "edit", "bash", "grep", "glob", "compute", "todo", "note", "webfetch", "task"]);
 
 /**
  * `todo` — the checklist a long run is steered by.
@@ -8250,6 +8442,8 @@ export function writePrecheck(
       if (applies(ctx, tool, refusal)) return { refusal };
     }
   }
+  const scopeRefusal = scopedFileRefusal(tool, ctx, resolve(ctx.root, path));
+  if (scopeRefusal) return { refusal: scopeRefusal };
   let abs = resolveInRoot(ctx.root, path, ctx.sandbox, ctx.extraRoots);
   if (!abs) {
     const refusal: Precheck = {
@@ -8375,6 +8569,8 @@ async function writeTool(
           summary: `write ${path} — surface edit denied`,
         };
       }
+      const stillScoped = scopedFileRefusal("write", ctx, abs);
+      if (stillScoped) return outcomeOf(stillScoped);
     }
     try {
       // Pinned before the write so the drift report carries both ends.
@@ -8458,6 +8654,8 @@ async function writeTool(
       };
     }
 
+    const stillScoped = scopedFileRefusal("write", ctx, abs);
+    if (stillScoped) return outcomeOf(stillScoped);
     // The file is re-read AFTER approval, and the write refused if it moved.
     //
     // `before` was read before `await ctx.approve`, and the content written is
@@ -8657,6 +8855,8 @@ async function editTool(
       };
     }
   
+    const stillScoped = scopedFileRefusal("edit", ctx, abs);
+    if (stillScoped) return outcomeOf(stillScoped);
     // Re-read after approval; refuse if it moved. `after` was computed from the
     // pre-approval `before`, so writing it would silently discard anything that
     // changed while the prompt was open -- and the operator approved a diff
@@ -9418,7 +9618,8 @@ function applyLevels(
   );
   const extra = hits.length > 0 ? { levelled: hits } : {};
   if (said.decision !== "allow" || hits.length === 0) {
-    const family = familyOf(said.rule);
+    // The operator's explicit per-task ceiling is structural, regardless of the role level.
+    const family = said.rule === "write_allow" && said.pattern === "run:write_allow" ? null : familyOf(said.rule);
     return { ...said, verdict, family, level: family ? governance.levels[family] : null, ...extra };
   }
   const first = hits[0]!;
@@ -9522,6 +9723,15 @@ export async function executeTool(
       ? withGovernance(refused, await toolCallPolicy(name, args, ctx, offered))
       : refused;
   }
+
+  if (ctx.writeAllowRun !== undefined && ctx.signal?.aborted) {
+    return { code: TOOL_FAILED, summary: `${name} — scoped task stopped`, content: "Scoped invocation was cancelled before this tool could run." };
+  }
+  if (ctx.writeAllowRun !== undefined && !RUN_SCOPE_TOOLS.has(name)) {
+    return outcomeOf(scopedRefusal(name, "This tool cannot enforce the task's write scope."));
+  }
+  // No job handles from a scoped shell: later asynchronous control could outlive the task.
+  if (ctx.writeAllowRun !== undefined && ctx.jobs) ctx = { ...ctx, jobs: undefined };
 
   // A call the endpoint never finished emitting. Named as such rather than
   // dispatched with the arguments stripped: a truncated `read {"path": "src/ma`
