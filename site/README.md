@@ -7,6 +7,7 @@ beside them. No build step.
 | File | What it is |
 |---|---|
 | `index.html` | The landing page (`v0.6.25+`): interactive orthographic 3D blueprint paper drawing (`GN-0624`, 9-host guard), 3 buyer personas (`CTO` / `CISO` / `Developer`), 26-second zero-API-key self-audit box, 3-layer ecosystem map (`Gnomon` / `Rihmasto` / `Gnomodian`), modular expanding `<details>` sections, 9-host Live Guard Simulator, Enterprise Review CTA & Gnomon Ecosystem Community (GEC) (`discord.gg/YDNrDgcqbr`). |
+| `pt-br/index.html` & `pt-br/community/index.html` | Versão em português do Brasil (`/pt-br/` e `/pt-br/community/`, com materiais/PDFs/vídeos mantidos em inglês). |
 | `fi/index.html` | The Finnish landing page (`/fi/`, `v0.6.25+`, Finnish 3D blueprint drawing, 3 buyer personas, 26s self-audit, 3-layer ecosystem, Discord invite & lazy-loaded 17-slide PDF deck). |
 | `community/index.html` & `fi/community/index.html` | Dedicated bilingual Gnomon Ecosystem Community (GEC) pages with `og:image` banner, 4 working tracks, `#gnomon-update-agent` live feed preview, and 60s contributor quickstart. |
 | `assets/benchmarks-v0625-3arm.json` | Deterministic 13-family × 3-arm benchmark dataset + 12-row master peer & industry SOTA comparison backing the interactive explorer. |
