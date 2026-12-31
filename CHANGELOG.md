@@ -26,6 +26,20 @@
 
 ## [Unreleased]
 
+## [0.6.26] — 2026-12-31
+
+Promotes `OPTIMA_APEX` opt-in guards under `--preset adaptive`, reconciles Studybook documentation across `docs/`, and ships the interactive bilingual `gnomonharness.com` upgrade (PRs #447–#449). Supersedes the unpublished `v0.6.25` draft tag, which was cut prior to PRs #447–#449.
+
+- **Opt-in `OPTIMA_APEX` guards in `--preset adaptive` (`hyp_lab.ts`, `init.ts` — PR #448):**
+  - Promotes 6 opt-in mechanisms (`smart_edit`, `<50 ms` `edit_sensor`, `require_f2p`, `impact_lens`, cache-safe `phase_stepdown`, `deadline_guard`) into `--preset adaptive` while keeping default `gnomon init` byte-identical.
+  - Verified across 13 model families × 3 arms: DeepSeek Deep-SWE v1.1 **`6/6 (100.0%)`**, local `gx10` F1-Hard **`10/12 (83.3%, +16.7 pp at $0)`**, Topi blind rubric improved on **7/7** strong families (`-62.7%` cost), TB 2.1 `core10` **`-47.9%` tokens / `-66.5%` cost** while keeping `10/10` on `GLM`, `Kimi`, `Mistral`, and `Qwen`.
+- **Studybook Ch. 1–14 documentation reconciliation (PR #447):**
+  - Aligns `docs/GUIDE.md`, `docs/POSITIONING.md`, `docs/EVIDENCE.md`, and `docs/benchmarks/HYBRID.md` with verified `v0.6.25` evidence, 9-host security counts, and ETP notes.
+- **Interactive bilingual site, `/community/` (GEC) & 11-slide EN/FI audit PDFs (PR #449):**
+  - Ships interactive 13-family × 3-arm + peer/SOTA benchmark explorer (`site/assets/benchmarks-v0625-3arm.json`), clickable 3-layer sovereign architecture SVG + wire-contract inspector, dedicated `/community/` & `/fi/community/` GEC pages, restored missing PDF links, and synced test counts (`5,886 tests: 5,763 TS + 123 Rust`).
+
+`.gnomon/ci.sh` gates verified (**5,886 tests**: 5,763 TypeScript + 123 Rust).
+
 ## [0.6.25] — 2026-12-31
 
 9-host governance guard & policy-only MCP tools, reverse-hybrid cloud-to-local offload & entropy branching, Obsidian-native Second Brain workspace preset, Discord community & update-agent feed, cross-provider auth & cache-notice hardening, signed Ed25519/HMAC mandates, policy impact preview, T0 PII redaction, and proof scorecard (PRs #433–#445).
@@ -6609,7 +6623,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.25...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.26...HEAD
+[0.6.26]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.25...v0.6.26
 [0.6.25]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.24...v0.6.25
 [0.6.24]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.23...v0.6.24
 [0.6.23]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.22...v0.6.23
