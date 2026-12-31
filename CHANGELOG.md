@@ -26,6 +26,25 @@
 
 ## [Unreleased]
 
+## [0.6.25] — 2026-12-31
+
+9-host governance guard & policy-only MCP tools, reverse-hybrid cloud-to-local offload & entropy branching, Obsidian-native Second Brain workspace preset, Discord community & update-agent feed, cross-provider auth & cache-notice hardening, signed Ed25519/HMAC mandates, policy impact preview, T0 PII redaction, and proof scorecard (PRs #433–#445).
+
+- **9-host guard & policy-only MCP tools (PR #433):**
+  - Adds `antigravity`, `mistral-vibe`, and `grok` guard hosts alongside policy-only MCP tools (`docs/GOVERNING-OTHER-HARNESSES.md`).
+- **Reverse-hybrid cloud-to-local offload & entropy branching (PR #434):**
+  - Enables cloud-to-local task offload and entropy-driven branching when local confidence is high.
+- **Obsidian-native Second Brain (`--preset workspace` & `gnomon vault` — PR #435):**
+  - Adds workspace preset and vault tooling for governed local knowledge bases.
+- **Discord community & `#gnomon-update-agent` workflow (PR #441) & site sync (PR #437):**
+  - Wires the Discord contributor invite and automated release-feed workflow; updates `gnomonharness.com` to `v0.6.24+` benchmarks.
+- **Auth, context-window accuracy & cross-provider hardening (PRs #443, #445):**
+  - Adds `api_key_cmd` readiness checks, single-flight token renewal, accurate context-usage percentage and cache notices, unified cross-provider/MCP auth, fallback/escalate field propagation, and 6 new first-party presets.
+- **Signed mandates, policy impact preview, T0 PII redaction & proof scorecard (PR #444):**
+  - Ships Ed25519/HMAC `gnomon mandate`, `gnomon policy impact` replay, `[data_classes]` T0 PII redaction (`redact_before_model: true`), and `gnomon proof` (`gnomon.proof/1`).
+
+`.gnomon/ci.sh` gates verified (**5,880 tests**: 5,757 TypeScript + 123 Rust).
+
 ## [0.6.24] — 2026-12-30
 
 Deterministic T0 log-extractor upgrade, cross-protocol escalation handover, session audit seal hardening, RFC 3161 DER leading-zero nonce normalization, authenticated session release, GBS v0.3 live-audited community benchmark suites, and 365° multi-machine verification & site updates (PRs #428–#431).
@@ -6590,7 +6609,8 @@ was written.
 
 <!-- 0.4.4 and 0.4.5 were never published, so 0.5.0 compares against 0.4.3 and
      their links point at the tags, not at (draft) release pages. -->
-[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.24...HEAD
+[Unreleased]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.25...HEAD
+[0.6.25]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.24...v0.6.25
 [0.6.24]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.23...v0.6.24
 [0.6.23]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.22...v0.6.23
 [0.6.22]: https://github.com/eljaplacido/gnomonharness/compare/v0.6.21...v0.6.22
