@@ -67,8 +67,8 @@ export interface DashboardProject {
   id: string;
   root: string;
   name: string;
-  /** "here": the cwd or --dir. "trust": a root in this machine's trust store. */
-  source: "here" | "trust";
+  /** "here": the cwd or --dir. "trust": a root in this machine's trust store. "external": an out-of-tree surface (`gnomon init --external`). */
+  source: "here" | "trust" | "external";
   exists: boolean;
   hasSurface: boolean;
 }
@@ -104,8 +104,11 @@ export function projectRootAbove(start: string): string | null {
 export function ensureProject(projects: DashboardProject[], root: string): DashboardProject {
   const r = real(root);
   const found = projects.find((p) => p.root === r);
-  if (found) return found;
-  const p: DashboardProject = { id: idOf(r), root: r, name: basename(r) || r, source: "here", exists: existsSync(r), hasSurface: existsSync(join(r, ".gnomon")) };
+  if (found) {
+    found.hasSurface = hasAnySurface(r);
+    return found;
+  }
+  const p: DashboardProject = { id: idOf(r), root: r, name: basename(r) || r, source: "here", exists: existsSync(r), hasSurface: hasAnySurface(r) };
   projects.push(p);
   return p;
 }
@@ -121,7 +124,7 @@ export function knownProjects(opts: { cwd: string; dir?: string; trustPath?: str
       name: basename(r) || r,
       source,
       exists: existsSync(r),
-      hasSurface: existsSync(join(r, ".gnomon")),
+      hasSurface: hasAnySurface(r),
     });
   };
   if (opts.dir) add(resolve(opts.dir), "here");
@@ -130,6 +133,32 @@ export function knownProjects(opts: { cwd: string; dir?: string; trustPath?: str
     if (here) add(here, "here");
   }
   for (const e of loadTrust(opts.trustPath).entries) add(e.root, "trust");
+  // Projects initialised with `gnomon init --external` already write a WORKDIR
+  // marker alongside `.gnomon/` in `<XDG_STATE_HOME>/gnomon/workdirs/<hash>`.
+  const workdirsBase = workdirsStateBase();
+  if (existsSync(workdirsBase)) {
+    let entries: import("node:fs").Dirent[] = [];
+    try {
+      entries = readdirSync(workdirsBase, { withFileTypes: true });
+    } catch {
+      entries = [];
+    }
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      const slot = join(workdirsBase, e.name);
+      if (!existsSync(join(slot, ".gnomon"))) continue;
+      const marker = join(slot, "WORKDIR");
+      if (!existsSync(marker)) continue;
+      try {
+        const target = readFileSync(marker, "utf-8").trim();
+        if (target && existsSync(target) && statSync(target).isDirectory()) {
+          add(target, "external");
+        }
+      } catch {
+        // ignore unreadable marker
+      }
+    }
+  }
   return out;
 }
 
@@ -938,8 +967,10 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
     id: string;
     severity: "p0" | "p1" | "p2";
     provenance: "observed";
+    execution: "dashboard" | "inbox" | "terminal";
     title: string;
     detail: string;
+    next_step: string;
     cli_command: string;
   }> = [];
   const dirtySurface = safeGit(["-C", p.root, "status", "--porcelain", "--", ".gnomon"], { cwd: p.root, timeout: 5000 });
@@ -948,8 +979,10 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
       id: "rc3_uncommitted_surface",
       severity: "p0",
       provenance: "observed",
+      execution: "terminal",
       title: "Uncommitted .gnomon/ changes (RC-3 drift risk)",
       detail: "gnomon guard reads rules committed at HEAD — working-tree edits remain inactive and can revert silently.",
+      next_step: "Run git diff/commit in your terminal so hooks enforce the updated .gnomon/ rules (browser dashboard never auto-commits git).",
       cli_command: 'git diff .gnomon/ && git add .gnomon/ && git commit -m "chore(gnomon): commit hardened surface"',
     });
   }
@@ -959,8 +992,10 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
       id: "unsealed_trails",
       severity: "p0",
       provenance: "observed",
+      execution: "dashboard",
       title: `${unsealed.length} unsealed audit trail(s)`,
       detail: "Trails missing session_end fail closed on audit verify --sealed and block audit export.",
+      next_step: "Click Verify trails to inspect which trails lack session_end, or run the next session cleanly to seal new trails.",
       cli_command: "gnomon audit verify --sealed",
     });
   }
@@ -971,8 +1006,10 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
       id: "tracked_local_hooks",
       severity: "p1",
       provenance: "observed",
+      execution: "terminal",
       title: `Git-tracked local hook shim(s): ${files.join(", ")}`,
       detail: "Tracked hook configs hardcode local machine paths and pollute team diffs.",
+      next_step: "Untrack machine-specific hook paths in git (or queue to Inbox for your agent to untrack and switch to --local).",
       cli_command: `git rm --cached ${files.join(" ")}`,
     });
   }
@@ -981,8 +1018,10 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
       id: "missing_attest",
       severity: "p1",
       provenance: "observed",
+      execution: "inbox",
       title: "No [audit.attest] external signer declared",
       detail: "Internal hash chains alone cannot detect a full-file re-chain rewrite.",
+      next_step: "Queue to Inbox to add an [audit.attest] or [audit.anchor] signer block to .gnomon/config.toml.",
       cli_command: "gnomon audit verify --sealed",
     });
   }
@@ -993,8 +1032,10 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
       id: "missing_allowed_regions",
       severity: "p1",
       provenance: "observed",
+      execution: "dashboard",
       title: "Missing [compliance] allowed_regions",
       detail: "Declare endpoint region labels and allowed_regions for EU AI Act residency evidence.",
+      next_step: "Click Inspect dataflow to see active endpoints, then queue to Inbox to declare region + [compliance] allowed_regions.",
       cli_command: "gnomon compliance dataflow",
     });
   }
@@ -1005,8 +1046,10 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
       id: "missing_check_roles",
       severity: "p1",
       provenance: "observed",
+      execution: "dashboard",
       title: `Missing [check.roles] mapping for: ${missingHosts.join(", ")}`,
       detail: "Unmapped harnesses default to ask-on-every-call or lack explicit role scoping.",
+      next_step: "Open Setup → Govern other coding agents to install guard hooks, or queue to Inbox to map [check.roles] in .gnomon/policy.toml.",
       cli_command: "gnomon guard status",
     });
   }
@@ -1015,8 +1058,10 @@ export function governanceView(p: DashboardProject, opts: { trustPath?: string }
       id: "missing_trial_spec",
       severity: "p2",
       provenance: "observed",
+      execution: "inbox",
       title: "No starter .gnomon/trials/default.toml",
       detail: "Golden trial specs enable measurable Stage 3 regression evals via gnomon eval.",
+      next_step: "Queue to Inbox to scaffold .gnomon/trials/default.toml for regression evals.",
       cli_command: "gnomon eval --dry-run",
     });
   }
@@ -1115,12 +1160,33 @@ function defaultCursorStorageDir(): string {
   return join(homedir(), ".config", "Cursor", "User", "workspaceStorage");
 }
 
+function defaultVscodeStorageDir(): string {
+  if (process.platform === "win32") {
+    const appdata = process.env.APPDATA || join(homedir(), "AppData", "Roaming");
+    return join(appdata, "Code", "User", "workspaceStorage");
+  }
+  if (process.platform === "darwin") {
+    return join(homedir(), "Library", "Application Support", "Code", "User", "workspaceStorage");
+  }
+  return join(homedir(), ".config", "Code", "User", "workspaceStorage");
+}
+
+function workdirsStateBase(): string {
+  return join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "gnomon", "workdirs");
+}
+
+export function externalSurfaceDirFor(repoPath: string): string {
+  const key = createHash("sha256").update(resolve(repoPath)).digest("hex").slice(0, 16);
+  return join(workdirsStateBase(), key);
+}
+
 function hasExternalShadowFor(repoPath: string): boolean {
   try {
-    const abs = repoPath.replace(/[\\/]+$/, "");
-    const base = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "gnomon", "workdirs");
+    const base = workdirsStateBase();
     if (!existsSync(base)) return false;
-    for (const c of [abs, abs.replaceAll("\\", "/")]) {
+    const abs = repoPath.replace(/[\\/]+$/, "");
+    const cands = new Set([resolve(repoPath), real(repoPath), abs, abs.replaceAll("\\", "/")]);
+    for (const c of cands) {
       const h = createHash("sha256").update(c, "utf-8").digest("hex").slice(0, 16);
       if (existsSync(join(base, h, ".gnomon"))) return true;
     }
@@ -1130,10 +1196,27 @@ function hasExternalShadowFor(repoPath: string): boolean {
   return false;
 }
 
+export function hasAnySurface(root: string): boolean {
+  return existsSync(join(root, ".gnomon")) || hasExternalShadowFor(root);
+}
+
+function maxMtimeMs(paths: string[]): number {
+  let latest = 0;
+  for (const p of paths) {
+    try {
+      const m = statSync(p).mtimeMs;
+      if (Number.isFinite(m) && m > latest) latest = m;
+    } catch {
+      // ignore missing/unreadable path
+    }
+  }
+  return latest;
+}
+
 /**
  * Resolve a Claude Code encoded project directory name back to an existing
  * directory on disk WITHOUT opening any `.jsonl` transcript file (ADR 0008).
- * Claude replaces path separators (and on Windows `:`) with `-`.
+ * Claude replaces path separators, `:`, `.`, `_`, and whitespace with `-`.
  */
 function decodeClaudeProjectDir(encodedName: string): string | null {
   if (!encodedName || encodedName.startsWith(".")) return null;
@@ -1152,9 +1235,30 @@ function decodeClaudeProjectDir(encodedName: string): string | null {
   if (!rest) return null;
 
   // Bounded backtracking: try matching `-` as either a path separator or a literal hyphen
+  // (plus fallback matching normalized `_` / `.` / whitespace -> `-` in child dir names).
   const tokens = rest.split("-");
   let visited = 0;
   const MAX_VISITS = 512;
+  const dirCache = new Map<string, Array<{ name: string; norm: string }>>();
+  const isWin = process.platform === "win32";
+
+  const listNormSubdirs = (base: string): Array<{ name: string; norm: string }> => {
+    const cached = dirCache.get(base);
+    if (cached) return cached;
+    let out: Array<{ name: string; norm: string }> = [];
+    try {
+      out = readdirSync(base, { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .map((e) => {
+          const n = e.name.replace(/[._\s]+/g, "-");
+          return { name: e.name, norm: isWin ? n.toLowerCase() : n };
+        });
+    } catch {
+      out = [];
+    }
+    dirCache.set(base, out);
+    return out;
+  };
 
   function resolveFrom(base: string, idx: number): string | null {
     if (++visited > MAX_VISITS) return null;
@@ -1170,15 +1274,23 @@ function decodeClaudeProjectDir(encodedName: string): string | null {
       const seg = tokens.slice(idx, end).join("-");
       if (!seg || seg === "." || seg === "..") continue;
       const cand = join(base, seg);
-      if (!existsSync(cand)) continue;
+      let matchedPath: string | null = null;
+      if (existsSync(cand)) {
+        matchedPath = cand;
+      } else {
+        const needle = isWin ? seg.toLowerCase() : seg;
+        const fuzzy = listNormSubdirs(base).find((d) => d.norm === needle);
+        if (fuzzy) matchedPath = join(base, fuzzy.name);
+      }
+      if (!matchedPath) continue;
       if (end === tokens.length) {
         try {
-          if (statSync(cand).isDirectory()) return cand;
+          if (statSync(matchedPath).isDirectory()) return matchedPath;
         } catch {
           // continue
         }
       } else {
-        const hit = resolveFrom(cand, end);
+        const hit = resolveFrom(matchedPath, end);
         if (hit) return hit;
       }
     }
@@ -1204,14 +1316,17 @@ function decodeFileUri(uri: string): string | null {
   }
 }
 
+export type DiscoverySource = "claude-code" | "cursor" | "vscode" | "folder";
+
 export interface DiscoveredProject {
   name: string;
   path: string;
-  sources: Array<"claude-code" | "cursor">;
+  sources: DiscoverySource[];
   has_git: boolean;
   has_gnomon: boolean;
   has_external_shadow: boolean;
   tracked_in_dashboard: boolean;
+  last_activity_at: string | null;
   init_command: string;
   external_init_command: string;
   provenance: "observed";
@@ -1219,18 +1334,19 @@ export interface DiscoveredProject {
 
 /**
  * Metadata-only harness-registry discovery (ADR 0008).
- * Reads directory names from Claude Code's projects registry and `workspace.json`
- * from Cursor's `workspaceStorage`. Never opens transcripts or source files, and
- * never writes or installs anything.
+ * Reads directory names & file mtimes from Claude Code's projects registry,
+ * `workspace.json` from Cursor & VS Code `workspaceStorage`, and optional
+ * 1-level user-chosen scan folders. Never opens transcripts, `state.vscdb`, or
+ * source files, and never writes or installs anything.
  */
 export function discoverHarnessProjects(
   knownRoots: string[],
-  opts: { claudeProjectsDir?: string; cursorStorageDir?: string } = {}
+  opts: { claudeProjectsDir?: string; cursorStorageDir?: string; vscodeStorageDir?: string; scanDirs?: string[] } = {}
 ): DiscoveredProject[] {
   const knownNorm = new Set(knownRoots.map((r) => real(r).toLowerCase()));
-  const byPath = new Map<string, { path: string; sources: Set<"claude-code" | "cursor"> }>();
+  const byPath = new Map<string, { path: string; sources: Set<DiscoverySource>; lastActivityMs: number }>();
 
-  const record = (candidate: string | null, source: "claude-code" | "cursor") => {
+  const record = (candidate: string | null, source: DiscoverySource, activityMs = 0) => {
     if (!candidate) return;
     let resolvedPath: string;
     try {
@@ -1241,11 +1357,15 @@ export function discoverHarnessProjects(
     }
     const key = resolvedPath.toLowerCase();
     const existing = byPath.get(key);
-    if (existing) existing.sources.add(source);
-    else byPath.set(key, { path: resolvedPath, sources: new Set([source]) });
+    if (existing) {
+      existing.sources.add(source);
+      if (activityMs > existing.lastActivityMs) existing.lastActivityMs = activityMs;
+    } else {
+      byPath.set(key, { path: resolvedPath, sources: new Set([source]), lastActivityMs: activityMs });
+    }
   };
 
-  // 1. Claude Code registry — directory names only, NEVER open `.jsonl` files
+  // 1. Claude Code registry — directory names & entry mtimes only, NEVER open `.jsonl` files
   const claudeDir = opts.claudeProjectsDir ?? process.env.GNOMON_CLAUDE_PROJECTS_DIR ?? join(homedir(), ".claude", "projects");
   if (claudeDir && existsSync(claudeDir)) {
     let entries: import("node:fs").Dirent[] = [];
@@ -1256,30 +1376,71 @@ export function discoverHarnessProjects(
     }
     for (const e of entries) {
       if (!e.isDirectory()) continue;
-      record(decodeClaudeProjectDir(e.name), "claude-code");
+      const decoded = decodeClaudeProjectDir(e.name);
+      if (!decoded) continue;
+      const encodedDir = join(claudeDir, e.name);
+      let mtimeMs = maxMtimeMs([encodedDir]);
+      try {
+        const inner = readdirSync(encodedDir).slice(0, 50).map((f) => join(encodedDir, f));
+        const innerMax = maxMtimeMs(inner);
+        if (innerMax > mtimeMs) mtimeMs = innerMax;
+      } catch {
+        // ignore unreadable entries
+      }
+      record(decoded, "claude-code", mtimeMs);
     }
   }
 
-  // 2. Cursor registry — `workspaceStorage/<id>/workspace.json` only
-  const cursorDir = opts.cursorStorageDir ?? process.env.GNOMON_CURSOR_STORAGE_DIR ?? defaultCursorStorageDir();
-  if (cursorDir && existsSync(cursorDir)) {
+  // 2. Cursor & VS Code registries — `workspaceStorage/<id>/workspace.json` + stat mtimes only
+  const scanWorkspaceStorage = (storageDir: string, source: "cursor" | "vscode") => {
+    if (!storageDir || !existsSync(storageDir)) return;
     let entries: import("node:fs").Dirent[] = [];
     try {
-      entries = readdirSync(cursorDir, { withFileTypes: true });
+      entries = readdirSync(storageDir, { withFileTypes: true });
     } catch {
       entries = [];
     }
     for (const e of entries) {
       if (!e.isDirectory()) continue;
-      const wsJson = join(cursorDir, e.name, "workspace.json");
+      const wsDir = join(storageDir, e.name);
+      const wsJson = join(wsDir, "workspace.json");
       if (!existsSync(wsJson)) continue;
       try {
         const parsed = JSON.parse(readFileSync(wsJson, "utf-8")) as { folder?: unknown };
         if (typeof parsed.folder === "string") {
-          record(decodeFileUri(parsed.folder), "cursor");
+          const mtimeMs = maxMtimeMs([wsDir, wsJson, join(wsDir, "state.vscdb")]);
+          record(decodeFileUri(parsed.folder), source, mtimeMs);
         }
       } catch {
         // ignore unreadable workspace.json
+      }
+    }
+  };
+
+  scanWorkspaceStorage(
+    opts.cursorStorageDir ?? process.env.GNOMON_CURSOR_STORAGE_DIR ?? defaultCursorStorageDir(),
+    "cursor"
+  );
+  scanWorkspaceStorage(
+    opts.vscodeStorageDir ?? process.env.GNOMON_VSCODE_STORAGE_DIR ?? defaultVscodeStorageDir(),
+    "vscode"
+  );
+
+  // 3. Optional user-selected parent folders (1 level deep; git or gnomon dirs only)
+  for (const rawDir of opts.scanDirs ?? []) {
+    if (!rawDir || !existsSync(rawDir)) continue;
+    let entries: import("node:fs").Dirent[] = [];
+    try {
+      entries = readdirSync(rawDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith(".")) continue;
+      const child = join(rawDir, e.name);
+      if (existsSync(join(child, ".git")) || existsSync(join(child, ".gnomon")) || hasExternalShadowFor(child)) {
+        const mtimeMs = maxMtimeMs([join(child, ".git", "index"), join(child, ".git", "HEAD"), child]);
+        record(child, "folder", mtimeMs);
       }
     }
   }
@@ -1290,6 +1451,11 @@ export function discoverHarnessProjects(
     const hasGit = existsSync(join(p, ".git"));
     const hasGnomon = existsSync(join(p, ".gnomon"));
     const hasShadow = hasExternalShadowFor(p);
+    let activityMs = entry.lastActivityMs;
+    if (hasGit) {
+      const gitMtime = maxMtimeMs([join(p, ".git", "index"), join(p, ".git", "HEAD")]);
+      if (gitMtime > activityMs) activityMs = gitMtime;
+    }
     out.push({
       name: basename(p) || p,
       path: p,
@@ -1298,6 +1464,7 @@ export function discoverHarnessProjects(
       has_gnomon: hasGnomon,
       has_external_shadow: hasShadow,
       tracked_in_dashboard: knownNorm.has(key),
+      last_activity_at: activityMs > 0 ? new Date(activityMs).toISOString() : null,
       init_command: `gnomon init --dir "${p}"`,
       external_init_command: `gnomon init --external --preset adaptive --dir "${p}"`,
       provenance: "observed",
@@ -1305,9 +1472,11 @@ export function discoverHarnessProjects(
   }
   return out
     .sort((a, b) => {
-      const aGov = a.has_gnomon || a.has_external_shadow ? 1 : 0;
-      const bGov = b.has_gnomon || b.has_external_shadow ? 1 : 0;
-      if (aGov !== bGov) return aGov - bGov;
+      if (a.last_activity_at && b.last_activity_at) {
+        const diff = Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at);
+        if (diff !== 0) return diff;
+      } else if (a.last_activity_at) return -1;
+      else if (b.last_activity_at) return 1;
       return a.name.localeCompare(b.name);
     })
     .slice(0, 100);

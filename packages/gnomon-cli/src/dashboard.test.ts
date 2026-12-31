@@ -12,7 +12,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import { request, createServer as createHttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, realpathSync, symlinkSync, utimesSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +23,7 @@ import {
   summarizeTrail,
   measurementsView,
   discoverHarnessProjects,
+  externalSurfaceDirFor,
   readmeTestCounts,
   contractClauses,
   harnessSourceRoot,
@@ -1172,6 +1173,140 @@ describe("actions: each one is a gnomon command, and one that changes anything a
     expect(res.status).toBe(200);
     const body = JSON.parse(res.body);
     expect(Array.isArray(body.discovered_projects)).toBe(true);
+  });
+
+  it("discoverHarnessProjects sorts by recency across Claude, Cursor, VS Code & scanDirs and decodes normalized Windows names", () => {
+    const base = realpathSync(tmp("gnomon-dash-recency-"));
+    const olderApp = join(base, "older-cursor");
+    const midApp = join(base, "mid_claude.app");
+    const newestApp = join(base, "newest-vscode");
+    const folderRepo = join(base, "scan-parent", "only-git-repo");
+    const scanParent = join(base, "scan-parent");
+    mkdirSync(join(olderApp, ".git"), { recursive: true });
+    mkdirSync(join(midApp, ".git"), { recursive: true });
+    mkdirSync(join(newestApp, ".git"), { recursive: true });
+    mkdirSync(join(folderRepo, ".git"), { recursive: true });
+
+    const claudeReg = join(base, "claude-reg");
+    const midEncoded = midApp
+      .replace(/^([A-Za-z]):[\\/]/, "$1--")
+      .replace(/[\\/]/g, "-")
+      .replace(/[._\s]+/g, "-");
+    const midDir = join(claudeReg, midEncoded);
+    mkdirSync(midDir, { recursive: true });
+    const midLog = join(midDir, "session.jsonl");
+    writeFileSync(midLog, '{"prompt":"NEVER_READ_TRANSCRIPT"}\n');
+
+    const cursorReg = join(base, "cursor-reg");
+    const cWs = join(cursorReg, "c1");
+    mkdirSync(cWs, { recursive: true });
+    const olderUri = olderApp.replaceAll("\\", "/").replace(/^([A-Za-z]:)/, "/$1");
+    const cJson = join(cWs, "workspace.json");
+    writeFileSync(cJson, JSON.stringify({ folder: `file://${olderUri}` }));
+
+    const vscodeReg = join(base, "vscode-reg");
+    const vWs = join(vscodeReg, "v1");
+    mkdirSync(vWs, { recursive: true });
+    const newestUri = newestApp.replaceAll("\\", "/").replace(/^([A-Za-z]:)/, "/$1");
+    const vJson = join(vWs, "workspace.json");
+    const vDb = join(vWs, "state.vscdb");
+    writeFileSync(vJson, JSON.stringify({ folder: `file://${newestUri}` }));
+    writeFileSync(vDb, "SECRET_VSCDB_NEVER_READ");
+
+    const tOld = new Date("2026-12-01T10:00:00Z");
+    const tMid = new Date("2026-12-15T10:00:00Z");
+    const tNew = new Date("2026-12-30T10:00:00Z");
+    const tFolder = new Date("2026-12-20T10:00:00Z");
+    utimesSync(cWs, tOld, tOld);
+    utimesSync(cJson, tOld, tOld);
+    utimesSync(olderApp, tOld, tOld);
+    utimesSync(join(olderApp, ".git"), tOld, tOld);
+    utimesSync(midDir, tMid, tMid);
+    utimesSync(midLog, tMid, tMid);
+    utimesSync(midApp, tMid, tMid);
+    utimesSync(join(midApp, ".git"), tMid, tMid);
+    utimesSync(vWs, tNew, tNew);
+    utimesSync(vJson, tNew, tNew);
+    utimesSync(vDb, tNew, tNew);
+    utimesSync(newestApp, tNew, tNew);
+    utimesSync(join(newestApp, ".git"), tNew, tNew);
+    utimesSync(folderRepo, tFolder, tFolder);
+    utimesSync(join(folderRepo, ".git"), tFolder, tFolder);
+
+    const found = discoverHarnessProjects([], {
+      claudeProjectsDir: claudeReg,
+      cursorStorageDir: cursorReg,
+      vscodeStorageDir: vscodeReg,
+      scanDirs: [scanParent],
+    });
+    expect(found.map((x) => x.name)).toEqual(["newest-vscode", "only-git-repo", "mid_claude.app", "older-cursor"]);
+    expect(found[0]!.sources).toEqual(["vscode"]);
+    expect(found[1]!.sources).toEqual(["folder"]);
+    expect(found[2]!.sources).toEqual(["claude-code"]);
+    expect(found[3]!.sources).toEqual(["cursor"]);
+    expect(found.every((x) => Boolean(x.last_activity_at))).toBe(true);
+    expect(JSON.stringify(found)).not.toContain("NEVER_READ_TRANSCRIPT");
+    expect(JSON.stringify(found)).not.toContain("SECRET_VSCDB_NEVER_READ");
+  });
+
+  it("init supports external: true (out-of-tree surface, zero repo writes) and binds confirmation nonce to external flag", async () => {
+    const extTarget = homeDir("gnomon-dash-extinit-");
+    mkdirSync(join(extTarget, ".git"));
+    const ask = await post("init", { dir: extTarget, external: true });
+    expect(ask.status, ask.raw).toBe(428);
+    expect(ask.json.external).toBe(true);
+    expect(ask.json.confirm.command).toBe(`gnomon init --external --preset adaptive --dir ${realpathSync(extTarget)}`);
+    expect(ask.json.confirm.effect.join(" ")).toMatch(/zero files inside/);
+    expect(ask.json.confirm.effect.join(" ")).toMatch(/WORKDIR/);
+    // Nonce issued for external: true MUST NOT authorize external: false
+    const mismatch = await post("init", { dir: extTarget, confirm: ask.json.confirm.nonce });
+    expect(mismatch.status).toBe(409);
+    const ask2 = await post("init", { dir: extTarget, external: true });
+    const ran = await post("init", { dir: extTarget, external: true, confirm: ask2.json.confirm.nonce });
+    expect(ran.status, ran.raw).toBe(200);
+    expect(last().argv).toEqual(["init", "--external", "--preset", "adaptive", "--dir", realpathSync(extTarget)]);
+    // External non-boolean rejected
+    const bad = await post("init", { dir: extTarget, external: "yes" });
+    expect(bad.status).toBe(400);
+  });
+
+  it("knownProjects discovers WORKDIR external surfaces, POST /api/projects/open accepts them, and /api/setup validates scan_dir", async () => {
+    const extRepo = homeDir("gnomon-dash-extshadow-");
+    const extSlot = externalSurfaceDirFor(extRepo);
+    mkdirSync(join(extSlot, ".gnomon"), { recursive: true });
+    writeFileSync(join(extSlot, "WORKDIR"), `${realpathSync(extRepo)}\n`, "utf-8");
+
+    const known = knownProjects({ cwd: tmp("gnomon-dash-empty-cwd-") });
+    const hit = known.find((p) => p.root === realpathSync(extRepo));
+    expect(hit).toBeTruthy();
+    expect(hit!.source).toBe("external");
+    expect(hit!.hasSurface).toBe(true);
+
+    const openRes = await httpReq(d.port, "/api/projects/open", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${tok}`, Origin: `http://127.0.0.1:${d.port}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ dir: extRepo }),
+    });
+    expect(openRes.status, openRes.body).toBe(200);
+    expect(JSON.parse(openRes.body)).toMatchObject({ root: realpathSync(extRepo), hasSurface: true });
+
+    const scanParent = homeDir("gnomon-dash-scanparent-");
+    const childRepo = join(scanParent, "child-repo");
+    mkdirSync(join(childRepo, ".git"), { recursive: true });
+    const okScan = await httpReq(d.port, `/api/setup?project=${P}&scan_dir=${encodeURIComponent(scanParent)}`, {
+      headers: { Authorization: `Bearer ${tok}` },
+    });
+    expect(okScan.status, okScan.body).toBe(200);
+    const okJson = JSON.parse(okScan.body);
+    expect(okJson.scan_dir).toBe(realpathSync(scanParent));
+    expect(okJson.discovered_projects.some((x: { path: string }) => x.path === realpathSync(childRepo))).toBe(true);
+
+    const outsideScan = tmp("gnomon-dash-scan-outside-");
+    const badScan = await httpReq(d.port, `/api/setup?project=${P}&scan_dir=${encodeURIComponent(outsideScan)}`, {
+      headers: { Authorization: `Bearer ${tok}` },
+    });
+    expect(badScan.status).toBe(400);
+    expect(JSON.parse(badScan.body).error).toMatch(/outside the home directory/);
   });
 
   it("/api/setup lists the harnesses detected in the project across all 6 supported hosts", async () => {

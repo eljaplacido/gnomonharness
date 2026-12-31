@@ -28,6 +28,9 @@ const S = {
   checks: {},
   checkRev: {},
   posture: {},
+  auditRun: {},
+  queuedFindings: {},
+  copiedCmd: "",
   tables: {},
   loading: false,
   live: { attached: false, status: null, events: [], connected: false, draft: "", sending: false, error: "", abortCtrl: null },
@@ -274,8 +277,13 @@ async function fetchScreen() {
       return api("/api/projects");
     case "network":
       return api("/api/network");
-    case "setup":
-      return api(`/api/setup${S.pid ? "?project=" + S.pid : ""}`);
+    case "setup": {
+      const sp = new URLSearchParams();
+      if (S.pid) sp.set("project", S.pid);
+      if (S.setup && S.setup.disc && S.setup.disc.scanDir) sp.set("scan_dir", S.setup.disc.scanDir);
+      const qstr = sp.toString();
+      return api(`/api/setup${qstr ? "?" + qstr : ""}`);
+    }
     case "session": {
       if (!p?.hasSurface) return { none: true };
       const list = await projectApi("sessions");
@@ -304,6 +312,9 @@ const current = () => S.data[dataKey()];
 function fillArgv(name, params = {}, pid = S.pid) {
   const a = S.meta.actions.find((x) => x.name === name);
   const p = S.meta.projects.find((x) => x.id === pid);
+  if (name === "init" && params.external === true) {
+    return ["init", "--external", "--preset", "adaptive", "--dir", params.dir || (p ? p.root : "<dir>")];
+  }
   const c = params.choices || {};
   const flags = [
     ["--model", c.model], ["--cloud-endpoint", c.cloud_endpoint], ["--cloud-model", c.cloud_model],
@@ -1035,10 +1046,19 @@ function projectCard(p) {
         h("span", { class: "muted tiny", text: `Last ${p.ticks.length} turns in run order (newest right)` }))
       : null,
     h("div", { class: "cardfoot" },
+      h("button", {
+        type: "button",
+        class: "btn primary",
+        disabled: S.auditRun[p.id]?.running ? true : null,
+        text: S.auditRun[p.id]?.running ? `Auditing (${S.auditRun[p.id].step}/${S.auditRun[p.id].total})…` : "1-click audit",
+        title: "Runs audit verify, security tests, compliance, dataflow and chaos sequentially (read-only, $0)",
+        onClick: () => runOneClickAudit(p.id),
+      }),
       actionButton("check.run", "Run check", { params: { rev: "HEAD~1" }, pid: p.id, run: () => runCheck("HEAD~1", p.id) }),
       h("button", { type: "button", class: "btn", text: "Verify trail", onClick: () => verifyNow(null, p.id) }),
-      h("a", { class: "btn", href: `#/lens/${p.id}` }, "Lens", icon(ICONS.arrow, 16)),
-      h("a", { class: "btn", href: `#/session/${p.id}` }, "Sessions", icon(ICONS.arrow, 16))));
+      h("a", { class: "btn", href: `#/governance/${p.id}` }, "Governance", icon(ICONS.arrow, 16)),
+      h("a", { class: "btn", href: `#/session/${p.id}` }, "Sessions", icon(ICONS.arrow, 16))),
+    oneClickAuditPanel(p.id, true));
 }
 
 // ── 2. Setup ────────────────────────────────────────────────────────────────
@@ -1146,12 +1166,12 @@ function setupScreen(d) {
       setTimeout(() => { const el = document.getElementById("init-dir"); if (el) { el.scrollIntoView({ block: "center" }); el.focus(); } }, 0);
     }
     return [
-      header("First run", "Set up gnomon", "One click finds a model this machine can run and sets it up. Each step is a gnomon command; nothing is downloaded, spent or written until you confirm it, and .gnomon/ only when you accept the diff."),
-      S.pid ? quickPanel(d) : h("section", { class: "panel hero" }, h("h2", { text: "Quick start needs a project" }), h("p", { class: "lede", text: "gnomon keeps its settings in a project's .gnomon/. Add a project below, then come back here." })),
-      cloudQuick(d),
-      projectPanel(),
-      harnessPanel(d),
+      header("First run", "Set up gnomon", "Start by picking a recent project from Cursor, Claude Code, or VS Code to follow, or add any folder by path. Nothing is downloaded, spent or written until you confirm it."),
       discoveredProjectsPanel(d),
+      projectPanel(),
+      S.pid ? quickPanel(d) : h("section", { class: "panel hero" }, h("h2", { text: "Quick start needs a project" }), h("p", { class: "lede", text: "Follow a recent project above or add a folder by path, then come back here." })),
+      cloudQuick(d),
+      harnessPanel(d),
       declared,
     ];
   }
@@ -2068,15 +2088,14 @@ function cloudQuick(d) {
     c.added && !c.added.failed ? h("p", { class: "status", role: "status" }, mark(true), c.tested ? `Written, and ${preset ? preset.key : "the endpoint"} answered one token.` : "Written. The test did not run or did not answer: use the button under “What this project's surface declares now”.") : null);
 }
 
-// Add a project: gnomon init in a directory. ────────────────────────────────
+// Add a project by path: open existing surface, follow out-of-tree, or init in-repo. ──
 function projectPanel() {
   const u = setupState();
   if (!u.ip) u.ip = { dir: "", note: "", busy: false, hasSurface: false, canOpen: false };
   const ip = u.ip;
-  const input = h("input", { class: "field mono", id: "init-dir", value: ip.dir, spellcheck: "false", autocomplete: "off", "aria-label": "Directory to open or initialise (an absolute path)", placeholder: "/home/me/my-project", onInput: (e) => { ip.dir = e.target.value; ip.hasSurface = false; ip.canOpen = false; } });
   const openExisting = async () => {
     const dir = ip.dir.trim();
-    if (!dir) { ip.note = "Type an absolute directory first."; render(); return; }
+    if (!dir) { ip.note = "Type or paste an absolute directory path first."; render(); return; }
     ip.busy = true;
     ip.note = "";
     render();
@@ -2089,19 +2108,29 @@ function projectPanel() {
       go("projects", r.project);
       await load(true);
     } catch (e) {
-      ip.note = e.message;
+      ip.note = /has no \.gnomon/i.test(e.message)
+        ? "No .gnomon/ or external surface found here yet. Click “Follow (no repo edits)…” to add it out-of-tree, or “Init .gnomon/…” to write inside the repo."
+        : e.message;
     } finally { ip.busy = false; if (S.screen === "setup") render(); }
   };
-  const run = async () => {
+  const run = async (external) => {
     const dir = ip.dir.trim();
-    if (!dir) { ip.note = "Type an absolute directory first."; render(); return; }
+    if (!dir) { ip.note = "Type or paste an absolute directory path first."; render(); return; }
     ip.busy = true;
     ip.note = "";
     render();
     try {
-      const r = await perform("init", { dir }, { noProject: true, title: "Create .gnomon/ here?", confirmLabel: "Create .gnomon/" });
+      const r = await perform(
+        "init",
+        external ? { dir, external: true } : { dir },
+        external
+          ? { noProject: true, title: "Follow this project with zero repo edits?", confirmLabel: "Create external surface & follow" }
+          : { noProject: true, title: "Create .gnomon/ here?", confirmLabel: "Create .gnomon/" }
+      );
       if (r && !r.failed && r.exit === 0) {
-        ip.note = `Initialised ${dir}.`;
+        ip.note = external
+          ? `Following ${dir} out-of-tree (zero files written inside the repo).`
+          : `Initialised .gnomon/ in ${dir}.`;
         try { S.meta = await api("/api/meta"); } catch { /* signed out */ }
         if (r.project) S.pid = r.project;
         S.data = {};
@@ -2113,13 +2142,30 @@ function projectPanel() {
         if (/already initialised/i.test(msg)) {
           ip.canOpen = true;
           ip.hasSurface = true;
-          ip.note = "This folder already has a .gnomon/. Click “Open project” to open it in the dashboard.";
+          ip.note = "This folder already has a surface. Click “Follow / Open” to add it to the dashboard.";
         } else {
           ip.note = msg;
         }
       }
     } finally { ip.busy = false; if (S.screen === "setup") render(); }
   };
+  const input = h("input", {
+    class: "field mono",
+    id: "init-dir",
+    value: ip.dir,
+    spellcheck: "false",
+    autocomplete: "off",
+    "aria-label": "Directory to open or initialise (an absolute path)",
+    placeholder: "C:\\Users\\you\\Desktop\\my-project  or  /home/me/my-project",
+    onInput: (e) => { ip.dir = e.target.value; ip.hasSurface = false; ip.canOpen = false; },
+    onKeydown: (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (ip.canOpen) void openExisting();
+        else void run(true);
+      }
+    },
+  });
   const browse = async () => {
     ip.busy = true;
     ip.note = "Waiting for the native folder picker…";
@@ -2136,8 +2182,8 @@ function projectPanel() {
         ip.hasSurface = Boolean(data.hasSurface);
         ip.canOpen = ip.hasSurface;
         ip.note = ip.hasSurface
-          ? `Selected ${data.path} (already has .gnomon/). Click “Open project” to switch to it.`
-          : `Selected ${data.path}. Click “Initialise…” to create .gnomon/.`;
+          ? `Selected ${data.path} (surface found). Click “Follow / Open” to switch to it.`
+          : `Selected ${data.path}. Click “Follow (no repo edits)…” or “Init .gnomon/…”.`;
       } else if (data && data.cancelled) {
         ip.note = "";
       } else {
@@ -2151,17 +2197,14 @@ function projectPanel() {
     }
   };
   return h("section", { class: "panel", "aria-labelledby": "ip-h" },
-    h("h2", { id: "ip-h", text: "Add a project" }),
-    h("p", { class: "lede", text: "Pick a project folder (or paste its path) to open an existing .gnomon/ project or run `gnomon init` on a new one. Init refuses where .gnomon/ exists and asks first." }),
+    h("h2", { id: "ip-h", text: "Add a project by path" }),
+    h("p", { class: "lede", text: "Paste any absolute folder path or browse for it: open an already-initialised project, follow an ungoverned repo with zero files written (--external), or create an in-repo .gnomon/. Writes always ask first." }),
     h("div", { class: "row end" },
       h("label", { class: "picker" }, "Project folder", input),
       h("button", { type: "button", class: "btn", text: "Browse folder…", disabled: ip.busy ? true : null, title: "Open native folder picker", onClick: browse }),
-      ip.canOpen
-        ? [
-            h("button", { type: "button", class: "btn primary", text: "Open project", disabled: ip.busy ? true : null, onClick: openExisting }),
-            h("button", { type: "button", class: "btn", text: "Initialise…", disabled: ip.busy ? true : null, title: "asks you first · gnomon init --dir <directory>", onClick: run }),
-          ]
-        : h("button", { type: "button", class: "btn primary", text: "Initialise…", disabled: ip.busy ? true : null, title: "asks you first · gnomon init --dir <directory>", onClick: run })),
+      h("button", { type: "button", class: `btn${ip.canOpen ? " primary" : ""}`, text: "Follow / Open", disabled: ip.busy ? true : null, title: "Open an existing .gnomon/ or external shadow surface", onClick: openExisting }),
+      h("button", { type: "button", class: `btn${!ip.canOpen ? " primary" : ""}`, text: "Follow (no repo edits)…", disabled: ip.busy ? true : null, title: "asks you first · gnomon init --external --preset adaptive --dir <directory>", onClick: () => run(true) }),
+      h("button", { type: "button", class: "btn", text: "Init .gnomon/…", disabled: ip.busy ? true : null, title: "asks you first · gnomon init --dir <directory>", onClick: () => run(false) })),
     ip.note ? h("p", { class: "muted small", role: "status", text: ip.note }) : null);
 }
 
@@ -2179,29 +2222,209 @@ function harnessPanel(d) {
       h("span", { class: "mono small muted", text: r.writes }),
       actionButton("guard.install", r.present ? "Update the hook…" : "Install the hook…", { params: { harness: r.harness }, primary: Boolean(r.detected && !r.present) })))));
 }
+function relTime(iso) {
+  if (!iso) return "";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (sec < 60) return "just now";
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const days = Math.floor(hr / 24);
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months}mo ago`;
+  return `${Math.floor(months / 12)}y ago`;
+}
 function discoveredProjectsPanel(d) {
+  const u = setupState();
+  if (!u.disc) u.disc = { q: "", filter: "all", showAll: false, scanDir: "", busyPath: "", note: "" };
+  const st = u.disc;
+  if (d.scan_dir && !st.scanDir) st.scanDir = d.scan_dir;
   const rows = Array.isArray(d.discovered_projects) ? d.discovered_projects : [];
-  if (!rows.length) return null;
-  const ungoverned = rows.filter((r) => !r.has_gnomon && !r.has_external_shadow);
-  const shown = [...ungoverned, ...rows.filter((r) => r.has_gnomon || r.has_external_shadow)].slice(0, 15);
+  const notFollowed = rows.filter((r) => !r.tracked_in_dashboard);
+  const query = st.q.trim().toLowerCase();
+  const filtered = rows.filter((r) => {
+    if (st.filter === "unfollowed" && r.tracked_in_dashboard) return false;
+    if (st.filter === "governed" && !r.has_gnomon && !r.has_external_shadow) return false;
+    if (st.filter === "following" && !r.tracked_in_dashboard) return false;
+    if (query) {
+      const hay = `${r.name} ${r.path} ${(r.sources || []).join(" ")}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+  const LIMIT = 15;
+  const visible = st.showAll ? filtered : filtered.slice(0, LIMIT);
+  const refreshSetup = async () => {
+    try { S.meta = await api("/api/meta"); } catch { /* signed out */ }
+    await load(true);
+  };
+  const openProject = async (dir) => {
+    st.busyPath = dir;
+    st.note = "";
+    render();
+    try {
+      const r = await api("/api/projects/open", { method: "POST", body: JSON.stringify({ dir }) });
+      S.meta = await api("/api/meta");
+      S.pid = r.project;
+      S.data = {};
+      st.note = `Now following ${r.name}.`;
+      await load(true);
+    } catch (e) {
+      st.note = e.message;
+    } finally {
+      st.busyPath = "";
+      if (S.screen === "setup") render();
+    }
+  };
+  const initProject = async (dir, external) => {
+    st.busyPath = dir;
+    st.note = "";
+    render();
+    try {
+      const r = await perform(
+        "init",
+        external ? { dir, external: true } : { dir },
+        external
+          ? { noProject: true, title: "Follow this project with zero repo edits?", confirmLabel: "Create external surface & follow" }
+          : { noProject: true, title: "Create .gnomon/ in this repo?", confirmLabel: "Create .gnomon/" }
+      );
+      if (r && !r.failed && r.exit === 0) {
+        st.note = external
+          ? `Following ${dir} out-of-tree (zero files written in repo).`
+          : `Initialised .gnomon/ in ${dir}.`;
+        if (r.project) S.pid = r.project;
+        S.data = {};
+        await refreshSetup();
+      } else if (r) {
+        const msg = (r.failed ? r.error : r.json && r.json.why) || `init exited ${r.exit}: ${(r.stderr || r.output || "").trim().split("\n").pop()}`;
+        st.note = msg;
+      }
+    } finally {
+      st.busyPath = "";
+      if (S.screen === "setup") render();
+    }
+  };
+  const scanFolder = async () => {
+    st.busyPath = "__scan__";
+    st.note = "Waiting for the native folder picker…";
+    render();
+    try {
+      const res = await fetch("/api/pick-folder", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${S.token}` },
+        credentials: "omit",
+      });
+      const data = await res.json();
+      if (data && data.path) {
+        st.scanDir = data.path;
+        st.showAll = false;
+        st.note = `Scanning ${data.path} alongside harness registries.`;
+        S.data = {};
+        await load(true);
+      } else if (data && data.cancelled) {
+        st.note = "";
+      } else {
+        st.note = (data && data.error) || "Folder picker unavailable on this machine.";
+      }
+    } catch (e) {
+      st.note = `Could not open folder picker: ${e.message}`;
+    } finally {
+      st.busyPath = "";
+      if (S.screen === "setup") render();
+    }
+  };
+  const clearScanDir = async () => {
+    st.scanDir = "";
+    st.note = "";
+    S.data = {};
+    await load(true);
+  };
+  const filterBtn = (id, label) => h("button", {
+    type: "button",
+    class: "btn",
+    "aria-pressed": st.filter === id ? "true" : "false",
+    text: label,
+    onClick: () => { st.filter = id; st.showAll = false; render(); },
+  });
   return h("section", { class: "panel", "aria-labelledby": "disc-h" },
     h("div", { class: "sechead" },
-      h("h2", { id: "disc-h", text: `Discovered projects from harness registries (${ungoverned.length} ungoverned / ${rows.length} total)` }),
-      h("span", { class: "muted small", text: "observed · ADR 0008" })),
-    h("p", { class: "lede", text: "Metadata-only registry scan — never reads transcripts or source files; never installs automatically." }),
-    h("ul", { class: "harnesses" }, shown.map((r) => h("li", null,
-      h("span", { class: "hname" },
-        h("strong", { text: r.name }),
-        " ",
-        (r.sources || []).map((src) => h("span", { class: "pill outline", text: src })),
-        r.has_git ? h("span", { class: "pill outline", text: "git" }) : null,
-        r.has_gnomon || r.has_external_shadow
-          ? h("span", { class: "chip", text: r.has_gnomon ? "governed" : "external shadow" })
-          : h("span", { class: "chip bad", text: "ungoverned" })),
-      h("span", { class: "mono small muted", text: r.path }),
-      !r.has_gnomon && !r.has_external_shadow
-        ? h("code", { class: "mono small", text: r.external_init_command || r.init_command })
-        : null))));
+      h("h2", { id: "disc-h", text: `Recently worked-on projects (${rows.length} found · ${notFollowed.length} not followed yet)` }),
+      h("span", { class: "muted small", text: "Cursor, Claude Code, VS Code · ADR 0008 metadata-only" })),
+    h("p", { class: "lede", text: "Sorted by most recent activity from harness registries (never reads transcripts or source files; never changes a repo without your confirmation)." }),
+    h("div", { class: "row disc-controls" },
+      h("input", {
+        class: "field disc-search",
+        type: "search",
+        value: st.q,
+        spellcheck: "false",
+        autocomplete: "off",
+        "aria-label": "Filter discovered projects by name, path or tool",
+        placeholder: "Filter by name, path or tool…",
+        onInput: (e) => { st.q = e.target.value; st.showAll = false; render(); },
+      }),
+      h("div", { class: "row disc-filters", role: "group", "aria-label": "Filter projects" },
+        filterBtn("all", `All (${rows.length})`),
+        filterBtn("unfollowed", `Not followed (${notFollowed.length})`),
+        filterBtn("governed", "Governed"),
+        filterBtn("following", "Following")),
+      h("button", { type: "button", class: "btn", text: "Scan folder…", disabled: st.busyPath ? true : null, title: "Scan a parent folder (e.g. Desktop or dev) for git/gnomon projects", onClick: scanFolder }),
+      st.scanDir ? h("button", { type: "button", class: "btn", text: `Clear scan: ${st.scanDir.split(/[\\/]/).pop() || st.scanDir} ×`, title: st.scanDir, onClick: clearScanDir }) : null),
+    st.note ? h("p", { class: "muted small", role: "status", text: st.note }) : null,
+    visible.length
+      ? h("ul", { class: "harnesses" }, visible.map((r) => {
+          const busy = st.busyPath === r.path;
+          const rel = relTime(r.last_activity_at);
+          const existing = S.meta.projects.find((x) => x.root.toLowerCase() === r.path.toLowerCase());
+          const governed = r.has_gnomon || r.has_external_shadow;
+          return h("li", null,
+            h("span", { class: "hname" },
+              h("strong", { text: r.name }),
+              rel ? h("span", { class: "pill outline", title: r.last_activity_at, text: rel }) : null,
+              (r.sources || []).map((src) => h("span", { class: "pill outline", text: src })),
+              r.has_git ? h("span", { class: "pill outline", text: "git" }) : null,
+              r.tracked_in_dashboard
+                ? h("span", { class: "chip", text: "following" })
+                : governed
+                  ? h("span", { class: "chip", text: r.has_gnomon ? "governed" : "external shadow" })
+                  : h("span", { class: "chip bad", text: "ungoverned" })),
+            h("span", { class: "mono small muted", text: r.path }),
+            h("span", { class: "disc-actions" },
+              r.tracked_in_dashboard && existing
+                ? [
+                    h("button", { type: "button", class: "btn", text: "Open", onClick: () => go("projects", existing.id) }),
+                    h("button", {
+                      type: "button",
+                      class: "btn primary",
+                      disabled: S.auditRun[existing.id]?.running ? true : null,
+                      title: "Open Governance and run 1-click read-only audit (5 checks, $0)",
+                      text: S.auditRun[existing.id]?.running ? `Auditing (${S.auditRun[existing.id].step}/${S.auditRun[existing.id].total})…` : "Audit",
+                      onClick: () => {
+                        go("governance", existing.id);
+                        void runOneClickAudit(existing.id);
+                      },
+                    }),
+                  ]
+                : governed
+                  ? h("button", { type: "button", class: "btn primary", disabled: busy ? true : null, text: busy ? "Opening…" : "Follow", onClick: () => openProject(r.path) })
+                  : [
+                      h("button", { type: "button", class: "btn primary", disabled: busy ? true : null, title: `asks you first · ${commandFor("init", { dir: r.path, external: true })}`, text: busy ? "Working…" : "Follow (no repo edits)…", onClick: () => initProject(r.path, true) }),
+                      h("button", { type: "button", class: "btn", disabled: busy ? true : null, title: `asks you first · ${commandFor("init", { dir: r.path })}`, text: "Init .gnomon/…", onClick: () => initProject(r.path, false) }),
+                    ]));
+        }))
+      : h("p", { class: "empty", text: rows.length ? "No projects match the current filter." : "No projects found in Cursor, Claude Code, or VS Code registries yet. Use “Scan folder…” above or “Add a project” below." }),
+    filtered.length > LIMIT
+      ? h("div", { class: "row" },
+          h("button", {
+            type: "button",
+            class: "btn",
+            text: st.showAll ? "Show fewer" : `Show all (${filtered.length})`,
+            onClick: () => { st.showAll = !st.showAll; render(); },
+          }))
+      : null);
 }
 
 // ── 3. Session ──────────────────────────────────────────────────────────────
@@ -2532,25 +2755,226 @@ function posturePanel(d) {
               h("td", { text: ep.region || "undeclared" }))))))
           : h("p", { class: "muted small", text: "No endpoints declare proxy = true." }))),
     h("div", { class: "row" },
+      h("button", {
+        type: "button",
+        class: "btn primary",
+        disabled: S.auditRun[S.pid]?.running ? true : null,
+        title: "Runs audit verify, security tests, compliance, dataflow and chaos sequentially (read-only, $0)",
+        text: S.auditRun[S.pid]?.running ? `Auditing (${S.auditRun[S.pid].step}/${S.auditRun[S.pid].total})…` : "Run 1-click audit",
+        onClick: () => runOneClickAudit(S.pid),
+      }),
       runBtn("security.test", "Run security tests"),
       runBtn("compliance.run", "Run compliance"),
       runBtn("dataflow.run", "Inspect dataflow"),
       runBtn("chaos.run", "Run chaos suite")),
-    ["security.test", "compliance.run", "dataflow.run", "chaos.run"].map((k) => (bag[k] ? postureResult(k, bag[k]) : null)),
+    oneClickAuditPanel(S.pid, false),
     Array.isArray(d.audit_findings)
       ? h("div", { class: "panel sunk", style: { marginTop: "12px" } },
-          h("h3", { text: `Surface & trail audit findings (${d.audit_findings.length})` }),
+          h("div", { class: "sechead" },
+            h("h3", { text: `Surface & trail audit findings (${d.audit_findings.length})` }),
+            h("a", { class: "btn", href: `#/inbox/${S.pid}`, text: "Open Inbox →" })),
           d.audit_findings.length === 0
             ? h("p", { class: "muted small", text: "No open surface or trail audit findings on this project." })
-            : h("ul", { class: "clauses" }, d.audit_findings.map((f) => h("li", null,
-                h("span", { class: "c" },
-                  h("span", null,
-                    h("span", { class: `chip ${f.severity === "p0" ? "bad" : "muted"}`, text: `${f.severity.toUpperCase()} · ${f.provenance}` }),
-                    " ",
-                    h("strong", { text: f.title })),
-                  h("span", { class: "muted small", text: f.detail })),
-                h("span", { class: "f" }, h("code", { class: "mono small", text: f.cli_command }))))))
+            : h("ul", { class: "clauses" }, d.audit_findings.map((f) => {
+                const fKey = `${S.pid}:finding:${f.id}`;
+                const queued = Boolean(S.queuedFindings[fKey]);
+                const execLabel = f.execution === "dashboard" ? "Can act here" : f.execution === "terminal" ? "Run in terminal" : "Fix via Inbox";
+                const execCls = f.execution === "dashboard" ? "chip v-passed" : "chip muted";
+                const directBtn = f.id === "unsealed_trails"
+                  ? h("button", { type: "button", class: "btn", text: "Verify trails", onClick: () => runPosture("audit.verify", S.pid) })
+                  : f.id === "missing_allowed_regions"
+                    ? h("button", { type: "button", class: "btn", text: "Inspect dataflow", onClick: () => runPosture("dataflow.run", S.pid) })
+                    : f.id === "missing_check_roles"
+                      ? h("button", { type: "button", class: "btn", text: "Open Setup (guards)", onClick: () => go("setup", S.pid) })
+                      : null;
+                return h("li", null,
+                  h("div", { class: "finding-card" },
+                    h("span", null,
+                      h("span", { class: `chip ${f.severity === "p0" ? "bad" : "muted"}`, text: `${f.severity.toUpperCase()} · ${f.provenance}` }),
+                      " ",
+                      h("span", { class: execCls, text: execLabel }),
+                      " ",
+                      h("strong", { text: f.title })),
+                    h("span", { class: "muted small", text: f.detail }),
+                    f.next_step ? h("span", { class: "small", text: `Next step: ${f.next_step}` }) : null,
+                    h("div", { class: "finding-actions" },
+                      directBtn,
+                      queued
+                        ? h("a", { class: "btn", href: `#/inbox/${S.pid}`, text: "Queued · View Inbox →" })
+                        : h("button", {
+                            type: "button",
+                            class: f.severity === "p0" && !directBtn ? "btn primary" : "btn",
+                            text: "Queue fix to Inbox…",
+                            title: "Writes a work item into .gnomon-inbox/ for your next coding agent session (asks first)",
+                            onClick: () => queueAuditFindingToInbox(S.pid, `finding:${f.id}`, {
+                              title: `[${f.severity.toUpperCase()}] ${f.title}`,
+                              detail: `${f.detail}\n\nNext step: ${f.next_step || "Fix and verify."}`,
+                              cliCommand: f.cli_command,
+                            }),
+                          }),
+                      f.cli_command ? h("button", {
+                        type: "button",
+                        class: "btn",
+                        text: S.copiedCmd === fKey ? "Copied!" : "Copy command",
+                        title: f.cli_command,
+                        onClick: () => copyCliCommand(fKey, f.cli_command),
+                      }) : null,
+                      f.cli_command ? h("code", { class: "mono small", text: f.cli_command }) : null)));
+              })))
       : null);
+}
+const ONE_CLICK_AUDIT_STEPS = [
+  ["audit.verify", "Audit trail integrity"],
+  ["security.test", "Security & guard corpus"],
+  ["compliance.run", "Compliance controls"],
+  ["dataflow.run", "Dataflow & residency"],
+  ["chaos.run", "Chaos fault disclosure"],
+];
+async function runOneClickAudit(pid = S.pid) {
+  if (!pid || S.auditRun[pid]?.running) return;
+  S.auditRun[pid] = {
+    running: true,
+    step: 0,
+    total: ONE_CLICK_AUDIT_STEPS.length,
+    current: "",
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+  };
+  render();
+  try {
+    for (let i = 0; i < ONE_CLICK_AUDIT_STEPS.length; i++) {
+      const [name, label] = ONE_CLICK_AUDIT_STEPS[i];
+      S.auditRun[pid].step = i + 1;
+      S.auditRun[pid].current = label;
+      render();
+      const r = await perform(name, {}, { pid });
+      if (r) {
+        S.posture[pid] = { ...(S.posture[pid] || {}), [name]: r };
+        if (name === "audit.verify" && !r.failed) S.verify[`${pid}:*`] = r;
+      }
+      render();
+    }
+  } finally {
+    S.auditRun[pid].running = false;
+    S.auditRun[pid].finishedAt = new Date().toISOString();
+    render();
+  }
+}
+async function copyCliCommand(btnKey, cmd) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(cmd);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = cmd;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.append(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    S.copiedCmd = btnKey;
+    render();
+    setTimeout(() => {
+      if (S.copiedCmd === btnKey) {
+        S.copiedCmd = "";
+        render();
+      }
+    }, 1800);
+  } catch {
+    S.copiedCmd = "";
+  }
+}
+async function queueAuditFindingToInbox(pid, key, spec) {
+  const safeTitle = String(spec.title || "Fix audit finding").slice(0, 140);
+  const parts = [String(spec.detail || "").trim()];
+  if (spec.cliCommand) parts.push(`Suggested command:\n${spec.cliCommand}`);
+  const params = {
+    title: safeTitle,
+    detail: parts.filter(Boolean).join("\n\n").slice(0, 4000),
+    target: "any",
+  };
+  if (Array.isArray(spec.scope) && spec.scope.length) params.scope = spec.scope;
+  const r = await perform("inbox.add", params, {
+    pid,
+    title: "Queue this fix to .gnomon-inbox/?",
+    confirmLabel: "Queue fix item",
+  });
+  if (r && !r.failed && r.exit === 0) {
+    S.queuedFindings[`${pid}:${key}`] = true;
+    render();
+  }
+}
+function isPostureOk(name, r) {
+  if (!r || r.failed) return false;
+  if (name === "chaos.run") return r.exit === 0 && ((r.json && r.json.silent_failures) ?? 0) === 0;
+  if (name === "audit.verify") return r.ok ?? r.exit === 0;
+  return r.exit === 0;
+}
+function complianceGapsOf(j) {
+  const controls = Array.isArray(j && j.controls) ? j.controls : [];
+  const byProbe = new Map();
+  for (const c of controls) {
+    const probes = Array.isArray(c.probes) ? c.probes : [];
+    for (const p of probes) {
+      if (p.holds) continue;
+      const existing = byProbe.get(p.id);
+      if (existing) {
+        existing.controls.push(`${c.framework}:${c.id}`);
+      } else {
+        byProbe.set(p.id, {
+          id: p.id,
+          meaning: p.meaning || p.id,
+          fix: p.fix || "",
+          controls: [`${c.framework}:${c.id}`],
+        });
+      }
+    }
+  }
+  return [...byProbe.values()];
+}
+function oneClickAuditPanel(pid, compact) {
+  const run = S.auditRun[pid];
+  const bag = S.posture[pid] || {};
+  const keys = ONE_CLICK_AUDIT_STEPS.map(([k]) => k).filter((k) => bag[k]);
+  if (!run && !keys.length) return null;
+  if (compact) {
+    return h("div", { class: "audit-strip" },
+      run && run.running
+        ? h("p", { class: "muted small", role: "status", text: `Running 1-click audit (${run.step}/${run.total}): ${run.current}…` })
+        : null,
+      keys.length
+        ? h("div", { class: "finding-actions" },
+            h("div", { class: "chips" }, ONE_CLICK_AUDIT_STEPS.filter(([k]) => bag[k]).map(([k, label]) => {
+              const r = bag[k];
+              const ok = isPostureOk(k, r);
+              const shortTxt = k === "security.test" && r.json && typeof r.json.passed === "number"
+                ? `${r.json.passed}/${r.json.total}`
+                : k === "chaos.run" && r.json && typeof r.json.faults_announced === "number"
+                  ? `${r.json.faults_announced}/${r.json.faults}`
+                  : k === "audit.verify" && Array.isArray(r.trails)
+                    ? `${r.trails.filter((t) => t.ok).length}/${r.trails.length}`
+                    : r.failed ? "err" : `exit ${r.exit}`;
+              return h("span", { class: `chip ${ok ? "v-passed" : "v-failed"}`, text: `${label.split(" ")[0]} ${shortTxt}` });
+            })),
+            h("a", { class: "btn", href: `#/governance/${pid}`, text: "Review findings & actions →" }))
+        : null);
+  }
+  const passedCount = keys.filter((k) => isPostureOk(k, bag[k])).length;
+  const attentionCount = keys.length - passedCount;
+  return h("div", { class: "audit-results" },
+    run && run.running
+      ? h("p", { class: "muted small", role: "status", text: `Running 1-click audit (${run.step}/${run.total}): ${run.current}…` })
+      : null,
+    keys.length
+      ? h("div", { class: "panel sunk audit-guide" },
+          h("div", { class: "sechead" },
+            h("strong", { text: `Audit summary: ${passedCount} passed · ${attentionCount} need attention` }),
+            h("a", { class: "btn", href: `#/inbox/${pid}`, text: "Open Inbox →" })),
+          h("p", { class: "muted small", text: "What can I do here? The dashboard never edits .gnomon/ or git silently. Use “Queue fix to Inbox…” to hand any finding to your next coding agent session, “Copy command” to run it in your terminal, or direct buttons (Verify trails, Inspect dataflow, Setup guards) where available." }))
+      : null,
+    keys.map((k) => postureResult(k, bag[k], pid)));
 }
 async function runPosture(name, pid = S.pid) {
   const r = await perform(name, {}, { pid });
@@ -2558,21 +2982,108 @@ async function runPosture(name, pid = S.pid) {
   S.posture[pid] = { ...(S.posture[pid] || {}), [name]: r };
   render();
 }
-function postureResult(name, r) {
+function postureResult(name, r, pid = S.pid) {
   if (r.failed) return h("p", { class: "problem", text: `${name}: ${r.error}` });
+  if (name === "audit.verify") {
+    const trails = Array.isArray(r.trails) ? r.trails : [];
+    const broken = trails.filter((t) => !t.ok);
+    const unsealed = trails.filter((t) => !t.sealed);
+    const ok = r.ok ?? r.exit === 0;
+    const copyKey = `${pid}:posture:audit.verify`;
+    const qKey = `${pid}:posture:audit.verify`;
+    return h("div", { class: "panel sunk" },
+      h("p", { class: "status" }, mark(ok),
+        h("span", null, h("strong", { text: "Audit trail" }), ` · ${verifySummary(r)}`)),
+      trails.length === 0
+        ? h("p", { class: "muted small", text: "No audit trails recorded yet — run one session with [audit] enabled = true to create the first trail (nothing is broken)." })
+        : broken.length === 0 && unsealed.length === 0
+          ? h("p", { class: "muted small", text: "All recorded trails are intact and sealed — nothing to fix." })
+          : h("div", { class: "finding-card" },
+              broken.length ? h("p", { class: "bad small", text: `Broken trail(s): ${broken.map((t) => t.name).join(", ")}` }) : null,
+              unsealed.length ? h("p", { class: "muted small", text: `Unsealed trail(s) (missing session_end): ${unsealed.slice(0, 8).map((t) => t.name).join(", ")}${unsealed.length > 8 ? ` (+${unsealed.length - 8} more)` : ""}` }) : null,
+              h("div", { class: "finding-actions" },
+                broken.length
+                  ? (S.queuedFindings[qKey]
+                      ? h("a", { class: "btn", href: `#/inbox/${pid}`, text: "Queued · View Inbox →" })
+                      : h("button", {
+                          type: "button",
+                          class: "btn primary",
+                          text: "Queue fix to Inbox…",
+                          onClick: () => queueAuditFindingToInbox(pid, "posture:audit.verify", {
+                            title: `Investigate ${broken.length} broken audit trail(s)`,
+                            detail: `Broken trails: ${broken.map((t) => t.name).join(", ")}`,
+                            cliCommand: "gnomon audit verify --sealed",
+                          }),
+                        }))
+                  : null,
+                h("button", {
+                  type: "button",
+                  class: "btn",
+                  text: S.copiedCmd === copyKey ? "Copied!" : "Copy command",
+                  title: "gnomon audit verify --sealed",
+                  onClick: () => copyCliCommand(copyKey, "gnomon audit verify --sealed"),
+                }))));
+  }
   const j = r.json;
   if (!j) return h("div", { class: "panel sunk" }, h("p", { class: "status" }, mark(r.exit === 0), h("strong", { text: `${name} · exit ${r.exit}` })), h("pre", { class: "well", text: r.output || r.stderr || "" }));
   if (name === "security.test") {
     const nc = Array.isArray(j.not_covered) ? j.not_covered.length : 0;
+    const cases = Array.isArray(j.cases) ? j.cases : [];
+    const failedCases = cases.filter((c) => !c.pass);
+    const hosts = Array.isArray(j.hosts) ? j.hosts : [];
+    const qKey = `${pid}:posture:security.test`;
     return h("div", { class: "panel sunk" },
       h("p", { class: "status" }, mark(r.exit === 0),
-        h("span", null, h("strong", { text: "Security tests" }), ` · exit ${r.exit} · ${fmtN(j.passed)}/${fmtN(j.total)} passed${nc ? ` · ${nc} not covered` : ""}`)));
+        h("span", null, h("strong", { text: "Security tests" }), ` · exit ${r.exit} · ${fmtN(j.passed)}/${fmtN(j.total)} passed${nc ? ` · ${nc} not covered` : ""}`)),
+      hosts.length
+        ? h("p", { class: "muted small", text: hosts.map((x) => `${x.host}: ${x.passed}/${x.total}`).join(" · ") })
+        : null,
+      failedCases.length === 0 && r.exit === 0
+        ? h("p", { class: "muted small", text: "All tested guard cases held — nothing to fix." })
+        : h("div", { class: "finding-card" },
+            failedCases.length
+              ? h("ul", { class: "gap-list" }, failedCases.slice(0, 12).map((c) => h("li", { class: "gap-row" },
+                  h("div", { class: "gap-body" },
+                    h("strong", { text: `${c.host} · ${c.id}` }),
+                    h("span", { class: "muted small", text: `expected ${c.expect}, got ${c.decision ?? "error"}${c.detail ? ` (${c.detail})` : ""}` })))))
+              : null,
+            h("div", { class: "finding-actions" },
+              h("button", { type: "button", class: "btn", text: "Open Setup (guards)", onClick: () => go("setup", pid) }),
+              S.queuedFindings[qKey]
+                ? h("a", { class: "btn", href: `#/inbox/${pid}`, text: "Queued · View Inbox →" })
+                : h("button", {
+                    type: "button",
+                    class: "btn primary",
+                    text: "Queue fix to Inbox…",
+                    onClick: () => queueAuditFindingToInbox(pid, "posture:security.test", {
+                      title: `Fix ${failedCases.length || "failing"} security guard test case(s)`,
+                      detail: failedCases.map((c) => `- ${c.host} · ${c.id}: expected ${c.expect}, got ${c.decision ?? "error"}`).join("\n") || "gnomon security test exited non-zero.",
+                      cliCommand: "gnomon security test",
+                    }),
+                  }))));
   }
   if (name === "chaos.run") {
     const sf = j.silent_failures ?? 0;
+    const ok = r.exit === 0 && sf === 0;
+    const qKey = `${pid}:posture:chaos.run`;
     return h("div", { class: "panel sunk" },
-      h("p", { class: "status" }, mark(r.exit === 0 && sf === 0),
-        h("span", null, h("strong", { text: "Chaos suite" }), ` · exit ${r.exit} · ${fmtN(j.faults_announced)}/${fmtN(j.faults)} faults announced · ${fmtN(j.cases_fired)}/${fmtN(j.cases)} cases fired · ${fmtN(sf)} silent failures`)));
+      h("p", { class: "status" }, mark(ok),
+        h("span", null, h("strong", { text: "Chaos suite" }), ` · exit ${r.exit} · ${fmtN(j.faults_announced)}/${fmtN(j.faults)} faults announced · ${fmtN(j.cases_fired)}/${fmtN(j.cases)} cases fired · ${fmtN(sf)} silent failures`)),
+      ok
+        ? h("p", { class: "muted small", text: "All faults disclosed cleanly — nothing to fix." })
+        : h("div", { class: "finding-actions" },
+            S.queuedFindings[qKey]
+              ? h("a", { class: "btn", href: `#/inbox/${pid}`, text: "Queued · View Inbox →" })
+              : h("button", {
+                  type: "button",
+                  class: "btn primary",
+                  text: "Queue fix to Inbox…",
+                  onClick: () => queueAuditFindingToInbox(pid, "posture:chaos.run", {
+                    title: `Investigate chaos suite failures (${sf} silent)`,
+                    detail: `Faults announced: ${j.faults_announced}/${j.faults}, cases fired: ${j.cases_fired}/${j.cases}, silent failures: ${sf}.`,
+                    cliCommand: "gnomon chaos --json",
+                  }),
+                })));
   }
   if (name === "compliance.run") {
     const controls = Array.isArray(j.controls) ? j.controls : [];
@@ -2582,14 +3093,71 @@ function postureResult(name, r) {
       return acc;
     }, {});
     const summary = Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(" · ") || `${controls.length} controls`;
+    const gaps = complianceGapsOf(j);
+    const allKey = `${pid}:posture:compliance.all`;
     return h("div", { class: "panel sunk" },
-      h("p", { class: "status" }, mark(r.exit === 0),
-        h("span", null, h("strong", { text: "Compliance" }), ` · exit ${r.exit} · ${summary}`)));
+      h("div", { class: "sechead" },
+        h("p", { class: "status" }, mark(r.exit === 0 && gaps.length === 0),
+          h("span", null, h("strong", { text: "Compliance" }), ` · exit ${r.exit} · ${summary}`)),
+        gaps.length > 1
+          ? (S.queuedFindings[allKey]
+              ? h("a", { class: "btn", href: `#/inbox/${pid}`, text: "All queued · View Inbox →" })
+              : h("button", {
+                  type: "button",
+                  class: "btn primary",
+                  text: `Queue all ${gaps.length} gaps to Inbox…`,
+                  onClick: () => queueAuditFindingToInbox(pid, "posture:compliance.all", {
+                    title: `Address ${gaps.length} compliance probe gap(s)`,
+                    detail: gaps.map((g) => `- ${g.id} (${g.controls.slice(0, 3).join(", ")}): ${g.meaning}${g.fix ? `\n  Fix: ${g.fix}` : ""}`).join("\n"),
+                    cliCommand: "gnomon compliance",
+                  }),
+                }))
+          : null),
+      gaps.length === 0
+        ? h("p", { class: "muted small", text: "No failing technical probes in this compliance report." })
+        : h("ul", { class: "gap-list" }, gaps.map((g) => {
+            const gKey = `${pid}:probe:${g.id}`;
+            return h("li", { class: "gap-row" },
+              h("div", { class: "gap-body" },
+                h("strong", { text: g.id }),
+                h("span", { class: "muted small", text: `${g.meaning}${g.controls.length ? ` · affects ${g.controls.slice(0, 3).join(", ")}${g.controls.length > 3 ? ` (+${g.controls.length - 3})` : ""}` : ""}` }),
+                g.fix ? h("span", { class: "small", text: `Fix: ${g.fix}` }) : null),
+              h("div", { class: "finding-actions" },
+                S.queuedFindings[gKey]
+                  ? h("a", { class: "btn", href: `#/inbox/${pid}`, text: "Queued →" })
+                  : h("button", {
+                      type: "button",
+                      class: "btn",
+                      text: "Queue fix to Inbox…",
+                      onClick: () => queueAuditFindingToInbox(pid, `probe:${g.id}`, {
+                        title: `Compliance gap: ${g.id}`,
+                        detail: `${g.meaning}\nAffects: ${g.controls.join(", ")}${g.fix ? `\n\nSuggested fix: ${g.fix}` : ""}`,
+                        cliCommand: "gnomon compliance",
+                      }),
+                    })));
+          })));
   }
   const dests = Array.isArray(j.destinations) ? j.destinations : [];
+  const undeclared = dests.filter((x) => !x.region_source || /undeclared/i.test(String(x.region_source)));
+  const dKey = `${pid}:posture:dataflow.regions`;
   return h("div", { class: "panel sunk" },
-    h("p", { class: "status" }, mark(r.exit === 0),
-      h("span", null, h("strong", { text: "Dataflow" }), ` · exit ${r.exit} · ${plural(dests.length, "destination")}`)),
+    h("div", { class: "sechead" },
+      h("p", { class: "status" }, mark(r.exit === 0),
+        h("span", null, h("strong", { text: "Dataflow" }), ` · exit ${r.exit} · ${plural(dests.length, "destination")}${undeclared.length ? ` · ${undeclared.length} undeclared region(s)` : ""}`)),
+      undeclared.length
+        ? (S.queuedFindings[dKey]
+            ? h("a", { class: "btn", href: `#/inbox/${pid}`, text: "Queued · View Inbox →" })
+            : h("button", {
+                type: "button",
+                class: "btn",
+                text: "Queue region fix to Inbox…",
+                onClick: () => queueAuditFindingToInbox(pid, "posture:dataflow.regions", {
+                  title: `Declare region labels for ${undeclared.length} endpoint(s)`,
+                  detail: undeclared.map((x) => `- ${x.name || x.endpoint || x.kind || "destination"}`).join("\n"),
+                  cliCommand: "gnomon compliance dataflow",
+                }),
+              }))
+        : null),
     dests.length
       ? h("ul", { class: "clauses" }, dests.map((x) => h("li", null,
         h("span", { class: "c" },

@@ -38,6 +38,8 @@ import {
   contractsView,
   discoverHarnessProjects,
   ensureProject,
+  externalSurfaceDirFor,
+  hasAnySurface,
   inboxView,
   proposalsView,
   configOf,
@@ -81,6 +83,7 @@ import {
   argvFor,
   dirProblem,
   openDirProblem,
+  validateScanDir,
   catalogInfo,
   cloudPresets,
   commandText,
@@ -403,9 +406,9 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
     return Boolean(m && tokens.some((t) => sameSecret(t, m[1]!)));
   };
 
-  /** `.gnomon/` can appear while the server runs: setup writes one. */
+  /** `.gnomon/` (in-repo or external shadow) can appear while the server runs: setup writes one. */
   const refresh = (p: DashboardProject): DashboardProject => {
-    p.hasSurface = existsSync(join(p.root, ".gnomon"));
+    p.hasSurface = hasAnySurface(p.root);
     return p;
   };
   const projectById = (id: string): DashboardProject | undefined => {
@@ -582,6 +585,14 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
       case "init": {
         if (p.hasSurface) return fail(res, 409, `${p.root} already has a .gnomon/: init refuses to overwrite it (gnomon init --force is for a terminal)`, { action: action.name });
         const git = existsSync(join(p.root, ".git"));
+        if (params.external) {
+          const extDir = externalSurfaceDirFor(p.root);
+          return ask({ dir: p.root, git, external: true, state_dir: extDir }, [
+            `Creates an out-of-tree surface in ${join(extDir, ".gnomon")}/ using --preset adaptive (audit on, adaptive verification) and writes zero files inside ${p.root} (not even .gitignore or .gitattributes).`,
+            `Gnomon records a WORKDIR marker in ${extDir} so this project stays listed in the dashboard across restarts.`,
+            "Models are the ones found on this machine's 127.0.0.1 servers, or the catalog's pick for this hardware. Nothing is downloaded and nothing is committed.",
+          ]);
+        }
         return ask({ dir: p.root, git }, [
           `Creates ${join(p.root, ".gnomon")}/ (config, roles, tools, policy, rules, skills): a content-hashed surface, with audit on. Nothing existing is overwritten; init refuses where a .gnomon/ exists.`,
           `Models are the ones found on this machine's 127.0.0.1 servers, or the catalog's pick for this hardware. Nothing is downloaded.`,
@@ -1077,6 +1088,13 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
       const have = await cliCommands();
       projects.forEach(refresh);
       const p = projectById(url.searchParams.get("project") ?? "") ?? projects.find((x) => x.hasSurface) ?? projects[0];
+      const rawScanDir = (url.searchParams.get("scan_dir") ?? "").trim();
+      let scanDir: string | null = null;
+      if (rawScanDir) {
+        const checked = validateScanDir(rawScanDir);
+        if ("error" in checked) return fail(res, 400, checked.error);
+        scanDir = checked.real;
+      }
       return json(res, 200, {
         commands: Object.fromEntries(SETUP_COMMANDS.map((c) => [c, have.has(c)])),
         declared: setupView(p),
@@ -1084,7 +1102,11 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
         has_surface: p?.hasSurface ?? false,
         endpoints: p ? declaredEndpointNames(p) : [],
         harnesses: p ? detectHarnesses(p.root) : [],
-        discovered_projects: discoverHarnessProjects(projects.map((x) => x.root)),
+        scan_dir: scanDir,
+        discovered_projects: discoverHarnessProjects(
+          projects.map((x) => x.root),
+          scanDir ? { scanDirs: [scanDir] } : {}
+        ),
         catalog: catalogInfo(),
         cloud_presets: cloudPresets(),
         key_store: keyStorePath(),
@@ -1133,7 +1155,7 @@ export async function startDashboard(opts: DashboardOptions): Promise<DashboardS
     if (req.method === "POST" && path === "/api/pick-folder") {
       if (req.headers.origin === undefined) return fail(res, 403, "must come from this page (no Origin)");
       const picked = await pickFolderNative();
-      if (picked.path) return json(res, 200, { ...picked, hasSurface: existsSync(join(picked.path, ".gnomon")) });
+      if (picked.path) return json(res, 200, { ...picked, hasSurface: hasAnySurface(picked.path) });
       return json(res, 200, picked);
     }
     if (req.method === "POST" && path === "/api/projects/open") {

@@ -51,7 +51,7 @@ import { PROPOSAL_ID, PROPOSAL_LIMITS } from "gnomon-core";
 import { ENDPOINT_PRESETS } from "./setup.js";
 import { loadCatalog, defaultCatalogPath, type Catalog } from "./catalog.js";
 import { diskFree } from "./setup_host.js";
-import type { DashboardProject } from "./dashboard_data.js";
+import { hasAnySurface, type DashboardProject } from "./dashboard_data.js";
 
 // ---------------------------------------------------------------------------
 // The table (published)
@@ -147,6 +147,8 @@ export interface ActionParams {
   harness?: string;
   /** init only: an absolute directory the person typed; the server turns it into a project. */
   dir?: string;
+  /** init only: keep `.gnomon/` and records out-of-tree (`--external --preset adaptive`). */
+  external?: boolean;
   /** inbox.add */
   title?: string;
   detail?: string;
@@ -190,7 +192,7 @@ const PARAMS: Record<ActionName, readonly (keyof ActionParams | "value")[]> = {
   "inbox.resolve": ["id", "note"],
   "proposal.accept": ["id"],
   "proposal.reject": ["id", "note"],
-  init: ["dir"],
+  init: ["dir", "external"],
   "guard.install": ["harness"],
   "security.test": [],
   "chaos.run": [],
@@ -228,22 +230,26 @@ function baseDirProblem(v: string): { real: string } | { error: string } {
   return { real };
 }
 
+export function validateScanDir(v: string): { real: string } | { error: string } {
+  return baseDirProblem(v);
+}
+
 export function dirProblem(v: string): string | null {
   const checked = baseDirProblem(v);
   if ("error" in checked) return checked.error;
-  if (existsSync(join(checked.real, ".gnomon"))) return `${checked.real} is already initialised — open it instead`;
+  if (hasAnySurface(checked.real)) return `${checked.real} is already initialised — open it instead`;
   return null;
 }
 
 /**
  * A directory `POST /api/projects/open` may add read-only to this session's
  * project list: same home-directory boundary as `dirProblem`, except it must
- * already have a `.gnomon/` directory.
+ * already have a `.gnomon/` directory (in-repo or external shadow).
  */
 export function openDirProblem(v: string): string | null {
   const checked = baseDirProblem(v);
   if ("error" in checked) return checked.error;
-  if (!existsSync(join(checked.real, ".gnomon"))) return `${checked.real} has no .gnomon/ yet — initialise it instead`;
+  if (!hasAnySurface(checked.real)) return `${checked.real} has no .gnomon/ yet — initialise it instead`;
   return null;
 }
 
@@ -279,7 +285,7 @@ function cloudEndpointOk(v: string, declared: readonly string[]): boolean {
 }
 
 export function declaredEndpointNames(p: DashboardProject): string[] {
-  if (!existsSync(join(p.root, ".gnomon"))) return [];
+  if (!hasAnySurface(p.root)) return [];
   try {
     return listEndpoints(loadConfig(p.root));
   } catch {
@@ -334,6 +340,10 @@ export function readParams(
       const bad = dirProblem(dv);
       if (bad) throw new Error(bad);
       params.dir = dv;
+    }
+    if (name === "init" && body.external !== undefined) {
+      if (typeof body.external !== "boolean") throw new Error('"external" must be a boolean');
+      if (body.external) params.external = true;
     }
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
@@ -450,6 +460,9 @@ function inboxFlags(p: ActionParams): string[] {
 
 /** The argv an action runs: the row, with every slot filled by the server. */
 export function argvFor(action: DashboardAction, p: DashboardProject, params: ActionParams, digest?: string): string[] {
+  if (action.name === "init" && params.external === true) {
+    return ["init", "--external", "--preset", "adaptive", "--dir", p.root];
+  }
   const out: string[] = [];
   for (const part of action.argv) {
     switch (part) {
@@ -508,6 +521,7 @@ export function paramsKey(name: string, projectId: string, params: ActionParams)
     params.rev ?? null,
     params.endpoint ?? null,
     params.harness ?? null,
+    Boolean(params.external),
     CHOICE_KEYS.map((k) => c[k] ?? null),
     [params.title ?? null, params.detail ?? null, params.target ?? null, params.evidence ?? null, params.scope ?? null, params.id ?? null, params.note ?? null],
   ]);
