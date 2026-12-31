@@ -10,6 +10,7 @@ When you want more reliable, efficient and verifiable AI development & governanc
   <a href="https://gnomonharness.com/whitepaper/gnomon-v0623-release-benchmarks-integrations-onepager.pdf"><b>One-Pager (PDF)</b></a> ·
   <a href="https://gnomonharness.com/whitepaper/gnomon-deterministic-ai-harness.pdf"><b>11-Slide Architecture Deck (PDF)</b></a> ·
   <a href="docs/GUIDE.md"><b>Guide</b></a> ·
+  <a href="https://discord.gg/YDNrDgcqbr"><b>Discord</b></a> ·
   <a href="https://www.npmjs.com/package/gnomon-harness"><b>npm (<code>gnomon-harness</code>)</b></a> ·
   <a href="https://github.com/eljaplacido/gnomonharness/releases"><b>Releases</b></a>
 </p>
@@ -4079,7 +4080,10 @@ scaffolded regexes actually match the inputs they claim to — if you touch
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Issues and pull requests welcome.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Issues, pull requests, and discussion in
+the [Gnomon Ecosystem Discord](https://discord.gg/YDNrDgcqbr) are welcome
+(merged PRs, releases, and major updates stream automatically to the read-only
+`#gnomon-update-agent` channel).
 
 The house style is that a claim in the documentation must be backed by a test
 that would fail if the claim stopped being true. Several bugs in this

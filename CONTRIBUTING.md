@@ -12,7 +12,10 @@ does push directly; that is stated here rather than implied away.
 1. **Open an issue first for anything non-trivial.** A new tool, a surface
    contract, a behaviour change, a dependency — agree the direction before you
    build it. Bug fixes and docs can go straight to a PR. (The harness has strong
-   opinions; a five-minute issue saves a rewritten PR.)
+   opinions; a five-minute issue saves a rewritten PR.) You can also discuss
+   ideas, bugs, governance, or GBS benchmarking standards in the
+   [Gnomon Ecosystem Discord](https://discord.gg/YDNrDgcqbr) (merged PRs and
+   releases stream to `#gnomon-update-agent`).
 2. **Fork, branch, and keep it one slice.** Branch off `master`; one PR is one
    reviewable change, not a grab-bag. Match the surrounding style.
 3. **The gate must be green.** `.gnomon/ci.sh` runs the whole suite (Rust +

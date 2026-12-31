@@ -25,6 +25,10 @@ about a config you have edited.
 
 ## Where to take it
 
+**Real-time community — contributors, bugs, governance, GBS benchmarks, and AI reliability/traceability.**
+→ [Gnomon Ecosystem Discord](https://discord.gg/YDNrDgcqbr).
+The `#gnomon-update-agent` channel broadcasts merged PRs, releases, and major updates (read-only). Security vulnerabilities still go **only** to the private advisory form below — never Discord.
+
 **A question — "how do I", "is this supposed to", "which role should".**
 → [Discussions, Q&A](https://github.com/eljaplacido/gnomonharness/discussions/new?category=q-a).
 Include the output of `gnomon --version` and the `.gnomon/` files that matter
