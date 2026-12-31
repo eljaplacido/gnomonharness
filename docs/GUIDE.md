@@ -1157,7 +1157,7 @@ that); time is never extended. `/endpoints` lists the role under
 | OpenAI, or any OpenAI-compatible API | below | `gnomon key set openai` |
 | Gemini, Azure OpenAI, GitHub Copilot | commented templates at the end of `[endpoints]` in a scaffolded `config.toml` | as named there |
 | Anthropic (Claude) | No native kind. Use OpenRouter (`anthropic/…` ids), or an OpenAI-compatible gateway such as LiteLLM. | the gateway's key |
-| AWS Bedrock | Needs an OpenAI-compatible gateway in front (SigV4 is not supported) | the gateway's key |
+| AWS Bedrock | Native SigV4 signing built in since `v0.6.20` (`auth_scheme = "aws-sigv4"`, zero dependencies) | AWS credentials (`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / optional `AWS_SESSION_TOKEN` or `api_key_cmd`) |
 
 ```toml
 # Any OpenAI-compatible cloud provider. This one is OpenAI itself.
