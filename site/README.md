@@ -6,12 +6,15 @@ beside them. No build step.
 
 | File | What it is |
 |---|---|
-| `index.html` | The landing page (OS/arch-aware Desktop download, CLI copy bar, measurements, limits, release notes). Fonts from Google Fonts; everything else inline. |
+| `index.html` | The landing page (`v0.6.25+`): interactive orthographic 3D blueprint paper drawing (`GN-0624`, 9-host guard), 3 buyer personas (`CTO` / `CISO` / `Developer`), 26-second zero-API-key self-audit box, 3-layer ecosystem map (`Gnomon` / `Rihmasto` / `Gnomodian`), modular expanding `<details>` sections, 9-host Live Guard Simulator, Enterprise Review CTA & Gnomon Ecosystem Community (GEC) (`discord.gg/YDNrDgcqbr`). |
+| `fi/index.html` | The Finnish landing page (`/fi/`, `v0.6.25+`, Finnish 3D blueprint drawing, 3 buyer personas, 26s self-audit, 3-layer ecosystem, Discord invite & lazy-loaded 17-slide PDF deck). |
 | `integrations.html` | Dedicated Integrations tab/page listing verified inference engines, cloud APIs, model families, MCP/ACP/ETP v1 protocols, coding harnesses, editors, sandboxes, cloud safety, and governed LoRA integrations. |
 | `augur-synergy.html` | Dedicated architecture & benchmark deep-dive on Gnomon × Augur closed-loop inference telemetry and RTX 5090 results. |
 | `mobile.html` | Installable Gnomon Mobile PWA (`gnomon remote` QR pairing, phone hardware scan, offline conformal scorer & WebCrypto SHA-256 verifier). |
 | `manifest.webmanifest`, `sw.js`, `icon-mobile.svg` | Web App Manifest, offline service worker (scoped strictly to mobile PWA assets), and vector app icon. |
 | `whitepaper/gnomon-v0624-365-full-depth-deck.pdf` | 8-slide 16:9 full-depth 365° verification deck: 471-cell cloud sweep, 5/6 Deep-SWE v1.1, 53.0/85 TB 2.1 ARM64, live Augur PR #38/#39, 6/6 GBS v0.3, and Decision vs RL vs LoRA verdict. |
+| `whitepaper/gnomon-2bit-multi-family-report.pdf` | 5-family 2-bit quantized local model × harness report PDF (GB10 study, 18× fewer dup loops, 5.01× fewer tokens, MoE vs dense ceilings). |
+| `whitepaper/gnomon-v0.6.20-aurinkokelloperiaate-fi.pdf` | Finnish 17-slide presentation deck embedded lazily on `/fi/`. |
 | `whitepaper/gnomon-v0623-benchmarks-and-features-deck.pdf` | 8-slide 16:9 widescreen LinkedIn presentation deck (Monograph V): 202-cell TB 2.1 validation, garak 147/147 proof, standalone Integrations One-Pager slide, and enterprise rollout diagram. |
 | `whitepaper/gnomon-v0623-release-benchmarks-integrations-onepager.pdf` | 2-page A4 executive release brief, TB 2.1 benchmark conclusions, and Enterprise Integrations One-Pager. |
 | `whitepaper/gnomon-whitepaper-v0.6.14.pdf` | Policy-compliant 6-page Technical Whitepaper PDF (replaces the withdrawn v0.3.2 edition). |

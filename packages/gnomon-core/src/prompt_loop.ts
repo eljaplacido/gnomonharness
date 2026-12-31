@@ -184,6 +184,13 @@ import {
   type EvidenceCall,
 } from "./finish_gate.js";
 import {
+  TEST_CMD_RE,
+  checkPreImageDiscriminating,
+  choosePhaseStepDownEffort,
+  inspectDeadline,
+  resolveHypFlags,
+} from "./hyp_lab.js";
+import {
   DELIVERABLE_FIRST_AT,
   deliverableNote,
   extractDeliverables,
@@ -7453,6 +7460,7 @@ async function agenticTurn(
     // What each file looked like before this turn touched it. Enables the
     // test-must-fail-first check below; costs one string per modified file.
     preImages: new Map<string, string>(),
+    hypFlags: resolveHypFlags(state.config),
     notes: {
       list: () => state.notes ?? [],
       add: (text) => {
@@ -8245,6 +8253,14 @@ async function agenticTurn(
    * SILENT). `deps.warn` when the caller gave one, so `--json` keeps them on
    * stderr; `deps.say` otherwise, so the interactive loop is byte-identical.
    */
+  const hypFlags = resolveHypFlags(state.config);
+  const hypNow = () => (deps.clock ? deps.clock() : Date.now());
+  let hypLastPassTestCmd: string | null = null;
+  let hypF2pRounds = 0;
+  let hypPostWriteRounds = 0;
+  let hypRanBashAfterWrite = false;
+  let hypWrapUpNoteSent = false;
+  let hypHasExplored = false;
   const announceRetry = deps.warn ?? deps.say;
   const call = async (declared: typeof route.target) => {
     const effectiveTarget = (): RouteTarget => {
@@ -8252,9 +8268,11 @@ async function agenticTurn(
       const sessHdr = state.engineSessionIds?.get(adapted.url);
       const withSess = sessHdr ? { ...adapted, engineSessionHeader: sessHdr } : adapted;
       const proactive =
-        !stepDownEffort && adaptiveEffortOn
-          ? chooseAdaptiveEffort(withSess.reasoningEffort, lastStepTools)
-          : undefined;
+        !stepDownEffort && hypFlags.phase_stepdown && !isLocalEndpoint(withSess.url)
+          ? choosePhaseStepDownEffort(withSess.reasoningEffort, lastStepTools, hypHasExplored)
+          : !stepDownEffort && adaptiveEffortOn
+            ? chooseAdaptiveEffort(withSess.reasoningEffort, lastStepTools)
+            : undefined;
       const chosenEffort = stepDownEffort ?? proactive;
       const withEffort =
         chosenEffort && (withSess.kind ?? "ollama") !== "ollama"
@@ -10632,7 +10650,37 @@ async function agenticTurn(
         };
       };
       let endHandBack: EndOfTurnHandBack | null = null;
-      for (const stage of [endRequireChange, endRequireExecAfterWrite, endVerify, endTodoGate, endCompletionGate, endFinishGate, endCheckpoint]) {
+      const endHypPostWriteGate = async (): Promise<EndOfTurnHandBack | null> => {
+        if (!hypFlags.deadline_guard || hypPostWriteRounds >= 1 || hypRanBashAfterWrite || !ctx.preImages || ctx.preImages.size === 0) return null;
+        if (result.code !== 0 || emptyTerminus || lastFinishReason === "length") return null;
+        const ds = inspectDeadline(deps.deadline, hypNow());
+        if (!ds.allowPostWriteGate) return null;
+        hypPostWriteRounds++;
+        return {
+          stage: "finish_gate",
+          role: "user",
+          content: STEER_PREFIX + "Run one quick verification command on your latest edits before giving your final answer.",
+        };
+      };
+      const endHypF2pOracle = async (): Promise<EndOfTurnHandBack | null> => {
+        if (!hypFlags.require_f2p || hypF2pRounds >= 1 || !hypLastPassTestCmd || !ctx.preImages || ctx.preImages.size === 0) return null;
+        if (result.code !== 0 || emptyTerminus || lastFinishReason === "length") return null;
+        if (hypFlags.deadline_guard && !inspectDeadline(deps.deadline, hypNow()).allowOptionalReentry) return null;
+        const res = checkPreImageDiscriminating(resolve(ctx.root), ctx.preImages, hypLastPassTestCmd);
+        deps.audit?.write("finish_gate", { mode: "hyp_f2p_oracle", ...res, round: hypF2pRounds + 1 });
+        if (!res.discriminating) {
+          hypF2pRounds++;
+          return {
+            stage: "finish_gate",
+            role: "user",
+            content: STEER_PREFIX +
+              `Pre-image check: your passing command (\`${res.command}\`) ALSO exited 0 on the original unmodified code before your edits. ` +
+              `Add a targeted assertion/edge-case test that fails on the pre-edit behavior, run it until it passes on your fix, and confirm all requirements are met.`,
+          };
+        }
+        return null;
+      };
+      for (const stage of [endRequireChange, endRequireExecAfterWrite, endVerify, endTodoGate, endCompletionGate, endFinishGate, endHypPostWriteGate, endHypF2pOracle, endCheckpoint]) {
         endHandBack = await stage();
         if (endHandBack || noChangeStopped) break;
       }
@@ -11330,6 +11378,18 @@ async function agenticTurn(
       const stepFailed =
         outcome.code !== 0 || (call.name === "bash" && outcome.shell_exit !== undefined && outcome.shell_exit !== 0);
       lastStepTools.push({ name: call.name, failed: stepFailed });
+      if (call.name === "read" || call.name === "grep" || call.name === "glob") hypHasExplored = true;
+      if ((call.name === "edit" || call.name === "write") && !stepFailed) hypRanBashAfterWrite = false;
+      if (call.name === "bash") {
+        hypRanBashAfterWrite = true;
+        if (hypFlags.require_f2p && !stepFailed && ctx.preImages && ctx.preImages.size > 0) {
+          try {
+            const parsedArgs = typeof call.args === "string" ? JSON.parse(call.args) : (call.args ?? {});
+            const cmd = String((parsedArgs as Record<string, unknown>)?.command ?? "");
+            if (TEST_CMD_RE.test(cmd)) hypLastPassTestCmd = cmd;
+          } catch {}
+        }
+      }
       if (lastStepTools.length > 8) lastStepTools.shift();
       tally(call.name, "calls");
       const outcomeBucket = mapBucket(outcome.code);
@@ -11657,7 +11717,17 @@ async function agenticTurn(
 
       const observation: ChatMessage = {
         role: "tool",
-        content: observationContent,
+        content: (() => {
+          if (hypFlags.deadline_guard && !hypWrapUpNoteSent) {
+            const ds = inspectDeadline(deps.deadline, hypNow());
+            if (ds.shouldEmitWrapUpNote) {
+              hypWrapUpNoteSent = true;
+              const secs = Math.max(1, Math.round(ds.remainingMs / 1000));
+              return `${observationContent}\n[deadline guard: ${secs}s remaining — finish current edit, commit if required, and give your final answer now.]`;
+            }
+          }
+          return observationContent;
+        })(),
         ...(outcome.images && outcome.images.length > 0 ? { images: outcome.images } : {}),
         tool_call_id: call.id,
         tool_name: call.name,
