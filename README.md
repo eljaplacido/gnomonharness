@@ -126,8 +126,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5739 TypeScript tests (4620 core, 1093 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5862 total**, verified against the
+> **Status: working, pre-1.0.** 5759 TypeScript tests (4640 core, 1093 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5882 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -1285,6 +1285,21 @@ instead. Each answer carries:
 - the model, the order and the labels as asked;
 - the probabilities, what gnomon did (`live`), a scrubbed excerpt, the latency,
   and any error.
+
+Only structurally accepted probability vectors count as recorded answers:
+exactly the asked labels in the parsed JSON, finite values in [0,1] and a sum
+of one within 0.0005 plus floating-point roundoff, following the
+[Ollaya v0.18.0 rounding contract](https://github.com/ollaya-dev/ollaya/blob/v0.18.0/docs/api.md).
+Other adapters must establish their response compatibility; this check does
+not validate the full provider reply or prove prediction accuracy or calibration.
+Rejected vectors have an error and no probabilities; a malformed JSON reply
+is not a connection failure. The shadow remains advisory.
+
+Historical records and coverage are not retroactively validated. Earlier
+builds could silently discard extra labels, which cannot be recovered from
+`probs` alone. Separate historical and stricter-validation cohorts by the
+producing `gnomon` build label (with verified build provenance) and `calib_key`;
+see [CONTRACTS.md §7](docs/CONTRACTS.md).
 
 Every record names the turn's role, model and endpoint. When
 `DECISION_SHADOW_RUN` is set, every record also carries its value as

@@ -298,7 +298,7 @@ export interface ShadowCoverage {
    * shadow had stopped, which is what makes a dead shadow read as 0%.
    */
   attempted: number;
-  /** Of those, answered and written to the shadow log. */
+  /** Of those, answered with valid probabilities and written to the shadow log. */
   recorded: number;
   /** Still queued or in flight when this was read. */
   pending: number;
@@ -714,15 +714,40 @@ export class ShadowRecorder {
       this.connectionFailures = 0;
       this.connected = true;
       if (!res.ok) return { labels, error: `http ${res.status}`, latency_ms: this.now() - started };
-      const body = (await res.json()) as { answers?: { q?: { probabilities?: Record<string, unknown> } } };
-      const raw = body.answers?.q?.probabilities;
+      let body: { answers?: { q?: { probabilities?: Record<string, unknown> } } } | null;
+      try {
+        body = await res.json() as typeof body;
+      } catch (e) {
+        // A server that replied with malformed JSON is reachable. Keep the
+        // response error out of the connection-failure counter and do not log
+        // the parser's message (which can include the server's response text).
+        if (controller.signal.aborted || !(e instanceof SyntaxError)) throw e;
+        return { labels, error: "bad response: invalid JSON", latency_ms: this.now() - started };
+      }
+      const raw = body?.answers?.q?.probabilities;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        return { labels, error: "bad response: no probability for every label", latency_ms: this.now() - started };
+      }
       const probs: Record<string, number> = {};
       for (const l of labels) {
-        const v = raw?.[l];
-        if (typeof v !== "number" || !isFinite(v)) {
+        const v = raw[l];
+        if (!Object.hasOwn(raw, l) || typeof v !== "number" || !Number.isFinite(v)) {
           return { labels, error: "bad response: no probability for every label", latency_ms: this.now() - started };
         }
+        if (v < 0 || v > 1) {
+          return { labels, error: "bad response: probability outside [0,1]", latency_ms: this.now() - started };
+        }
         probs[l] = v;
+      }
+      if (Object.keys(raw).some((l) => !labels.includes(l))) {
+        return { labels, error: "bad response: unexpected probability label", latency_ms: this.now() - started };
+      }
+      // Ollaya v0.18.0 docs/api.md permits 1 ± 0.0005 because scores are
+      // rounded to four decimal places. Add only floating-point roundoff;
+      // preserve the server's numbers without silently renormalizing them.
+      const total = Object.values(probs).reduce((a, b) => a + b, 0);
+      if (Math.abs(total - 1) > 0.0005 + Number.EPSILON * labels.length) {
+        return { labels, error: "bad response: probabilities do not sum to one", latency_ms: this.now() - started };
       }
       return { labels, probs, error: null, latency_ms: this.now() - started };
     } catch (e) {

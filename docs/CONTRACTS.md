@@ -655,9 +655,37 @@ change.
 - `role`, `depth`, `agent_model`, `endpoint_url`. The `shadow` record carries
   none of these four and no `cell`.
 
-`probs` is absent when `error` is set. `labels` lists the options in the order
-they were asked: `rev` is the bench's own order reversed. Only `asked:declined`
-is a person refusing.
+`probs` is absent when `error` is set. To count as recorded, the probability
+vector at `answers.q.probabilities` in the parsed JSON must have exactly the
+asked labels, each a finite number in [0,1], and sum to one within 0.0005,
+plus floating-point roundoff. The tolerance follows the four-decimal rounding
+allowance documented by
+[Ollaya v0.18.0](https://github.com/ollaya-dev/ollaya/blob/v0.18.0/docs/api.md).
+Values are recorded without renormalization. An adapter, whether named or
+unnamed in the configuration, must establish that its choice responses satisfy
+this contract; the tolerance is not a guarantee of other providers' formats
+or rounding rules. These are structural checks on the parsed probability
+vector, not validation of the full provider response (including any auxiliary
+choice or confidence fields) or proof of calibration, prediction accuracy or
+raw JSON member uniqueness.
+
+Malformed vectors are logged as errors and do not count as recorded coverage;
+a malformed JSON reply is not a failed connection. `labels` lists the options
+in the order they were asked: `rev` is the bench's own order reversed. Only
+`asked:declined` is a person refusing.
+
+**Historical comparability.** Record version `v: 1` is unchanged. Earlier
+builds could count malformed vectors as recorded and silently discard unasked
+labels. Rechecking preserved vectors can identify invalid ranges or sums, but
+cannot recover discarded labels or prove that the original vector contained
+exactly the asked labels without the original response bytes. No existing log
+or coverage count is retroactively validated or rewritten. Compare calibration
+and coverage cohorts by their producing `gnomon` build label as well as
+`calib_key`; establish which builds contain the stricter validation before
+pooling their entries. If the build label does not uniquely identify the
+implementation (for example a locally modified checkout), retain independent
+build provenance or treat the cohort as unverified. Do not equate historical
+`error: null` with the stricter structural check.
 
 **In gnomon's own records** (added 2026-11-03). The lines above go to the
 shadow log, which gnomon's trail and task record never read. Two facts about the
@@ -670,8 +698,8 @@ nothing can be told apart from one that is off:
   server rather than the run. It is present only when a `[shadow]` is
   declared. `attempted` counts every question the shadow was asked to put (one
   per model and order at each decision point), including the ones it never sent
-  because it had stopped. `recorded` counts the answers written to the shadow
-  log. `pending` counts the questions still queued or in flight when the record
+  because it had stopped. `recorded` counts the structurally accepted probability
+  vectors written to the shadow log, subject to the historical distinction above. `pending` counts the questions still queued or in flight when the record
   was written. On a `turn` record the counts are the session's so far; on
   `session_end` and on the task record they are final.
 - **The stop**: the declared degradation `shadow_unreachable` (§18), written
@@ -693,6 +721,9 @@ Neither changes the turn. A test runs the same scripted task with no shadow,
 with a healthy one, with one down from the start and with one that fails
 partway. The task record, with its surface hash, `volatile` and `degradations`
 taken out, is the same string in all four, so the exit code is the same too.
+Another comparison uses malformed replies followed by valid ones: the task
+record and normalized trail are unchanged, coverage counts only the structurally
+accepted vectors, and the malformed responses do not stop the shadow.
 
 **Fixture**: `conformance/shadow_record.json`. `packages/gnomon-core/src/shadow.test.ts`
 emits each kind of record and asserts its keys, labels and question ids against

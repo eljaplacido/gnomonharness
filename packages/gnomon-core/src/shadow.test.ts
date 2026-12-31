@@ -515,6 +515,71 @@ describe("ShadowRecorder", () => {
     expect(approval[0].excerpt).toBe("bash: pytest -q");
   });
 
+  const encode = (probabilities: unknown) => JSON.stringify({ answers: { q: { probabilities } } });
+  const scores = (labels: string[], first: unknown, last: unknown) =>
+    Object.fromEntries(labels.map((label, i) => [label, i === 0 ? first : i === labels.length - 1 ? last : 0]));
+  const missing = "bad response: no probability for every label";
+  const outside = "bad response: probability outside [0,1]";
+  const nonunit = "bad response: probabilities do not sum to one";
+  const probabilityCases: [string, (labels: string[]) => string, string | null][] = [
+    ["exact, response keys reversed", (labels) => encode(scores([...labels].reverse(), 0.7, 0.3)), null],
+    ["zero and one", (labels) => encode(scores(labels, 0, 1)), null],
+    ["four-decimal uniform", (labels) => encode(Object.fromEntries(labels.map((l) => [l, Number((1 / labels.length).toFixed(4))]))), null],
+    ["lower rounding boundary", (labels) => encode(scores(labels, 0.4997, 0.4998)), null],
+    ["upper rounding boundary", (labels) => encode(scores(labels, 0.5002, 0.5003)), null],
+    ["missing label", (labels) => encode(scores(labels.slice(1), 0.5, 0.5)), missing],
+    ["unexpected label", (labels) => encode({ ...scores(labels, 0.5, 0.5), unasked: 0 }), "bad response: unexpected probability label"],
+    ["negative", (labels) => encode(scores(labels, -0.1, 0.9)), outside],
+    ["above one", (labels) => encode(scores(labels, 1.1, 0)), outside],
+    ["sum below tolerance", (labels) => encode(scores(labels, 0.4997, 0.4997)), nonunit],
+    ["sum above tolerance", (labels) => encode(scores(labels, 0.5003, 0.5003)), nonunit],
+    ["numeric string", (labels) => encode(scores(labels, "0.5", 0.5)), missing],
+    ["null score", (labels) => encode(scores(labels, null, 1)), missing],
+    ["nonfinite overflow", (labels) => encode(scores(labels, "overflow", 0)).replace('"overflow"', "1e999"), missing],
+    ["null probabilities", () => encode(null), missing],
+    ["array probabilities", () => encode([0.5, 0.5]), missing],
+    ["absent probabilities", () => encode(undefined), missing],
+    ["null response", () => "null", missing],
+    ["malformed JSON", () => "not JSON", "bad response: invalid JSON"],
+  ];
+
+  it.each(probabilityCases)("accounts for %s probabilities in every decision and order", async (_name, answer, error) => {
+    const root = surfaceWith(SHADOW_BLOCK);
+    try {
+      const rec = ShadowRecorder.create(loadConfig(root), {
+        fetchImpl: (async (_url: string, init: RequestInit) => {
+          const labels = Object.keys(JSON.parse(init.body as string).questions.q.criteria);
+          return new Response(answer(labels));
+        }) as unknown as typeof fetch,
+      })!;
+      rec.role(info(root), "fix the parser");
+      rec.turn(info(root), "flag").call(call);
+      await rec.flush();
+      const records = readRecords(join(root, ".gnomon-shadow", "gnomon.jsonl"));
+      expect(records).toHaveLength(6);
+      for (const [decision, question] of Object.entries(SHADOW_QUESTIONS)) {
+        for (const order of ["fwd", "rev"]) {
+          const rows = records.filter((r) => r.decision === decision && r.order === order);
+          expect(rows).toHaveLength(1);
+          const r = rows[0]!;
+          const labels = Object.keys(question.criteria);
+          if (order === "rev") labels.reverse();
+          expect(r.labels).toEqual(labels);
+          expect(r.error).toBe(error);
+          if (error === null) {
+            expect(Object.keys(r.probs)).toEqual(labels);
+            expect(r.probs).toEqual(JSON.parse(answer(labels)).answers.q.probabilities);
+          } else {
+            expect(r).not.toHaveProperty("probs");
+          }
+        }
+      }
+      expect(rec.coverage()).toEqual({ attempted: 6, recorded: error === null ? 6 : 0, pending: 0, stopped: false });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("stamps DECISION_SHADOW_RUN on every record as run_label, and nothing when it is unset", async () => {
     // How a benchmark trial joins its verdict: the adapter already has a trial
     // id, and the gnomon session id is not in `task --json`.
@@ -608,6 +673,7 @@ describe("the record contract (CONTRACTS.md section 7)", () => {
     orders: string[];
     keys: Record<string, { required: string[]; optional: string[] }>;
     live: { approval: string[] };
+    probabilities: { min: number; max: number; sum: number; rounding_tolerance: number };
     coverage: { keys: string[] };
     degradation: { id: string; detail: string[]; phase: string[] };
   };
@@ -651,6 +717,15 @@ describe("the record contract (CONTRACTS.md section 7)", () => {
       expect(r.question).toBe(q.id);
       expect(fixture.orders).toContain(r.order);
       expect(r.labels).toEqual(r.order === "fwd" ? q.labels : [...q.labels].reverse());
+      if (r.error === null) {
+        expect(Object.keys(r.probs)).toEqual(r.labels);
+        const scores = Object.values(r.probs) as number[];
+        expect(scores.every((p) => Number.isFinite(p) && p >= fixture.probabilities.min && p <= fixture.probabilities.max)).toBe(true);
+        expect(Math.abs(scores.reduce((a, b) => a + b, 0) - fixture.probabilities.sum))
+          .toBeLessThanOrEqual(fixture.probabilities.rounding_tolerance + Number.EPSILON * scores.length);
+      } else {
+        expect(r).not.toHaveProperty("probs");
+      }
       if (r.decision === "approval") expect(fixture.live.approval).toContain(r.live);
     }
   });
@@ -967,7 +1042,7 @@ describe("log-only", () => {
    * after its 0.3 s command, when every earlier answer has landed, so the
    * count at the stop does not depend on timing.
    */
-  function scriptedModel(shadow: "up" | "down" | "drops" = "up") {
+  function scriptedModel(shadow: "up" | "down" | "drops" | "malformed" = "up") {
     let call = 0;
     const shadowed: string[] = [];
     let probes = 0;
@@ -979,10 +1054,17 @@ describe("log-only", () => {
           return listening();
         }
         shadowed.push(String(url));
+        const request = shadowed.length;
         if (shadow === "down" || (shadow === "drops" && shadowed.length > 10)) throw refused();
         // Slow enough that answers land while the next bash call is running,
         // which is exactly when an append under the root moved the stamp.
         await new Promise((r) => setTimeout(r, 15));
+        if (shadow === "malformed" && request <= 10) {
+          if (request <= 6) return new Response("not JSON");
+          const labels = Object.keys(JSON.parse(init!.body as string).questions.q.criteria);
+          const probabilities = Object.fromEntries(labels.map((label) => [label, 2]));
+          return new Response(JSON.stringify({ answers: { q: { probabilities } } }));
+        }
         return decisionAnswer(init!.body as string);
       }
       call++;
@@ -1037,7 +1119,7 @@ describe("log-only", () => {
 
   type Run = { record: any; trail: Array<Record<string, any>>; root: string; shadowed: number; probes: number; stderr: string };
 
-  async function runOnce(extra: string, shadow: "up" | "down" | "drops" = "up"): Promise<Run> {
+  async function runOnce(extra: string, shadow: "up" | "down" | "drops" | "malformed" = "up"): Promise<Run> {
     const root = surfaceWith(extra, { audit: true });
     writeFileSync(join(root, "notes.txt"), "a note\n");
     const config = loadConfig(root);
@@ -1089,6 +1171,27 @@ describe("log-only", () => {
     expect(off.trail.some((r) => "shadow" in r)).toBe(false);
     expect(normalisedTrail(on.trail)).toEqual(normalisedTrail(off.trail));
     for (const r of [off, on]) rmSync(r.root, { recursive: true, force: true });
+  }, 30000);
+
+  it("malformed advice changes only coverage, and subsequent valid advice still records", async () => {
+    const off = await runOnce("");
+    const malformed = await runOnce(SHADOW_BLOCK, "malformed");
+    try {
+      expect(malformed.shadowed).toBe(14);
+      expect(JSON.stringify(turnOf(malformed.record))).toBe(JSON.stringify(turnOf(off.record)));
+      expect(normalisedTrail(malformed.trail)).toEqual(normalisedTrail(off.trail));
+      expect(malformed.record.degradations).toBeUndefined();
+      expect(malformed.stderr.split("\n").filter((line) => line.includes("[shadow]"))).toEqual([]);
+      const coverage = { attempted: 14, recorded: 4, pending: 0, stopped: false };
+      expect(malformed.record.volatile.shadow).toEqual(coverage);
+      expect(malformed.trail.find((r) => r.kind === "session_end")!.shadow).toEqual(coverage);
+      const records = readRecords(join(malformed.root, ".gnomon-shadow", "gnomon.jsonl"));
+      expect(records.filter((r) => r.error === "bad response: invalid JSON" && !("probs" in r))).toHaveLength(6);
+      expect(records.filter((r) => r.error === "bad response: probability outside [0,1]" && !("probs" in r))).toHaveLength(4);
+      expect(records.filter((r) => r.error === null && r.probs)).toHaveLength(4);
+    } finally {
+      for (const r of [off, malformed]) rmSync(r.root, { recursive: true, force: true });
+    }
   }, 30000);
 
   it("a shadow that fails, at the start or partway, leaves the turn and its exit code byte-identical", async () => {
