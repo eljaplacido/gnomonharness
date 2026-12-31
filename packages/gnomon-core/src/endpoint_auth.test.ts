@@ -2,9 +2,11 @@
  * gnomon-core: tests for api_key_cmd, auth_header, auth_scheme, and AWS SigV4 wiring.
  */
 import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { loadConfig, probeEndpointAuth, routeRole } from "./config.js";
 import {
   applyEndpointAuthHeaders,
   clearApiKeyCmdCache,
@@ -170,6 +172,168 @@ if (mode === "token") {
       expect(readFileSync(countFile, "utf8")).toBe("2");
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("routeRole propagates full auth fields to fallback and escalate", () => {
+    const root = mkdtempSync(join(tmpdir(), "gnomon-route-auth-"));
+    try {
+      mkdirSync(join(root, ".gnomon"), { recursive: true });
+      writeFileSync(
+        join(root, ".gnomon", "config.toml"),
+        [
+          "[defaults]",
+          'endpoint = "primary"',
+          "[endpoints.primary]",
+          'url = "http://127.0.0.1:11434/api/chat"',
+          'kind = "ollama"',
+          "[endpoints.azure_fb]",
+          'url = "https://example.openai.azure.com/openai/v1/responses"',
+          'kind = "openai"',
+          'api_key_env = "AZURE_OPENAI_API_KEY"',
+          'auth_header = "api-key"',
+          'auth_scheme = "raw"',
+          "[endpoints.bedrock_esc]",
+          'url = "https://bedrock-mantle.eu-north-1.api.aws/v1/chat/completions"',
+          'kind = "openai"',
+          'auth_scheme = "aws-sigv4"',
+          'aws_region = "eu-north-1"',
+          'aws_service = "bedrock"',
+          'api_key_cmd = "helper get"',
+          'api_key_refresh_cmd = "helper refresh"',
+          "api_key_cmd_timeout_ms = 5000",
+          "",
+        ].join("\n"),
+        "utf8"
+      );
+      writeFileSync(
+        join(root, ".gnomon", "roles.toml"),
+        [
+          "[roles.implement]",
+          'model = "local-m"',
+          'endpoint = "primary"',
+          "[roles.implement.fallback]",
+          'model = "gpt-5"',
+          'endpoint = "azure_fb"',
+          "[roles.implement.escalate]",
+          'model = "claude-sonnet"',
+          'endpoint = "bedrock_esc"',
+          'on = ["stall"]',
+          "",
+        ].join("\n"),
+        "utf8"
+      );
+      const r = routeRole(loadConfig(root), "implement");
+      expect(r.fallback?.authHeader).toBe("api-key");
+      expect(r.fallback?.authScheme).toBe("raw");
+      expect(r.escalate?.authScheme).toBe("aws-sigv4");
+      expect(r.escalate?.awsRegion).toBe("eu-north-1");
+      expect(r.escalate?.awsService).toBe("bedrock");
+      expect(r.escalate?.apiKeyCmd).toBe("helper get");
+      expect(r.escalate?.apiKeyRefreshCmd).toBe("helper refresh");
+      expect(r.escalate?.apiKeyCmdTimeoutMs).toBe(5000);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("probeEndpointAuth sends Azure raw api-key and retries once on 401 with api_key_refresh_cmd", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gnomon-probe-auth-"));
+    const stateFile = join(dir, "state.json");
+    const helper = join(dir, "helper.cjs");
+    writeFileSync(stateFile, JSON.stringify({ token: "stale-tok" }), "utf8");
+    writeFileSync(
+      helper,
+      `const fs = require('fs');
+const mode = process.argv[2];
+if (mode === 'refresh') { fs.writeFileSync(${JSON.stringify(stateFile)}, JSON.stringify({ token: 'fresh-tok' })); process.exit(0); }
+process.stdout.write(JSON.parse(fs.readFileSync(${JSON.stringify(stateFile)}, 'utf8')).token);`,
+      "utf8"
+    );
+    const seenHeaders: Array<Record<string, string | string[] | undefined>> = [];
+    const server = createServer((req, res) => {
+      seenHeaders.push(req.headers);
+      if (req.headers["api-key"] === "azure-secret" || req.headers.authorization === "Bearer fresh-tok") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ id: "ok" }));
+      } else {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "expired" }));
+      }
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    const prevKey = process.env.TEST_AZURE_KEY;
+    process.env.TEST_AZURE_KEY = "azure-secret";
+    try {
+      const azure = await probeEndpointAuth(
+        {
+          url: `http://127.0.0.1:${port}/v1/chat/completions`,
+          kind: "openai",
+          api_key_env: "TEST_AZURE_KEY",
+          auth_header: "api-key",
+        },
+        "gpt-test",
+        3000
+      );
+      expect(azure.ok).toBe(true);
+      expect(seenHeaders[0]?.["api-key"]).toBe("azure-secret");
+
+      clearApiKeyCmdCache();
+      const refreshed = await probeEndpointAuth(
+        {
+          url: `http://127.0.0.1:${port}/v1/chat/completions`,
+          kind: "openai",
+          api_key_cmd: `${process.execPath} ${JSON.stringify(helper)} get`,
+          api_key_refresh_cmd: `${process.execPath} ${JSON.stringify(helper)} refresh`,
+        },
+        "gpt-test",
+        3000
+      );
+      expect(refreshed.ok).toBe(true);
+      expect(seenHeaders.some((h) => h.authorization === "Bearer stale-tok")).toBe(true);
+      expect(seenHeaders.some((h) => h.authorization === "Bearer fresh-tok")).toBe(true);
+    } finally {
+      if (prevKey === undefined) delete process.env.TEST_AZURE_KEY;
+      else process.env.TEST_AZURE_KEY = prevKey;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("probeEndpointAuth signs requests with AWS SigV4 when auth_scheme = aws-sigv4", async () => {
+    let seenAuth = "";
+    const server = createServer((req, res) => {
+      seenAuth = String(req.headers.authorization ?? "");
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ id: "ok" }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    const prevId = process.env.AWS_ACCESS_KEY_ID;
+    const prevSecret = process.env.AWS_SECRET_ACCESS_KEY;
+    process.env.AWS_ACCESS_KEY_ID = "AKIAEXAMPLE";
+    process.env.AWS_SECRET_ACCESS_KEY = "secretEXAMPLE";
+    try {
+      const res = await probeEndpointAuth(
+        {
+          url: `http://127.0.0.1:${port}/v1/chat/completions`,
+          kind: "openai",
+          auth_scheme: "aws-sigv4",
+          aws_region: "eu-north-1",
+          aws_service: "bedrock",
+        },
+        "anthropic.claude",
+        3000
+      );
+      expect(res.ok).toBe(true);
+      expect(seenAuth).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE\/.*\/eu-north-1\/bedrock\/aws4_request/);
+    } finally {
+      if (prevId === undefined) delete process.env.AWS_ACCESS_KEY_ID;
+      else process.env.AWS_ACCESS_KEY_ID = prevId;
+      if (prevSecret === undefined) delete process.env.AWS_SECRET_ACCESS_KEY;
+      else process.env.AWS_SECRET_ACCESS_KEY = prevSecret;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 });

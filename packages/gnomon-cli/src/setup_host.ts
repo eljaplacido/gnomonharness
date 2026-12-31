@@ -25,6 +25,7 @@ import {
   openAiModelsUrl,
   parseOpenAiModelIds,
   probeEndpointAuth,
+  resolveEndpointAuthWithRenewal,
   causeCode,
   type EndpointConfig,
 } from "gnomon-core";
@@ -210,15 +211,48 @@ export function diskFree(): { path?: string; bytes?: number } {
 }
 
 function endpointConfig(block: EndpointBlock): EndpointConfig {
-  return { url: block.url, kind: block.kind as EndpointConfig["kind"], ...(block.api_key_env ? { api_key_env: block.api_key_env } : {}), ...(block.provider ? { provider: block.provider } : {}) } as EndpointConfig;
+  return {
+    url: block.url,
+    kind: block.kind as EndpointConfig["kind"],
+    ...(block.api_key_env ? { api_key_env: block.api_key_env } : {}),
+    ...(block.api_key_cmd ? { api_key_cmd: block.api_key_cmd } : {}),
+    ...(block.api_key_refresh_cmd ? { api_key_refresh_cmd: block.api_key_refresh_cmd } : {}),
+    ...(block.auth_header ? { auth_header: block.auth_header } : {}),
+    ...(block.auth_scheme ? { auth_scheme: block.auth_scheme } : {}),
+    ...(block.provider ? { provider: block.provider } : {}),
+  } as EndpointConfig;
 }
 
 async function listCloudModels(block: EndpointBlock): Promise<string[]> {
   if (block.api_key_env && !process.env[block.api_key_env]) applyCredentials(undefined, [block.api_key_env]);
-  const key = block.api_key_env ? process.env[block.api_key_env] : undefined;
   const url = block.kind === "ollama" ? block.url.replace(/\/api\/chat\/?$/, "/api/tags") : openAiModelsUrl(block.url);
+  const baseHeaders: Record<string, string> = {};
   try {
-    const res = await fetch(url, { headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(15000) });
+    if (new URL(url).hostname.toLowerCase() === "api.anthropic.com" && block.auth_header?.toLowerCase() === "x-api-key") {
+      baseHeaders["anthropic-version"] = "2023-06-01";
+    }
+  } catch {
+    /* ignore invalid URL */
+  }
+  const authTarget = {
+    url,
+    ...(block.api_key_env ? { apiKeyEnv: block.api_key_env } : {}),
+    ...(block.api_key_cmd ? { apiKeyCmd: block.api_key_cmd } : {}),
+    ...(block.api_key_refresh_cmd ? { apiKeyRefreshCmd: block.api_key_refresh_cmd } : {}),
+    ...(block.auth_header ? { authHeader: block.auth_header } : {}),
+    ...(block.auth_scheme ? { authScheme: block.auth_scheme } : {}),
+  };
+  try {
+    const auth = await resolveEndpointAuthWithRenewal(baseHeaders, authTarget, "GET", "");
+    if (!auth.ok) return [];
+    let res = await fetch(url, { headers: auth.headers, signal: AbortSignal.timeout(15000) });
+    if ((res.status === 401 || res.status === 403) && auth.usedCmd && authTarget.apiKeyCmd) {
+      const refreshed = await resolveEndpointAuthWithRenewal(baseHeaders, authTarget, "GET", "", { forceRefresh: true });
+      if (refreshed.ok) {
+        await res.body?.cancel().catch(() => {});
+        res = await fetch(url, { headers: refreshed.headers, signal: AbortSignal.timeout(15000) });
+      }
+    }
     if (!res.ok) return [];
     return parseOpenAiModelIds(await res.json());
   } catch {
