@@ -1,0 +1,61 @@
+name: Discord Update Agent
+
+on:
+  push:
+    branches: [master]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      title:
+        description: "Headline for #gnomon-update-agent"
+        required: true
+        type: string
+      summary:
+        description: "Short summary (Markdown supported)"
+        required: true
+        type: string
+      category:
+        description: "Update category"
+        required: false
+        default: "Major Update"
+        type: choice
+        options:
+          - "Major Update"
+          - "Benchmark / GBS"
+          - "Governance & Security"
+          - "Architecture / RFC"
+          - "Ecosystem"
+      url:
+        description: "Optional link URL"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    name: Post update to #gnomon-update-agent
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Publish update embed (no-op if secret unset)
+        env:
+          DISCORD_UPDATE_WEBHOOK_URL: ${{ secrets.DISCORD_UPDATE_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          INPUT_TITLE: ${{ inputs.title }}
+          INPUT_SUMMARY: ${{ inputs.summary }}
+          INPUT_CATEGORY: ${{ inputs.category }}
+          INPUT_URL: ${{ inputs.url }}
+        run: node scripts/discord_update_agent.mjs
