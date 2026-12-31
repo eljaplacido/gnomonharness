@@ -199,6 +199,18 @@ export interface EndpointConfig {
    */
   api_key_cmd?: string;
   /**
+   * Optional separate renewal command (e.g. `helper ensure`) run via async
+   * single-flight `execFile` on **trusted surfaces only** when `api_key_cmd`
+   * fails pre-HTTP (e.g. near expiry after an approval wait) or returns 401.
+   * Stripped by `trust.ts` on untrusted surfaces.
+   */
+  api_key_refresh_cmd?: string;
+  /**
+   * Optional bounded timeout in ms (`1000..60000`) for `api_key_cmd` (default
+   * 10000) and `api_key_refresh_cmd` (default 30000).
+   */
+  api_key_cmd_timeout_ms?: number;
+  /**
    * Custom auth header name (default `"Authorization"`). When set to a header
    * other than `"Authorization"` (e.g. `"api-key"` for Azure OpenAI), the
    * token is sent raw unless `auth_scheme` is explicitly set.
@@ -2619,6 +2631,10 @@ export interface RouteTarget {
   apiKeyEnv?: string;
   /** Opt-in short-lived token command (trusted surfaces only). */
   apiKeyCmd?: string;
+  /** Opt-in serialized token-renewal command (trusted surfaces only). */
+  apiKeyRefreshCmd?: string;
+  /** Optional bounded timeout in ms (`1000..60000`) for credential commands. */
+  apiKeyCmdTimeoutMs?: number;
   /** Optional custom auth header name (e.g. `"api-key"` for Azure). */
   authHeader?: string;
   /** Optional auth scheme: `"bearer"` | `"raw"` | `"aws-sigv4"`. */
@@ -3008,6 +3024,8 @@ const ENDPOINT_KEYS = new Set([
   "kind",
   "api_key_env",
   "api_key_cmd",
+  "api_key_refresh_cmd",
+  "api_key_cmd_timeout_ms",
   "auth_header",
   "auth_scheme",
   "aws_region",
@@ -6515,6 +6533,10 @@ export function routeRole(
     url,
     apiKeyEnv: endpoint.api_key_env,
     ...(endpoint.api_key_cmd ? { apiKeyCmd: endpoint.api_key_cmd } : {}),
+    ...(endpoint.api_key_refresh_cmd ? { apiKeyRefreshCmd: endpoint.api_key_refresh_cmd } : {}),
+    ...(typeof endpoint.api_key_cmd_timeout_ms === "number" && Number.isFinite(endpoint.api_key_cmd_timeout_ms)
+      ? { apiKeyCmdTimeoutMs: Math.min(60_000, Math.max(1_000, Math.round(endpoint.api_key_cmd_timeout_ms))) }
+      : {}),
     ...(endpoint.auth_header ? { authHeader: endpoint.auth_header } : {}),
     ...(endpoint.auth_scheme ? { authScheme: endpoint.auth_scheme } : {}),
     ...(endpoint.aws_region ? { awsRegion: endpoint.aws_region } : {}),

@@ -14,11 +14,15 @@
  *    written to disk or audit records.
  */
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { signAwsSigV4 } from "./sigv4.js";
+
+const execFileAsync = promisify(execFile);
 
 export const API_KEY_CMD_TTL_MS = 5 * 60 * 1000;
 export const API_KEY_CMD_TIMEOUT_MS = 10_000;
+export const API_KEY_REFRESH_TIMEOUT_MS = 30_000;
 
 export type AuthScheme = "bearer" | "raw" | "aws-sigv4";
 
@@ -27,6 +31,8 @@ export interface EndpointAuthInput {
   url: string;
   apiKeyEnv?: string;
   apiKeyCmd?: string;
+  apiKeyRefreshCmd?: string;
+  apiKeyCmdTimeoutMs?: number;
   authHeader?: string;
   authScheme?: AuthScheme;
   awsRegion?: string;
@@ -34,6 +40,7 @@ export interface EndpointAuthInput {
 }
 
 const tokenCache = new Map<string, { token: string; expiresAt: number }>();
+const refreshInFlight = new Map<string, Promise<void>>();
 
 /** Clear in-memory `api_key_cmd` token cache (for tests or after HTTP 401). */
 export function clearApiKeyCmdCache(cmd?: string): void {
@@ -174,7 +181,10 @@ export function applyEndpointAuthHeaders(
   let usedCmd = false;
   if (!token && target.apiKeyCmd) {
     try {
-      token = resolveApiKeyCmd(target.apiKeyCmd, { forceRefresh: opts.forceRefresh });
+      token = resolveApiKeyCmd(target.apiKeyCmd, {
+        forceRefresh: opts.forceRefresh,
+        timeoutMs: target.apiKeyCmdTimeoutMs,
+      });
       usedCmd = true;
     } catch (err) {
       return {
@@ -199,4 +209,77 @@ export function applyEndpointAuthHeaders(
   }
 
   return { ok: true, headers: { ...headers }, usedCmd: false };
+}
+
+/**
+ * Run a separate credential-renewal command (`api_key_refresh_cmd`) using
+ * single-flight serialization so concurrent callers share one renewal instead
+ * of racing credential writers. Never prints stdout/stderr tokens.
+ */
+export async function runApiKeyRefreshCmd(
+  cmd: string,
+  opts: { timeoutMs?: number; invalidateCmd?: string } = {}
+): Promise<void> {
+  const key = cmd.trim();
+  if (!key) throw new Error("api_key_refresh_cmd is empty");
+  const existing = refreshInFlight.get(key);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    const argv = splitCmdArgv(key);
+    if (argv.length === 0) throw new Error("api_key_refresh_cmd has no executable");
+    const [file, ...args] = argv;
+    await execFileAsync(file!, args, {
+      encoding: "utf8",
+      timeout: opts.timeoutMs ?? API_KEY_REFRESH_TIMEOUT_MS,
+      windowsHide: true,
+    });
+    if (opts.invalidateCmd) clearApiKeyCmdCache(opts.invalidateCmd);
+    else clearApiKeyCmdCache();
+  })();
+
+  refreshInFlight.set(key, promise);
+  try {
+    await promise;
+  } finally {
+    refreshInFlight.delete(key);
+  }
+}
+
+/**
+ * Build auth headers and, if `api_key_cmd` fails pre-HTTP (e.g. near expiry
+ * after a long approval wait) and `api_key_refresh_cmd` is configured, run one
+ * serialized renewal and re-read the token once without replaying any tool call.
+ */
+export async function resolveEndpointAuthWithRenewal(
+  headers: Record<string, string>,
+  target: EndpointAuthInput,
+  method: string,
+  body: string,
+  opts: { forceRefresh?: boolean; apiKeyOverride?: string; now?: Date } = {}
+): Promise<{ ok: true; headers: Record<string, string>; usedCmd: boolean; renewed?: boolean } | { ok: false; error: string }> {
+  const first = applyEndpointAuthHeaders(headers, target, method, body, opts);
+  if (first.ok) {
+    if (!opts.forceRefresh || !target.apiKeyRefreshCmd || !first.usedCmd) return first;
+  }
+  if (!target.apiKeyCmd || !target.apiKeyRefreshCmd) return first;
+
+  try {
+    await runApiKeyRefreshCmd(target.apiKeyRefreshCmd, {
+      timeoutMs: target.apiKeyCmdTimeoutMs ? Math.max(target.apiKeyCmdTimeoutMs, API_KEY_REFRESH_TIMEOUT_MS) : API_KEY_REFRESH_TIMEOUT_MS,
+      invalidateCmd: target.apiKeyCmd,
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    const label = target.endpoint ?? target.url;
+    return {
+      ok: false,
+      error:
+        `api_key_refresh_cmd failed for endpoint "${label}": ${detail}. ` +
+        `Re-authenticate your credential helper and retry (applied tool edits are preserved and will not be replayed).`,
+    };
+  }
+
+  const second = applyEndpointAuthHeaders(headers, target, method, body, { ...opts, forceRefresh: true });
+  return second.ok ? { ...second, renewed: true } : second;
 }

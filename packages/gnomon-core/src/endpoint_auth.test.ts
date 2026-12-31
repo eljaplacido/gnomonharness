@@ -2,10 +2,15 @@
  * gnomon-core: tests for api_key_cmd, auth_header, auth_scheme, and AWS SigV4 wiring.
  */
 import { describe, it, expect, beforeEach } from "vitest";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   applyEndpointAuthHeaders,
   clearApiKeyCmdCache,
   resolveApiKeyCmd,
+  resolveEndpointAuthWithRenewal,
+  runApiKeyRefreshCmd,
   splitCmdArgv,
 } from "./endpoint_auth.js";
 
@@ -92,6 +97,79 @@ describe("endpoint_auth", () => {
       else process.env.AWS_ACCESS_KEY_ID = prevId;
       if (prevSec === undefined) delete process.env.AWS_SECRET_ACCESS_KEY;
       else process.env.AWS_SECRET_ACCESS_KEY = prevSec;
+    }
+  });
+
+  it("renews expired api_key_cmd via single-flight api_key_refresh_cmd and preserves errors", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gnomon-auth-renew-"));
+    try {
+      const stateFile = join(dir, "state.json");
+      const countFile = join(dir, "refresh-count.txt");
+      const helper = join(dir, "helper.mjs");
+      writeFileSync(stateFile, JSON.stringify({ token: "expired", valid: false }), "utf8");
+      writeFileSync(countFile, "0", "utf8");
+      writeFileSync(
+        helper,
+        `import { readFileSync, writeFileSync } from "node:fs";
+const mode = process.argv[2];
+if (mode === "token") {
+  const s = JSON.parse(readFileSync(${JSON.stringify(stateFile)}, "utf8"));
+  if (!s.valid) { process.stderr.write("near expiry"); process.exit(1); }
+  process.stdout.write(s.token);
+} else if (mode === "ensure") {
+  setTimeout(() => {
+    const c = Number(readFileSync(${JSON.stringify(countFile)}, "utf8")) + 1;
+    writeFileSync(${JSON.stringify(countFile)}, String(c), "utf8");
+    writeFileSync(${JSON.stringify(stateFile)}, JSON.stringify({ token: "fresh-tok-" + c, valid: true }), "utf8");
+  }, 40);
+} else if (mode === "fail") {
+  process.stderr.write("relogin required");
+  process.exit(1);
+}
+`,
+        "utf8"
+      );
+
+      const target = {
+        endpoint: "sub",
+        url: "https://example.invalid/v1/responses",
+        apiKeyCmd: `${process.execPath} ${JSON.stringify(helper)} token`,
+        apiKeyRefreshCmd: `${process.execPath} ${JSON.stringify(helper)} ensure`,
+      };
+
+      const [r1, r2] = await Promise.all([
+        resolveEndpointAuthWithRenewal({}, target, "POST", "{}"),
+        resolveEndpointAuthWithRenewal({}, target, "POST", "{}"),
+      ]);
+      expect(r1.ok).toBe(true);
+      expect(r2.ok).toBe(true);
+      if (r1.ok) expect(r1.headers.Authorization).toBe("Bearer fresh-tok-1");
+      if (r2.ok) expect(r2.headers.Authorization).toBe("Bearer fresh-tok-1");
+      expect(readFileSync(countFile, "utf8")).toBe("1");
+
+      // Refresh failure returns actionable message without leaking bearer tokens.
+      clearApiKeyCmdCache();
+      writeFileSync(stateFile, JSON.stringify({ token: "none", valid: false }), "utf8");
+      const failed = await resolveEndpointAuthWithRenewal(
+        {},
+        { ...target, apiKeyRefreshCmd: `${process.execPath} ${JSON.stringify(helper)} fail` },
+        "POST",
+        "{}"
+      );
+      expect(failed.ok).toBe(false);
+      if (!failed.ok) {
+        expect(failed.error).toMatch(/api_key_refresh_cmd failed/);
+        expect(failed.error).toMatch(/will not be replayed/);
+      }
+
+      // Direct single-flight helper shares one Promise across callers.
+      await Promise.all([
+        runApiKeyRefreshCmd(target.apiKeyRefreshCmd),
+        runApiKeyRefreshCmd(target.apiKeyRefreshCmd),
+      ]);
+      expect(readFileSync(countFile, "utf8")).toBe("2");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

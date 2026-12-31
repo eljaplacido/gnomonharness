@@ -145,6 +145,9 @@ const TRUST_FIX = "gnomon trust — read what .gnomon/ grants; then gnomon trust
 
 function readinessFix(row: RouteRow): string | undefined {
   const why = row.why ?? "";
+  if (/api_key_cmd/.test(why) && !/until this surface is trusted/.test(why)) {
+    return "check or re-authenticate your credential helper (api_key_cmd / api_key_refresh_cmd)";
+  }
   if (/needs \$(\w+)/.test(why) || /rejected the key/.test(why)) return `gnomon key set ${row.endpoint ?? "<endpoint>"}`;
   const rt = runtimeAt(row.where.startsWith("http") ? row.where : `http://${row.where}`);
   if (/once this surface is trusted|not trusted for this surface/.test(why)) return TRUST_FIX;

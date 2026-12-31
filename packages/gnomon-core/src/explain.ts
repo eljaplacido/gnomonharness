@@ -14,7 +14,7 @@
  * learn what a deterministic harness does.
  */
 
-import { GnomonConfig, resolveContext, resolveRouting, resolveEndpoint, listEndpoints, endpointClass, listRoles, recomputeManifest, resolveVerify, resolveExtraRoots, resolveApprovalGate, resolveReadonlyBash, resolveSandboxLevel, endpointKind, resolveExec } from "./config.js";
+import { GnomonConfig, resolveContext, resolveRouting, resolveEndpoint, listEndpoints, endpointClass, listRoles, recomputeManifest, resolveVerify, resolveExtraRoots, resolveApprovalGate, resolveReadonlyBash, resolveSandboxLevel, endpointKind, resolveExec, routeRole } from "./config.js";
 import { resolve as resolvePath } from "node:path";
 import { resolveAudit } from "./audit.js";
 import { resolveSessionStore } from "./session_store.js";
@@ -403,8 +403,14 @@ const TOPICS: Record<ExplainTopic, Builder> = {
     };
   },
 
-  context: (config) => {
-    const ctx = resolveContext(config);
+  context: (config, role) => {
+    let target: ReturnType<typeof routeRole>["target"] | undefined;
+    try {
+      target = routeRole(config, role).target;
+    } catch {
+      target = undefined;
+    }
+    const ctx = resolveContext(config, target);
     return {
       topic: "context",
       summary: SUMMARIES.context,
@@ -417,7 +423,10 @@ const TOPICS: Record<ExplainTopic, Builder> = {
       ],
       here: [
         `policy         ${ctx.policy}`,
-        `budget         ${ctx.max_context_tokens} tokens`,
+        `budget         ${ctx.max_context_tokens} tokens` +
+          (target?.contextTokens && target.contextTokens !== ctx.max_context_tokens
+            ? ` (endpoint window: ${target.contextTokens})`
+            : ""),
         `keep oldest    ${ctx.retain_after} tokens`,
         `compaction     ${ctx.compaction}${
           ctx.compaction === "summary" ? ` (via ${ctx.summary_role})` : ""

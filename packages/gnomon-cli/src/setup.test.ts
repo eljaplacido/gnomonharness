@@ -247,4 +247,54 @@ describe("gnomon endpoint add --preset ollama", () => {
     // And nothing was written on the way to failing.
     expect(readFileSync(join(root, ".gnomon", "config.toml"), "utf-8")).toBe(before);
   }, 60_000);
+
+  it("checkReadiness handles api_key_cmd safely on untrusted and trusted surfaces", async () => {
+    const { checkReadiness } = await import("./setup.js");
+    const server = (await import("node:http")).createServer((req, res) => {
+      if (req.headers.authorization === "Bearer good-cmd-tok") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ data: [{ id: "mock-model" }] }));
+      } else {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "unauthorized" }));
+      }
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    try {
+      const okHelper = `${process.execPath} -e "process.stdout.write('good-cmd-tok')"`;
+      const failHelper = `${process.execPath} -e "process.exit(1)"`;
+      const makeCfg = (api_key_cmd: string) =>
+        ({
+          config: {
+            endpoints: {
+              sub: {
+                url: `http://127.0.0.1:${port}/v1/responses`,
+                kind: "openai",
+                api_key_cmd,
+              },
+            },
+          },
+          roles: { implement: { endpoint: "sub", model: "mock-model" } },
+        }) as unknown as ReturnType<typeof loadConfig>;
+
+      // Untrusted surface must NOT execute api_key_cmd.
+      const untrusted = await checkReadiness(makeCfg(okHelper), "implement", 3000, { trusted: false });
+      expect(untrusted.ready).toBe(false);
+      expect(untrusted.why).toMatch(/unverified until this surface is trusted/);
+
+      // Trusted healthy api_key_cmd succeeds.
+      const ok = await checkReadiness(makeCfg(okHelper), "implement", 3000, { trusted: true });
+      expect(ok.ready).toBe(true);
+
+      // Trusted failing api_key_cmd reports helper failure, never "$none".
+      const bad = await checkReadiness(makeCfg(failHelper), "implement", 3000, { trusted: true });
+      expect(bad.ready).toBe(false);
+      expect(bad.why).toMatch(/api_key_cmd failed/);
+      expect(bad.why).not.toContain("$none");
+    } finally {
+      server.close();
+    }
+  });
 });

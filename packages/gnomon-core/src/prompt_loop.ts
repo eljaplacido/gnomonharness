@@ -20,7 +20,7 @@ import { existsSync, readFileSync, writeFileSync, readdirSync, mkdirSync, realpa
 import { readRegular } from "./root_fs.js";
 import { createHash } from "node:crypto";
 import { buildResponsesPayload, classifyStreamBody, isResponsesUrl, openAiModelsUrl, parseOpenAiModelIds, parseResponsesObject, readResponsesStream } from "./openai_responses.js";
-import { applyEndpointAuthHeaders } from "./endpoint_auth.js";
+import { applyEndpointAuthHeaders, resolveEndpointAuthWithRenewal } from "./endpoint_auth.js";
 import { gnomonDataDir } from "./credentials.js";
 import { sayOnce, noticeKey, isAttention } from "./startup_notes.js";
 import { plain as stripAnsi } from "./width.js";
@@ -2763,7 +2763,9 @@ async function callEndpointOnce(
     let sendHeaders = headers;
     let usedAuthCmd = false;
     if (needsAuthCmd || needsSigV4 || target.authHeader || target.authScheme) {
-      const auth = applyEndpointAuthHeaders(headers, target, "POST", body);
+      const auth = needsAuthCmd
+        ? await resolveEndpointAuthWithRenewal(headers, target, "POST", body)
+        : applyEndpointAuthHeaders(headers, target, "POST", body);
       if (!auth.ok) {
         return { content: auth.error, code: 10, toolCalls: [] };
       }
@@ -2778,9 +2780,10 @@ async function callEndpointOnce(
       // No undici timeouts of its own: the clocks above are the only ones.
       ...(dispatcher ? { dispatcher } : {}),
     } as RequestInit);
-    // One-time token refresh if a short-lived api_key_cmd token expired mid-session.
+    // One-time token refresh (and optional api_key_refresh_cmd) if a short-lived
+    // api_key_cmd token expired mid-session or across a long approval wait.
     if (res.status === 401 && usedAuthCmd && target.apiKeyCmd) {
-      const refreshed = applyEndpointAuthHeaders(headers, target, "POST", body, { forceRefresh: true });
+      const refreshed = await resolveEndpointAuthWithRenewal(headers, target, "POST", body, { forceRefresh: true });
       if (refreshed.ok) {
         await res.text().catch(() => "");
         res = await fetch(target.url, {
@@ -2849,7 +2852,14 @@ async function callEndpointOnce(
       const authHint =
         res.status === 401 || res.status === 403
           ? `\n\n` +
-            (target.apiKeyEnv
+            (target.apiKeyCmd
+              ? `The credential came from api_key_cmd` +
+                (target.endpoint ? ` (endpoint "${target.endpoint}")` : "") +
+                `, so the provider rejected it (expired, revoked, or wrong account). ` +
+                (target.apiKeyRefreshCmd
+                  ? `Renewal via api_key_refresh_cmd was attempted; re-authenticate your credential helper.`
+                  : `Refresh or re-authenticate your credential helper (or declare api_key_refresh_cmd in .gnomon/config.toml).`)
+              : target.apiKeyEnv
               ? `The key came from $${target.apiKeyEnv}` +
                 (target.endpoint ? ` (endpoint "${target.endpoint}")` : "") +
                 `, so it is set but the provider rejected it — wrong key, wrong ` +
@@ -4692,8 +4702,8 @@ export function cacheMissNotice(model: string, reusable: number, columns: number
   const lead = "  [endpoint] ";
   const text =
     `${model} reported 0 cached prompt tokens on a request that only appended to the one before ` +
-    `(${reusable} tokens were there to reuse) — a prefix-cache miss, so the whole prompt was ` +
-    `prefilled again. Said once this session; counters.prefix_cache_misses counts every one.`;
+    `(${reusable} tokens were there to reuse) — a prefix-cache miss by provider telemetry ` +
+    `(does not guarantee extra billing). Said once this session; counters.prefix_cache_misses counts every one.`;
   return wordWrap(text, Math.max(8, columns - lead.length - 1)).map((r, i) => (i === 0 ? lead : " ".repeat(lead.length)) + r);
 }
 
@@ -15852,6 +15862,10 @@ export function processCommand(cmd: string, state: PromptState): boolean {
         `  estimated tokens   ~${built.tokens} / ${ctx.max_context_tokens}` +
           `  (${ctx.reserve_output} reserved for the reply)`
       );
+      const endpointWin = currentTarget(state)?.contextTokens;
+      if (endpointWin && endpointWin !== ctx.max_context_tokens) {
+        console.log(`  endpoint window    ${endpointWin} tok (policy budget differs)`);
+      }
       const folded = state.exchanges.filter((e) => e.folded).length;
       if (folded > 0 || state.summary) {
         console.log(`  turns folded       ${folded} (in the summary)`);
@@ -17777,13 +17791,19 @@ export async function runPromptLoop(
           // A rule above the prompt; nothing is drawn beside or below the input
           // line, because readline's refresh would erase it.
           const r = routeRole(config, state.currentRole);
-          const last = state.exchanges[state.exchanges.length - 1];
-          const win = r.target.contextTokens;
+          const ctx = resolveContext(config, r.target);
+          const win = ctx.max_context_tokens;
+          const estTokens =
+            state.exchanges.length > 0
+              ? buildMessages(state, config.system.content ?? "", "", r.target).tokens
+              : undefined;
           console.log(
             statusRule(boxP, {
               role: state.currentRole,
               model: r.model,
-              ctxPct: last?.context_tokens !== undefined && win ? (last.context_tokens / win) * 100 : undefined,
+              ctxPct: estTokens !== undefined && win > 0 ? (estTokens / win) * 100 : undefined,
+              ctxTokens: estTokens,
+              ctxWindow: estTokens !== undefined && win > 0 ? win : undefined,
               branch: branchOf(workRootOf(config)),
             })
           );
