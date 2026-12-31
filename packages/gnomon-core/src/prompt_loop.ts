@@ -110,6 +110,7 @@ import {
   digestToolOutputSideOp,
   extractDeterministicFailureLines,
 } from "./side_ops.js";
+import { redactToolOutputByDataClasses } from "./data_classes.js";
 import {
   Todo,
   buildToolSet,
@@ -11558,6 +11559,12 @@ async function agenticTurn(
         }
       }
       let observationContent = outcome.content;
+      if (config.policy?.data_classes?.redact_before_model === true && observationContent) {
+        const redacted = redactToolOutputByDataClasses(observationContent, config.policy.data_classes);
+        if (redacted.redactions > 0) {
+          observationContent = redacted.text;
+        }
+      }
       if (sideOps?.enabled && outcome.content.length >= sideOps.min_bytes) {
         const sideEp = sideOps.endpoint ? resolveEndpoint(config, sideOps.endpoint) : undefined;
         const sideTarget: RouteTarget | undefined =

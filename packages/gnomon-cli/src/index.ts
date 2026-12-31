@@ -3352,6 +3352,9 @@ export const CLI_COMMANDS: ReadonlyArray<{ name: string; aliases?: string[] }> =
   { name: "team" },
   { name: "mcp" },
   { name: "vault" },
+  { name: "mandate" },
+  { name: "policy" },
+  { name: "proof" },
   { name: "browser" },
   { name: "proposals", aliases: ["proposal"] },
   { name: "memory" },
@@ -3677,8 +3680,14 @@ Commands:
     .gnomon/ hash). Coordinates native Gnomon roles alongside governed
     external harnesses (Claude Code, OpenCode, Codex, Cursor, Goose, Hermes).
 
-  mcp serve [--board <name>] [--dir <path>]
+  mcp serve [--board <name>] [--dir <path>] [--policy-only] [--mandate <file>]
   vault <check|sync|canvas> [--dir <path>] [--out <path>] [--json]
+  mandate <keygen|create|verify|revoke|list> [--dir <path>] [--json]
+    Signed, time-bounded, revocable Ed25519/HMAC agent mandates (local kill-switch).
+  policy impact <candidate.toml> [--dir <path>] [--audit-dir <path>] [--json]
+    Replay historical .gnomon-audit/*.jsonl against current vs candidate policy.
+  proof [--dir <path>] [--out <file>] [--format json|md|html] [--json]
+    One-command offline Executive Proof Scorecard (zero API calls).
     Unified zero-dependency stdio MCP server exposing Gnomon's shared team
     board, cross-harness handoff packets, and governed .gnomon/memory/ notes
     to any MCP-capable host.
@@ -4247,6 +4256,24 @@ async function main(): Promise<void> {
       const { cmdVault } = await import("./vault.js");
       const at = process.argv.indexOf("vault", 2);
       process.exitCode = cmdVault(process.argv.slice(at + 1));
+      return;
+    }
+    case "mandate": {
+      const { cmdMandate } = await import("./mandate_cmd.js");
+      const at = process.argv.indexOf("mandate", 2);
+      process.exitCode = await cmdMandate(process.argv.slice(at + 1));
+      return;
+    }
+    case "policy": {
+      const { cmdPolicy } = await import("./policy_cmd.js");
+      const at = process.argv.indexOf("policy", 2);
+      process.exitCode = await cmdPolicy(process.argv.slice(at + 1));
+      return;
+    }
+    case "proof": {
+      const { cmdProof } = await import("./proof_cmd.js");
+      const at = process.argv.indexOf("proof", 2);
+      process.exitCode = await cmdProof(process.argv.slice(at + 1));
       return;
     }
     case "browser": {
