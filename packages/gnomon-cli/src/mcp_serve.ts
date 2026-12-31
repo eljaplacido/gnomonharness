@@ -12,8 +12,11 @@ import { join, resolve, sep } from "node:path";
 import {
   GUARD_HARNESSES,
   decideForeign,
+  evaluateMandateCall,
+  listMandates,
   listRoles,
   loadConfig,
+  mandatesDir,
   recomputeManifest,
   resolveCheckRole,
   readTeamState,
@@ -22,6 +25,7 @@ import {
   updateTeamTask,
   postTeamMessage,
   buildCrossHarnessHandoff,
+  type SignedMandate,
 } from "gnomon-core";
 
 export interface McpRequest {
@@ -275,7 +279,7 @@ export function handleMcpRequest(
   req: McpRequest,
   root: string,
   defaultBoard = "default",
-  opts: { policyOnly?: boolean } = {}
+  opts: { policyOnly?: boolean; mandatePath?: string } = {}
 ): McpResponse | null {
   const id = req.id ?? null;
   if (req.method === "notifications/initialized") return null;
@@ -309,6 +313,21 @@ export function handleMcpRequest(
     });
     if (opts.policyOnly && !POLICY_ONLY_MCP_TOOLS.has(name)) {
       return textResult({ error: `tool "${name}" is disabled in --policy-only mode` }, true);
+    }
+    const mandateFile = opts.mandatePath ?? process.env.GNOMON_MANDATE;
+    if (mandateFile) {
+      try {
+        const m = JSON.parse(readFileSync(resolve(root, mandateFile), "utf-8")) as SignedMandate;
+        const { revokedIds } = listMandates(root);
+        const pubPath = join(mandatesDir(root), "signing.pub");
+        const publicKeyPem = existsSync(pubPath) ? readFileSync(pubPath, "utf-8") : undefined;
+        const check = evaluateMandateCall(m, { tool: name }, { publicKeyPem, revokedIds });
+        if (!check.allowed) {
+          return textResult({ error: `mandate denied (${check.mandate_id}): ${check.reason}` }, true);
+        }
+      } catch (err) {
+        return textResult({ error: `mandate verification failed: ${(err as Error).message}` }, true);
+      }
     }
     try {
       switch (name) {
@@ -426,6 +445,7 @@ export async function cmdMcp(argv: string[], cwd = process.cwd()): Promise<numbe
   const dir = resolve(cwd, flag("--dir") ?? ".");
   const board = flag("--board") ?? "default";
   const policyOnly = rest.includes("--policy-only");
+  const mandatePath = flag("--mandate");
   const rl = createInterface({ input: process.stdin });
   const MAX_MCP_LINE_BYTES = 262_144;
   for await (const line of rl) {
@@ -436,7 +456,7 @@ export async function cmdMcp(argv: string[], cwd = process.cwd()): Promise<numbe
     }
     try {
       const req = JSON.parse(line) as McpRequest;
-      const resp = handleMcpRequest(req, dir, board, { policyOnly });
+      const resp = handleMcpRequest(req, dir, board, { policyOnly, mandatePath });
       if (resp) process.stdout.write(JSON.stringify(resp) + "\n");
     } catch (err) {
       process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: (err as Error).message } }) + "\n");

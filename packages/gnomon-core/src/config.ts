@@ -51,6 +51,7 @@ import {
   type TaintIsolationMode,
 } from "./browser_policy.js";
 import type { ComputerUsePolicy } from "./computer_use.js";
+import type { PolicyDataClasses } from "./data_classes.js";
 import {
   ENV_SNAPSHOT_ID,
   ENV_SNAPSHOT_LIMITS,
@@ -765,6 +766,8 @@ export interface Policy {
   browser?: PolicyBrowser;
   /** `[computer_use]`: fail-closed OS computer-use policy (computer_use.ts). */
   computer_use?: PolicyComputerUse;
+  /** `[data_classes]`: opt-in declarative T0 PII/sensitive redaction before model calls (data_classes.ts). */
+  data_classes?: PolicyDataClasses;
   /**
    * `[guard]`: the approval broker for hosts that cannot ask (Codex, Cursor
    * preToolUse and beforeReadFile). `broker` is "dashboard" | "terminal"
@@ -3673,6 +3676,8 @@ const BLOCK_OWNER: Record<string, BlockOwner> = {
   browser: { file: "policy.toml", read: true },
   // computer_use.ts evaluates config.policy.computer_use (gnomon.computer_use/1).
   computer_use: { file: "policy.toml", read: true },
+  // data_classes.ts evaluates config.policy.data_classes (opt-in T0 PII redaction).
+  data_classes: { file: "policy.toml", read: true },
   endpoints: { file: "config.toml", read: true },
   defaults: { file: "config.toml", read: true },
   context: { file: "config.toml", read: true },
