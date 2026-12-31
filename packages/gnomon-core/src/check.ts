@@ -189,6 +189,8 @@ export interface CheckOptions {
   head?: string;
   role?: string;
   writeAllowRun?: readonly string[];
+  /** Cooperative external cancellation only for an explicitly scoped check. */
+  signal?: AbortSignal;
   agent?: string;
   /**
    * Check 5's input, from a transcript adapter. Undefined: no transcript was
@@ -304,7 +306,7 @@ function restoreJournal(path: string, toplevel: string): string[] {
   return restored;
 }
 
-async function withJournal<T>(path: string, toplevel: string, files: string[], fn: () => Promise<T>): Promise<T> {
+async function withJournal<T>(path: string, toplevel: string, files: string[], fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   const j: Journal = {
     // Read without following anything (sixth review): a symlink at a source
     // path read a credentials file into the journal, and a crash restored it
@@ -329,11 +331,14 @@ async function withJournal<T>(path: string, toplevel: string, files: string[], f
     }
   };
   const sigs: NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
-  for (const s of sigs) process.once(s, onSignal);
+  // The scoped CLI owns signal termination. Await the contained command's
+  // cancellation, then mustFailFirst's own identity-safe restoration in
+  // its finally; do not race that with the legacy immediate process.exit.
+  if (!signal) for (const s of sigs) process.once(s, onSignal);
   try {
     return await fn();
   } finally {
-    for (const s of sigs) process.removeListener(s, onSignal);
+    if (!signal) for (const s of sigs) process.removeListener(s, onSignal);
     // mustFailFirst restored the files itself; the journal is now stale.
     if (existsSync(path)) unlinkSync(path);
   }
@@ -511,6 +516,14 @@ async function judge(
   verdict: CheckVerdict,
   cleanups: Array<() => void>
 ): Promise<CheckVerdict> {
+  const scopedSignal = opts.writeAllowRun === undefined ? undefined : opts.signal;
+  const checkCancelled = (cleanupUnconfirmed = false) => {
+    if (!scopedSignal?.aborted) return;
+    throw new CheckCannotRun("Scoped check cancelled." +
+      (cleanupUnconfirmed ? " Docker cleanup could not be confirmed." : ""));
+  };
+  checkCancelled();
+
   // Both sides canonical before any path is compared. git prints the
   // toplevel's real, long path with forward slashes; the caller's directory
   // may be a symlink (macOS /var → /private/var) or an 8.3 short name
@@ -683,6 +696,7 @@ async function judge(
     config: { ...config, config: liveConfig.config, gnomonDir: join(treeRoot, surfaceRel) },
     writeAllow: roleDef?.write_allow,
     ...(runScope === undefined ? {} : { writeAllowRun: runScope }),
+    ...(scopedSignal ? { signal: scopedSignal } : {}),
     ...(scopedProtected ? { protectedPaths: scopedProtected } : {}),
     root: projRoot,
     sandbox: resolveSandboxLevel(config),
@@ -774,6 +788,7 @@ async function judge(
     }
 
     // ── 3. [verify] on head ──────────────────────────────────────────────
+    checkCancelled();
     const verify = resolveVerify(config);
     let verifyPassed = false;
     if (!verify) {
@@ -804,6 +819,7 @@ async function judge(
         (command, c) => executeTool("bash", { command }, c, new Set(["bash"])),
         { force: true }
       );
+      checkCancelled(setup?.output?.includes("cleanup could not be") === true);
       // Said in the verdict and the trail, whatever it came to.
       if (setup) {
         verdict.setup = { command_sha256: setup.command_sha256, network: setup.network, exit: setup.exit, ok: setup.ok };
@@ -821,6 +837,7 @@ async function judge(
     }
     const run = (command: string) => executeTool("bash", { command }, vctx, new Set(["bash"]));
     const out = await run(verify.command);
+    checkCancelled(out.scoped_docker?.cleanup_confirmed === false);
     // The same reading the loop gives (must_fail_first.ts readVerifyRun, one
     // table in verify_outcome.ts), so the two cannot drift. `verdict` is added
     // to a finding only when the surface declared a table.
@@ -917,9 +934,16 @@ async function judge(
       );
     }
     const sources = [...preImages.keys()].filter((p) => !isTestPath(verify.test_paths, posix(relative(projRoot, p))));
+    let cleanupUnconfirmed = false;
     const reRun = () =>
-      mustFailFirst(projRoot, verify, preImages, (command) => executeTool("bash", { command }, vctx, new Set(["bash"])));
-    const mff = inPlace ? await withJournal(journal, toplevel, sources, reRun) : await reRun();
+      mustFailFirst(projRoot, verify, preImages, async (command) => {
+        const outcome = await executeTool("bash", { command }, vctx, new Set(["bash"]));
+        cleanupUnconfirmed = outcome.scoped_docker?.cleanup_confirmed === false;
+        return outcome;
+      });
+    checkCancelled();
+    const mff = inPlace ? await withJournal(journal, toplevel, sources, reRun, scopedSignal) : await reRun();
+    checkCancelled(cleanupUnconfirmed);
     if (!mff.ran) {
       verdict.checks.push({ id: "must_fail_first", status: "skipped", reason: mff.reason ?? "did not run" });
     } else if (mff.pinsNothing) {
@@ -939,6 +963,7 @@ async function judge(
     }
   }
 
+  checkCancelled();
   // ── 5. the transcript's shell commands ─────────────────────────────────
   verdict.checks.push(judgeTranscript(opts.transcript, roleDef?.bash_allow, roleDef?.bash_deny, role));
 

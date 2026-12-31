@@ -18,6 +18,7 @@ import { join } from "node:path";
 import {
   LiveRecord,
   onKillSignal,
+  onScopedKillSignal,
   killedNote,
   failedNote,
   FAILED_CODE,
@@ -298,6 +299,33 @@ describe("onKillSignal", () => {
       throw new Error("disk full");
     }, f.signals);
     f.deliver("SIGHUP");
+    expect(f.raised).toEqual(["SIGHUP"]);
+  });
+
+  it("scoped signal seals once, then aborts and waits for cleanup before re-raising the original signal", () => {
+    const f = fakeSignals();
+    const seen: string[] = [];
+    const scope = onScopedKillSignal((sig) => seen.push("flush:" + sig), () => seen.push("timeout"), f.signals);
+    scope.signal.addEventListener("abort", () => seen.push("abort:" + scope.signal.reason));
+    f.deliver("SIGTERM");
+    f.deliver("SIGINT");
+    expect(seen).toEqual(["flush:SIGTERM", "abort:SIGTERM"]);
+    expect(f.raised).toEqual([]);
+    expect(f.count()).toBe(KILL_SIGNALS.length);
+    expect(scope.finish()).toBe(true);
+    expect(f.raised).toEqual(["SIGTERM"]);
+    expect(f.count()).toBe(0);
+    expect(scope.finish()).toBe(true);
+    expect(f.raised).toEqual(["SIGTERM"]);
+  });
+
+  it("scoped cleanup has a bounded fallback, reports uncertainty then re-raises", async () => {
+    const f = fakeSignals();
+    const seen: string[] = [];
+    onScopedKillSignal((sig) => seen.push(sig), () => seen.push("uncertain"), f.signals, 5);
+    f.deliver("SIGHUP");
+    await new Promise((ok) => setTimeout(ok, 20));
+    expect(seen).toEqual(["SIGHUP", "uncertain"]);
     expect(f.raised).toEqual(["SIGHUP"]);
   });
 

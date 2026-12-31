@@ -32,6 +32,7 @@ import {
 } from "gnomon-core";
 
 export interface CheckCliArgs {
+  signal?: AbortSignal;
   dir?: string;
   writeAllowRun?: readonly string[];
   role?: string;
@@ -112,13 +113,19 @@ export async function cmdCheck(
   const verdict = await runCheck({
     dir: args.dir,
     explicitDir: Boolean(args.dir),
-    ...(args.writeAllowRun !== undefined ? { writeAllowRun: args.writeAllowRun } : {}),
+    ...(args.writeAllowRun !== undefined ? { writeAllowRun: args.writeAllowRun, signal: args.signal } : {}),
     base,
     head: flagOf(args, "head"),
     role: args.role,
     agent: flagOf(args, "agent"),
     transcript: transcriptOption(flagOf(args, "transcript"), flagOf(args, "format")),
   });
+  if (args.writeAllowRun !== undefined && args.signal?.aborted) {
+    verdict.exit = 10;
+    verdict.error ??= "Scoped check cancelled.";
+    emit(verdict, args, out);
+    return 10;
+  }
   const gap = guardLiveness(args, verdict);
   const lint = attachPolicyLint(args, verdict);
   emit(verdict, args, out);

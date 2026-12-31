@@ -4739,6 +4739,8 @@ export interface TurnDeps {
   gutter?: number;
   /** Aborted when the user presses Esc (or Ctrl+C) mid-turn */
   signal?: AbortSignal;
+  /** Separate scoped operator cancellation, even during deadline-only checkpoint verification. */
+  scopedOperatorSignal?: AbortSignal;
   /** Append-only trail; a disabled one is a no-op */
   /**
    * Structural, not `AuditTrail`, so a caller can pass a wrapper that both
@@ -7795,7 +7797,7 @@ async function agenticTurn(
         ...ctx,
         gate: gate === "always" ? "always" : "never",
         allow: "strict" as SurfaceConsent,
-        signal: undefined,
+        signal: deps.scopedOperatorSignal,
         jobs: undefined,
         timedOutCommands: undefined,
         deadlineAt: untilMs,
@@ -7820,6 +7822,7 @@ async function agenticTurn(
     const cc = counters.checkpoint!;
     // Jobs still running are stopped first: they must not write past the decision.
     await jobs?.closeAll("turn_end");
+    if (deps.scopedOperatorSignal?.aborted) { dropCheckpoint(cp); return; }
     let final: CheckScore | undefined;
     let why: string | undefined;
     if (!grindState.check) why = "no check";
@@ -7838,9 +7841,11 @@ async function agenticTurn(
         deps.progress.stop();
         say(paint(deps.ui, "cyan", `  ⚙ checkpoint`) + paint(deps.ui, "gray", ` scoring the final tree: ${grindState.check.command}`));
         final = await runGrindCheck(grindState.check.command, untilMs);
+        if (deps.scopedOperatorSignal?.aborted) { dropCheckpoint(cp); return; }
         if (final.timed_out) why = "the check did not finish in the time left";
       }
     }
+    if (deps.scopedOperatorSignal?.aborted) { dropCheckpoint(cp); return; }
     const verdict = decideCheckpoint(grindState.check ? grindState.score : undefined, why ? undefined : final);
     const base = {
       role,
@@ -8039,7 +8044,7 @@ async function agenticTurn(
     // `--deadline` stopped a run that took a checkpoint: judge it now, before
     // the tree is measured. A cancel that is not the deadline (Esc) is a
     // person stopping the run, and their tree is left as it is.
-    if (stopClock && deps.signal?.reason === DEADLINE_ABORT) await finishCheckpoint("deadline");
+    if (!deps.scopedOperatorSignal?.aborted && stopClock && deps.signal?.reason === DEADLINE_ABORT) await finishCheckpoint("deadline");
     else if (grindState.cp && grindState.phase === "continued") dropCheckpoint(grindState.cp);
     flushFold();
     counters.tree_delta = measureTreeDelta(workRootOf(state.config), treeBaseline);
@@ -10520,6 +10525,7 @@ async function agenticTurn(
               deps.progress.stop();
               now = await runGrindCheck(grindState.check.command, dd.stopAt - dd.marginMs);
             }
+            if (deps.scopedOperatorSignal?.aborted) return null;
             let decision = roundDecision(grindState.score, now, grindState.check !== undefined);
             let ncp: TreeCheckpoint | undefined;
             let why: string | undefined;
@@ -10598,6 +10604,7 @@ async function agenticTurn(
         say(paint(deps.ui, "cyan", `  ⚙ checkpoint`) + paint(deps.ui, "gray", ` ${cp.files.size} file(s) saved; ${formatSpan(leftMs)} left — continuing`));
         let score: CheckScore | undefined;
         if (check) score = await runGrindCheck(check.command, d.stopAt - d.marginMs);
+        if (deps.scopedOperatorSignal?.aborted) { dropCheckpoint(cp); return null; }
         grindState.cp = cp;
         grindState.check = check;
         grindState.score = score;
@@ -10632,6 +10639,7 @@ async function agenticTurn(
       let endHandBack: EndOfTurnHandBack | null = null;
       for (const stage of [endRequireChange, endRequireExecAfterWrite, endVerify, endTodoGate, endCompletionGate, endFinishGate, endCheckpoint]) {
         endHandBack = await stage();
+        if (deps.scopedOperatorSignal?.aborted) return cancelled();
         if (endHandBack || noChangeStopped) break;
       }
       if (endHandBack) {
@@ -10670,6 +10678,7 @@ async function agenticTurn(
             allow: "strict" as SurfaceConsent,
           };
           const recheck = await executeTool("bash", { command: verify.command }, recheckCtx, new Set(["bash"]));
+          if (deps.scopedOperatorSignal?.aborted) return cancelled();
           const recheckExit = readVerifyRun(recheck, verify);
           verifyRuns++;
           if (recheckExit.passed) {
@@ -11297,6 +11306,7 @@ async function agenticTurn(
           (await prefetched.get(callIndex)) ??
           (await executeTool(call.name, call.args, ctx, offered));
       }
+      if (deps.scopedOperatorSignal?.aborted) return cancelled();
       const toolTiming: ToolTiming = {
         tool: call.name,
         started_at: new Date(toolStartedAt).toISOString(),
@@ -12476,6 +12486,8 @@ export function gateCountersOutsideVolatile(counters: TurnCounters): TurnCounter
 export interface RunTaskOptions {
   /** Additional run-local path ceiling. Never mutates the declared surface. */
   readonly writeAllowRun?: readonly string[];
+  /** Cooperative external cancellation for explicitly scoped tasks. */
+  signal?: AbortSignal;
   role?: string;
   /**
    * `gnomon task --require-verify` (#235): the record carries the check's
@@ -12719,6 +12731,8 @@ export async function runTask(
 ): Promise<TaskRecord> {
   // Validate the effective (possibly trust-clamped) surface before startup.
   const writeAllowRun = validateTaskWriteScope(config, input, options);
+  const scopedOperatorSignal = writeAllowRun === undefined ? undefined : options.signal;
+  if (scopedOperatorSignal?.aborted) return unstartedTaskRecord(input, options.role, "Scoped task was stopped before it started.");
   if (writeAllowRun === undefined) applyCredentials(undefined, declaredKeyVars(config));
   const verifyDeclared = resolveVerify(config);
 
@@ -12924,14 +12938,18 @@ export async function runTask(
       at: [...DELIVERABLE_FIRST_AT],
     });
   }
-  const deadlineDeps = turnDeadline
-    ? {
-        deadline: turnDeadline,
-        signal: deadlineSignal,
-        ...(deliverables ? { deliverables } : {}),
-        ...(options.clock ? { clock: options.clock } : {}),
-      }
-    : {};
+  const turnSignal = scopedOperatorSignal && deadlineSignal
+    ? AbortSignal.any([scopedOperatorSignal, deadlineSignal])
+    : scopedOperatorSignal ?? deadlineSignal;
+  const deadlineDeps = {
+    ...(turnDeadline ? {
+      deadline: turnDeadline,
+      signal: turnSignal,
+      ...(deliverables ? { deliverables } : {}),
+      ...(options.clock ? { clock: options.clock } : {}),
+    } : {}),
+    ...(scopedOperatorSignal ? { scopedOperatorSignal, signal: turnSignal } : {}),
+  };
 
   // The record as the run goes, beside the trail (live_record.ts): opened
   // here, before anything slow, so a run killed at any point after its
@@ -12967,11 +12985,15 @@ export async function runTask(
       const killed = live.kill(signal);
       if (!killed) return null;
       if (killed.fresh) {
+        // With a graceful scoped cancellation the process remains live while
+        // Docker cleans up; no continuation may append after the killed seal.
+        if (scopedOperatorSignal) sealedByKill = true;
         audit.write("turn", killedTurnAudit(killed.record, (v) => audit.text(v)));
         audit.write("session_end", { turns: 1, surface_hash, signal });
         sealedByKill = true;
       }
-      runLock?.release();
+      // The graceful scoped CLI retains its lock until the outer finally.
+      if (!scopedOperatorSignal) runLock?.release();
       return killed.record;
     };
     // From here the run has started. A throw that leaves runTask after this
@@ -13009,6 +13031,13 @@ export async function runTask(
     };
   }
 
+  const scopedKilledDuringStartup = () => {
+    if (!scopedOperatorSignal || !live.killed) return null;
+    state.mcp?.close();
+    if (deadlineTimer) clearTimeout(deadlineTimer);
+    return live.killed;
+  };
+
   // After session_start, so a shadow that is down at the start is recorded
   // inside the session it belongs to. Off the critical path: nothing waits.
   shadow?.start();
@@ -13036,6 +13065,8 @@ export async function runTask(
     audit: auditForTurn,
     estimate: () => estimateTokens(systemPrompt) + estimateTokens(input) + TOOL_SCHEMA_ALLOWANCE,
   });
+  const killedAfterWindow = scopedKilledDuringStartup();
+  if (killedAfterWindow) return killedAfterWindow;
   built = buildMessages(state, systemPrompt, input, route.target);
 
   // Connect declared MCP servers here too. They were wired only in
@@ -13052,6 +13083,8 @@ export async function runTask(
   if (config.tools.mcp_servers && Object.keys(config.tools.mcp_servers).length > 0) {
       state.mcp = await connectMcp(config.tools.mcp_servers, note, auditForTurn, warn, { cwd: mcpSpawnDir(config) });
   }
+  const killedAfterMcp = scopedKilledDuringStartup();
+  if (killedAfterMcp) return killedAfterMcp;
 
   // What each server offered, against this machine's pin for it (GV10). One
   // offering something other than its pin clamps the run the way an
@@ -13066,6 +13099,8 @@ export async function runTask(
     // The clamped route keeps the window settled above: the lookup is cached,
     // so this asks nothing again and says nothing twice.
     route = await settleContextWindows(config, routeRole(config, role), { ui, say: note, warn, audit: auditForTurn });
+    const killedAfterClamp = scopedKilledDuringStartup();
+    if (killedAfterClamp) return killedAfterClamp;
     // The declared shadow stops recording into this session; the clamped
     // surface's (none, if the clamp turned it off) is recorded and checked as
     // the one above was.
@@ -13154,6 +13189,7 @@ export async function runTask(
           ...(writeAllowRun === undefined ? {} : { writeAllowRun }),
           ...deadlineDeps,
         });
+        if (scopedOperatorSignal?.aborted && live.killed) { last = r; break; }
         shadow?.turnEnd(stageInfo, shadowOutcome(r, stageInfo.t0));
         if (stageState.bootstrap) state.bootstrap = stageState.bootstrap;
         stageRecords.push({
@@ -13191,7 +13227,7 @@ export async function runTask(
         // be answering a question nobody asked.
         if (r.code === 10 || r.code === 12 || r.code === 13) break;
         // Out of time: the stages after it have none to run in.
-        if (r.stop_reason === "deadline") break;
+        if (r.stop_reason === "deadline" || scopedOperatorSignal?.aborted) break;
         const stop = chainStop(chainGate, r);
         if (stop) {
           note(

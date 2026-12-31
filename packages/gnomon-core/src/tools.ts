@@ -172,11 +172,14 @@ function unreadable(tool: "write" | "edit", path: string, err: unknown): ToolOut
 }
 
 /** Write a model-named file: never through a symlink, a hard link, or into a non-regular file. */
-function writeModelFile(ctx: Pick<ToolContext, "sandbox" | "root" | "extraRoots" | "writeAllowRun">, abs: string, text: string): void {
+function writeModelFile(ctx: Pick<ToolContext, "sandbox" | "root" | "extraRoots" | "writeAllowRun" | "signal">, abs: string, text: string): void {
   if (ctx.writeAllowRun === undefined) {
     writeRegular(fsRoots(ctx), abs, text);
     return;
   }
+  // An approval can finish after the scoped CLI has sealed its killed
+  // record. The common synchronous mutation boundary is the final guard.
+  if (ctx.signal?.aborted) throw new RootWriteError("Scoped invocation was cancelled before this file could be changed.");
   // An explicit task scope has a repository root even when the ordinary
   // role's file sandbox is "off". Preserve the scoped name: unlike
   // writeRegular's real-path resolution, writeFileIn's rooted walk never
@@ -5457,6 +5460,9 @@ async function bashTool(
         ...refusedDocker,
       };
     }
+    if (ctx.writeAllowRun !== undefined && ctx.signal?.aborted) {
+      return { code: TOOL_FAILED, ...refusedDocker, content: "Scoped invocation was cancelled before this command ran.", summary: "bash — scoped task stopped" };
+    }
     const stillScoped = scopedShellRefusal(command, ctx);
     if (stillScoped) return { ...outcomeOf(stillScoped), ...refusedDocker };
   }
@@ -5578,6 +5584,13 @@ async function bashTool(
           ...outcome,
           content: outcome.content + "\n\nThe scoped Docker workspace is read-only. Use native write/edit for approved project changes and private scratch space for build/test output.",
         };
+      }
+      // A killed task seals its turn record before cleanup finishes. There
+      // is no later tool event on that chain, so uncertainty must be visible
+      // to the operator independently of the already sealed record.
+      if (ctx.signal?.aborted && result.cleanupUncertain) {
+        try { process.stderr.write("Scoped Docker cleanup could not be confirmed; inspect the local Docker engine.\n"); }
+        catch { /* a closed controlling terminal must not interrupt cleanup */ }
       }
       return {
         code: TOOL_FAILED,
@@ -9711,6 +9724,9 @@ export async function executeTool(
       : refused;
   }
 
+  if (ctx.writeAllowRun !== undefined && ctx.signal?.aborted) {
+    return { code: TOOL_FAILED, summary: `${name} — scoped task stopped`, content: "Scoped invocation was cancelled before this tool could run." };
+  }
   if (ctx.writeAllowRun !== undefined && !RUN_SCOPE_TOOLS.has(name)) {
     return outcomeOf(scopedRefusal(name, "This tool cannot enforce the task's write scope."));
   }

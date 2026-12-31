@@ -245,6 +245,25 @@ describe("a run killed mid-turn", () => {
     expect(verifyTrail(trail.path)).toMatchObject({ ok: true, sealed: true });
   }, 90_000);
 
+  it.skipIf(!POSIX_SIGNALS)("scoped SIGTERM with deadline keeps one killed JSON record and one sealed trail", async () => {
+    const root = tmp("gnomon-scoped-killed-term-");
+    await surface(root, "scope-term", "hang-read", true);
+    const run = gnomon(root, ["task", "read x", "--yes", "--json", "--write-allow", "x.txt", "--deadline", "90"]);
+    const partial = await inFlight(root, "scope-term", run);
+    expect(partial).toMatchObject({ record_state: "partial", stop_reason: "in_progress", tool_steps: 1 });
+    run.child.kill("SIGTERM");
+    const r = await run.done;
+    expect(r.signal ?? r.code, r.stderr).toBe(r.signal ? "SIGTERM" : 143);
+    const printed = JSON.parse(r.stdout);
+    expect(printed).toMatchObject({ record_state: "final", write_allow_run: ["x.txt"], stop_reason: "killed",
+      stop_detail: { signal: "SIGTERM" }, code: 11, tool_steps: 1 });
+    const trail = trailOf(root);
+    expect(trail.records.slice(-2).map((x) => x.kind)).toEqual(["turn", "session_end"]);
+    expect(trail.records.at(-1)).toMatchObject({ signal: "SIGTERM" });
+    expect(verifyTrail(trail.path)).toMatchObject({ ok: true, sealed: true });
+    expect(bodies.get("scope-term")).toHaveLength(2);
+  }, 90_000);
+
   it("SIGKILL: nothing can be flushed, and the partial record on disk has the steps that finished", async () => {
     const root = tmp("gnomon-killed-kill-");
     await surface(root, "kill", "hang-bash", true);

@@ -119,6 +119,8 @@ import {
   type TrustOutcome,
   type SettleOptions,
   onKillSignal,
+  onScopedKillSignal,
+  type KillSignal,
   type TaskInterrupt,
 } from "gnomon-core";
 import { runAttempts, formatAttemptsReport, type AttemptsReport } from "./attempts_run.js";
@@ -2138,7 +2140,7 @@ async function cmdTask(args: CliArgs): Promise<void> {
   // it did before (live_record.ts onKillSignal). Before this, a killed task
   // printed nothing at all (C5: 19 of 21 capped cells in P2G attempt 1).
   const interrupt: TaskInterrupt = {};
-  const releaseSignals = onKillSignal((signal) => {
+  const flushKilled = (signal: KillSignal) => {
     const killed = interrupt.kill?.(signal);
     if (!killed) return;
     try {
@@ -2149,7 +2151,11 @@ async function cmdTask(args: CliArgs): Promise<void> {
     } catch {
       // A closed pipe or terminal: the file beside the trail still has it.
     }
-  });
+  };
+  const cancel = args.writeAllowRun !== undefined
+    ? onScopedKillSignal(flushKilled, () => console.error("Scoped task cleanup could not be confirmed before the cancellation deadline."))
+    : undefined;
+  const releaseSignals = cancel ? undefined : onKillSignal(flushKilled);
   try {
     const declared = loadConfig(args.dir, args.flags['profile']);
     // Trust clamping may replace role globs with scaffold defaults. The
@@ -2172,7 +2178,7 @@ async function cmdTask(args: CliArgs): Promise<void> {
     requireVerify = verifyExitRequested(settled.config, requireVerify);
     record = await runTask(settled.config, text, {
       role: args.role,
-      ...(writeAllowRun !== undefined ? { writeAllowRun } : {}),
+      ...(writeAllowRun !== undefined ? { writeAllowRun, signal: cancel?.signal } : {}),
       yes: args.yes,
       ...(args.flags["require-verify"] === "true" ? { requireVerify: true } : {}),
       verbose: !args.json,
@@ -2191,11 +2197,16 @@ async function cmdTask(args: CliArgs): Promise<void> {
     // (2026-11-12) lost a 58-call run to this catch as "could not start",
     // tool_steps 0, duration 0. (A throw inside the turn no longer leaves
     // runTask at all: the turn ends on it.)
+    if (cancel?.signal.aborted) {
+      cancel.finish();
+      return;
+    }
     if (err instanceof TrustRequiredError) exitTrustRequired(err, Boolean(args.json));
     const why = err instanceof Error ? err.message : String(err);
     record = (await interrupt.fail?.(err)) ?? unstartedTaskRecord(text, args.role, `gnomon task could not start: ${why}`);
   }
-  releaseSignals();
+  if (cancel?.finish()) return;
+  releaseSignals?.();
 
   // Non-fatal surface problems go to stderr in BOTH modes. They are the ones
   // that change what ran without stopping it -- a role_profile whose file is
@@ -4308,8 +4319,21 @@ async function main(): Promise<void> {
       return;
     }
     case "check": {
-      const { cmdCheck } = await import("./check.js");
-      process.exit(await cmdCheck(args));
+      if (args.writeAllowRun === undefined) {
+        const { cmdCheck } = await import("./check.js");
+        process.exit(await cmdCheck(args));
+      }
+      const cancel = onScopedKillSignal(() => {}, () =>
+        console.error("Scoped check cleanup could not be confirmed before the cancellation deadline."));
+      try {
+        const { cmdCheck } = await import("./check.js");
+        const code = await cmdCheck({ ...args, signal: cancel.signal });
+        if (cancel.finish()) return;
+        process.exit(code);
+      } catch (error) {
+        if (cancel.finish()) return;
+        throw error;
+      }
     }
     case "security": {
       const code = await cmdSecurity(args);

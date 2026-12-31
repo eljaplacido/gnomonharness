@@ -62,6 +62,25 @@ describe("run write scope: actual governed paths", () => {
     expect(bad.summary).toContain("task write scope");
     expect(readFileSync(join(root, "src/b/other.txt"), "utf8")).toBe("unchanged");
   });
+  it.each(["write", "edit"] as const)("does not mutate a file if scoped %s approval arrives after cancellation", async (tool) => {
+    const path = "src/a/ok";
+    writeFileSync(join(root, path), "old");
+    const abort = new AbortController();
+    let entered!: () => void;
+    let grant!: (yes: boolean) => void;
+    const asked = new Promise<void>((ok) => { entered = ok; });
+    const answer = new Promise<boolean>((ok) => { grant = ok; });
+    const ctx = c({ signal: abort.signal, gate: "always", approve: async () => { entered(); return answer; } });
+    const args = tool === "write" ? { path, content: "updated" } : { path, old_text: "old", new_text: "updated" };
+    const pending = executeTool(tool, args, ctx, offered);
+    await asked;
+    abort.abort("SIGTERM");
+    grant(true);
+    const out = await pending;
+    expect(out.code).not.toBe(0);
+    expect(out.content).toContain("cancelled");
+    expect(readFileSync(join(root, path), "utf8")).toBe("old");
+  });
   it.each(["observe", "advise"] as const)("denies even when the role write family is %s and approval would say yes", async (level) => {
     const ctx = c({gate:"always", governance:{levels:{write:level, bash:level, secrets:"prevent", ci:"prevent", network:"prevent",rules:"prevent"}, layers:["repo"]}});
     const args = {path:"src/b/other.txt", content:"new"};

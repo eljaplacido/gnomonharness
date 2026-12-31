@@ -46,6 +46,15 @@ describe("gnomon check — arguments", () => {
     expect(JSON.parse(lines.join("\n"))).toMatchObject({ checks: [], error: expect.stringContaining("--write-allow") });
   });
 
+  it("an already-cancelled scoped check cannot report a successful verdict", async () => {
+    const controller = new AbortController();
+    controller.abort("SIGTERM");
+    const a = parseArgs(["check", "--base", "HEAD", "--write-allow", "src/**", "--json"]);
+    const lines: string[] = [];
+    expect(await cmdCheck({ ...a, signal: controller.signal }, (s) => lines.push(s))).toBe(10);
+    expect(JSON.parse(lines.join("\n"))).toMatchObject({ exit: 10, checks: [], error: expect.stringContaining("cancelled") });
+  });
+
   it("no --base is exit 10 with a JSON refusal, not a usage exit 1", async () => {
     const lines: string[] = [];
     const code = await cmdCheck({ json: true, flags: {} }, (s) => lines.push(s));
