@@ -8,6 +8,8 @@ four model-free specs on gnomon v0.4.1, are in
 (arm R) conforms as written; OVERHEAD, AUDIT and GOVERNANCE conform only
 partially. No peer harness has a result.
 
+> **Live open leaderboard (2027-01-01):** **[Gnomon Scoreboard v1.0](https://eljaplacido.github.io/gnomonscoreboard/)** ([repository](https://github.com/eljaplacido/gnomonscoreboard)) implements the four disentangled tracks (`Harness`, `Model × Quant`, `System`, `Engine & Relay`) with `17` maintainer-sealed Round 1 entries, `K=3` (`36-trial`) `pass^3` baselines, automated `GBS-REPORTING v0.2` + raw evidence cross-check CI, and a cryptographic maintainer promotion gate.
+
 ## Why harness-level benchmarks
 
 On public task-completion boards, the model sets the rank:

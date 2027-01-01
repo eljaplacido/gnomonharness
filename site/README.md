@@ -11,6 +11,7 @@ beside them. No build step.
 | `fi/index.html` | The Finnish landing page (`/fi/`, `v0.6.25+`, Finnish 3D blueprint drawing, 3 buyer personas, 26s self-audit, 3-layer ecosystem, Discord invite & lazy-loaded 17-slide PDF deck). |
 | `community/index.html` & `fi/community/index.html` | Dedicated bilingual Gnomon Ecosystem Community (GEC) pages with `og:image` banner, 4 working tracks, `#gnomon-update-agent` live feed preview, and 60s contributor quickstart. |
 | `assets/benchmarks-v0625-3arm.json` | Deterministic 13-family × 3-arm benchmark dataset + 12-row master peer & industry SOTA comparison backing the interactive explorer. |
+| `whitepaper/gnomon-v0626-benchmarks-features-community-deck.pdf` | 13-slide 16:9 `v0.6.26` release deck: 13-family benchmarks, `OPTIMA_APEX` adaptive preset, Augur PR #49 (107.5 tok/s), Relay v0.3.0, trilingual site, Gnomon Scoreboard v1.0 (`K=3` `pass^3` + 2-stage gate) & GEC. |
 | `whitepaper/gnomon-v0625-13family-3arm-audit.pdf` & `-fi.pdf` | 11-slide EN & FI `v0.6.25` audit decks including full peer & SOTA comparison table, Augur PR #49, and Relay v0.3.0. |
 | `integrations.html` | Dedicated Integrations tab/page listing verified inference engines, cloud APIs, model families, MCP/ACP/ETP v1 protocols, coding harnesses, editors, sandboxes, cloud safety, and governed LoRA integrations. |
 | `augur-synergy.html` | Dedicated architecture & benchmark deep-dive on Gnomon × Augur closed-loop inference telemetry and RTX 5090 results. |

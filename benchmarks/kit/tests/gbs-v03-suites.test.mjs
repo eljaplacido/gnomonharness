@@ -41,6 +41,10 @@ test("GBS-ENGINE observing wire proxy measures real multi-turn requests and ephe
     assert.equal(res.checks.prefix_invariance_pct, 100);
     assert.equal(res.checks.ephemeral_requests, 1);
     assert.equal(res.checks.ephemeral_isolated_from_primary, true);
+    assert.ok(res.checks.call1_wire_bytes > 0);
+    assert.ok(res.checks.call1_system_prompt_bytes > 0);
+    assert.equal(res.checks.call1_tools_schema_bytes, 0);
+    assert.ok(typeof res.checks.median_turn_ms === "number");
     assert.equal(res.checks.wire_trace_sha256.length, 64);
   } finally {
     await mock.close();

@@ -3,14 +3,15 @@
 When you want more reliable, efficient and verifiable AI development & governance
 
 <p>
-  <a href="https://gnomonharness.com"><b>Website (gnomonharness.com)</b></a> ·
+  <a href="https://gnomonharness.com"><b>Website</b></a> (<a href="https://gnomonharness.com/fi/">FI</a> · <a href="https://gnomonharness.com/pt-br/">PT-BR</a>) ·
+  <a href="https://eljaplacido.github.io/gnomonscoreboard/"><b>Gnomon Scoreboard</b></a> (<a href="https://github.com/eljaplacido/gnomonscoreboard">repo</a>) ·
+  <a href="https://gnomonharness.com/whitepaper/gnomon-v0626-benchmarks-features-community-deck.pdf"><b>v0.6.26 13-Slide Deck (PDF)</b></a> ·
   <a href="https://www.youtube.com/watch?v=TfLuAAv0XfY"><b>Walkthrough Video (YouTube)</b></a> ·
   <a href="https://gnomonharness.com/integrations.html"><b>Integrations</b></a> ·
-  <a href="https://gnomonharness.com/whitepaper/gnomon-v0623-benchmarks-and-features-deck.pdf"><b>v0.6.23 8-Slide Deck (PDF)</b></a> ·
   <a href="https://gnomonharness.com/whitepaper/gnomon-v0623-release-benchmarks-integrations-onepager.pdf"><b>One-Pager (PDF)</b></a> ·
   <a href="https://gnomonharness.com/whitepaper/gnomon-deterministic-ai-harness.pdf"><b>11-Slide Architecture Deck (PDF)</b></a> ·
   <a href="docs/GUIDE.md"><b>Guide</b></a> ·
-  <a href="https://discord.gg/YDNrDgcqbr"><b>Discord</b></a> ·
+  <a href="https://discord.gg/YDNrDgcqbr"><b>Discord (GEC)</b></a> ·
   <a href="https://www.npmjs.com/package/gnomon-harness"><b>npm (<code>gnomon-harness</code>)</b></a> ·
   <a href="https://github.com/eljaplacido/gnomonharness/releases"><b>Releases</b></a>
 </p>
@@ -39,7 +40,7 @@ gnomon launch      # start working
 # optional: gnomon dashboard   (the same steps and project records in a browser)
 ```
 
-The installer installs v0.6.23, the latest release. v0.6.23 is also published
+The installer installs v0.6.26, the latest release. v0.6.26 is also published
 to npm as `gnomon-harness` (`npm i -g gnomon-harness`). The installer also
 brings the native binaries; see [Install](#install). Update with `gnomon update`;
 `gnomon uninstall` prints how to remove it.
@@ -54,7 +55,8 @@ brings the native binaries; see [Install](#install). Update with `gnomon update`
   <a href="https://www.youtube.com/watch?v=TfLuAAv0XfY">YouTube Walkthrough (v0.6.22)</a> ·
   <a href="https://gnomonharness.com/#overview-video">Watch inline on gnomonharness.com</a> ·
   <a href="https://github.com/eljaplacido/gnomonharness/releases/download/v0.6.21/gnomon-overview.mp4">Architectural MP4 (38.4 MB)</a> ·
-  <a href="https://gnomonharness.com/whitepaper/gnomon-v0623-benchmarks-and-features-deck.pdf">v0.6.23 8-Slide Deck (PDF)</a> ·
+  <a href="https://gnomonharness.com/whitepaper/gnomon-v0626-benchmarks-features-community-deck.pdf">v0.6.26 13-Slide Deck (PDF)</a> ·
+  <a href="https://eljaplacido.github.io/gnomonscoreboard/">Gnomon Scoreboard v1.0</a> ·
   <a href="https://gnomonharness.com/whitepaper/gnomon-v0623-release-benchmarks-integrations-onepager.pdf">One-Pager (PDF)</a>
 </sub></p>
 
@@ -167,6 +169,7 @@ does not. Behaviour is readable because something is holding still.
 - [Where gnomon sits](docs/POSITIONING.md)
 - [gnomon Bench Standards](docs/benchmarks/README.md): proposed open benchmarks for what the harness decides (draft v0.1)
 - [Benchmark your own harness](benchmarks/kit/README.md): the way gnomon benchmarks itself (method, pre-registration template, a stdlib analyzer, a wire-metering relay, the GBS specs)
+- [Gnomon Scoreboard](https://eljaplacido.github.io/gnomonscoreboard/) ([repository](https://github.com/eljaplacido/gnomonscoreboard)): open, SHA-256-verified GBS v0.2/v0.3 leaderboard across four disentangled tracks (Harness, Model × Quant, System, Engine & Relay)
 - [Development](#development)
 - [Contributing](#contributing)
 - [License](#license)
@@ -446,7 +449,7 @@ implementations agree.
 > in more detail.
 
 Node >= 22 and nothing else. **Use the installer below.** It installs the
-latest release, v0.6.22, together with the native binaries:
+latest release, v0.6.26, together with the native binaries:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/eljaplacido/gnomonharness/master/scripts/install.sh | sh

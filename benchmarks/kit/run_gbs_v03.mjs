@@ -16,6 +16,19 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const KIT_DIR = dirname(fileURLToPath(import.meta.url));
 
+export function resolvePythonCmd() {
+  for (const candidate of ["python3", "python"]) {
+    const probe = spawnSync(candidate, ["-c", "import sys; assert sys.version_info >= (3, 9)"], {
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    if (probe.status === 0) return candidate;
+  }
+  return process.platform === "win32" ? "python" : "python3";
+}
+
+const PYTHON_CMD = resolvePythonCmd();
+
 function parseArgs(argv) {
   const opts = {
     all: false,
@@ -78,7 +91,7 @@ export function runAllGbsV03(opts = {}) {
   if (opts.live && opts.url && opts.model) quantArgs.push("--url", opts.url, "--model", opts.model);
   else quantArgs.push("--self-test");
   quantArgs.push("--json");
-  suites.push(["GBS-QUANT-FLOOR", "python3", quantArgs]);
+  suites.push(["GBS-QUANT-FLOOR", PYTHON_CMD, quantArgs]);
 
   // 4. GBS-CONFORMAL
   suites.push(["GBS-CONFORMAL", "node", ["gbs_conformal.mjs", "--json"]]);
@@ -103,7 +116,7 @@ export function runAllGbsV03(opts = {}) {
     atifArgs.push("--self-test");
   }
   atifArgs.push("--json");
-  suites.push(["GBS-ATIF-PARITY", "python3", atifArgs]);
+  suites.push(["GBS-ATIF-PARITY", PYTHON_CMD, atifArgs]);
 
   const results = {};
   let passedCount = 0;

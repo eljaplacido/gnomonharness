@@ -28,6 +28,30 @@ class TestGbsV03Suites(unittest.TestCase):
                 self.assertIn("assistant", roles)
                 self.assertIn("tool", roles)
 
+    def test_quant_floor_negative_controls_and_multitrial_agg(self):
+        neg = gbs_quant_floor.run_negative_controls()
+        self.assertTrue(neg["pass"])
+        case = gbs_quant_floor.PROBE_CASES[0]
+        mixed = gbs_quant_floor.aggregate_case_trials(case, [
+            {"passed": True, "malformed": False, "apparatus_error": False, "reasons": [], "latency_ms": 100.0},
+            {"passed": False, "malformed": True, "apparatus_error": False, "reasons": ["malformed_json"], "latency_ms": 150.0},
+            {"passed": True, "malformed": False, "apparatus_error": False, "reasons": [], "latency_ms": 120.0},
+        ])
+        self.assertEqual(mixed["trials_run"], 3)
+        self.assertEqual(mixed["trials_passed"], 2)
+        self.assertFalse(mixed["passed"])
+        self.assertEqual(mixed["pass_hat_k"], 0)
+        self.assertAlmostEqual(mixed["pass_at_1"], 0.6667, places=4)
+        self.assertEqual(mixed["median_ms"], 120.0)
+        self.assertEqual(mixed["reasons"], ["malformed_json"])
+        all_ok = gbs_quant_floor.aggregate_case_trials(case, [
+            {"passed": True, "malformed": False, "apparatus_error": False, "reasons": [], "latency_ms": 90.0},
+            {"passed": True, "malformed": False, "apparatus_error": False, "reasons": [], "latency_ms": 110.0},
+            {"passed": True, "malformed": False, "apparatus_error": False, "reasons": [], "latency_ms": 100.0},
+        ])
+        self.assertTrue(all_ok["passed"])
+        self.assertEqual(all_ok["pass_hat_k"], 1)
+
     def test_atif_parity_self_test_and_chain_verification(self):
         res = gbs_atif_parity.run_self_test()
         self.assertTrue(res["pass"])
