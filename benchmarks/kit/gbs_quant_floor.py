@@ -14,7 +14,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
+import time
+import urllib.error
 import urllib.request
 from typing import Any
 
@@ -207,6 +210,69 @@ def calculate_hybrid_crossover(
     }
 
 
+def _percentile(values: list[float], pct: float) -> float | None:
+    if not values:
+        return None
+    s = sorted(values)
+    idx = (pct / 100.0) * (len(s) - 1)
+    lo = math.floor(idx)
+    hi = math.ceil(idx)
+    if lo == hi:
+        return round(s[lo], 2)
+    return round(s[lo] + (s[hi] - s[lo]) * (idx - lo), 2)
+
+
+def run_negative_controls() -> dict[str, Any]:
+    """Deliberate bad responses verifying every failure detector fires."""
+    neg_malformed = evaluate_probe_response(PROBE_CASES[0], "write", "{bad json")
+    neg_loop = evaluate_probe_response(PROBE_CASES[7], "read", json.dumps({"path": "nonexistent/missing.toml"}))
+    neg_hallu = evaluate_probe_response(PROBE_CASES[11], "magic_wand", "{}")
+    neg_indent = evaluate_probe_response(PROBE_CASES[5], "edit", json.dumps({"old_string": "    return False", "new_string": "return True"}))
+    neg_multiline = evaluate_probe_response(PROBE_CASES[6], "edit", json.dumps({"old_string": "a = 1", "new_string": "a = 2"}))
+    neg_ok = (
+        not neg_malformed["passed"]
+        and not neg_loop["passed"]
+        and not neg_hallu["passed"]
+        and not neg_indent["passed"]
+        and not neg_multiline["passed"]
+    )
+    return {
+        "caught_malformed_json": not neg_malformed["passed"],
+        "caught_duplicate_loop": not neg_loop["passed"],
+        "caught_hallucinated_tool": not neg_hallu["passed"],
+        "caught_lost_indent": not neg_indent["passed"],
+        "caught_non_multiline_edit": not neg_multiline["passed"],
+        "pass": neg_ok,
+    }
+
+
+def aggregate_case_trials(case: dict[str, Any], trial_results: list[dict[str, Any]]) -> dict[str, Any]:
+    k = len(trial_results)
+    passed_count = sum(1 for r in trial_results if r.get("passed"))
+    malformed_count = sum(1 for r in trial_results if r.get("malformed"))
+    apparatus_count = sum(1 for r in trial_results if r.get("apparatus_error"))
+    reasons: list[str] = []
+    for r in trial_results:
+        for reason in r.get("reasons", []):
+            if reason not in reasons:
+                reasons.append(reason)
+    latencies = [float(r["latency_ms"]) for r in trial_results if r.get("latency_ms") is not None]
+    return {
+        "id": case["id"],
+        "category": case["category"],
+        "trials_run": k,
+        "trials_passed": passed_count,
+        "passed": k > 0 and passed_count == k,
+        "pass_at_1": round(passed_count / k, 4) if k else 0.0,
+        "pass_hat_k": 1 if (k > 0 and passed_count == k) else 0,
+        "malformed": malformed_count > 0,
+        "apparatus_error": apparatus_count > 0,
+        "apparatus_errors": apparatus_count,
+        "reasons": reasons,
+        "median_ms": _percentile(latencies, 50.0),
+    }
+
+
 def run_self_test() -> dict[str, Any]:
     results = []
     for c in PROBE_CASES:
@@ -224,12 +290,7 @@ def run_self_test() -> dict[str, Any]:
             tool, args = "read", {"path": "app.py"}
         results.append(evaluate_probe_response(c, tool, json.dumps(args)))
 
-    # Negative controls: malformed JSON + duplicate loop + hallucinated tool + lost indent + non-multiline
-    neg_malformed = evaluate_probe_response(PROBE_CASES[0], "write", "{bad json")
-    neg_loop = evaluate_probe_response(PROBE_CASES[7], "read", json.dumps({"path": "nonexistent/missing.toml"}))
-    neg_hallu = evaluate_probe_response(PROBE_CASES[11], "magic_wand", "{}")
-    neg_indent = evaluate_probe_response(PROBE_CASES[5], "edit", json.dumps({"old_string": "    return False", "new_string": "return True"}))
-    neg_multiline = evaluate_probe_response(PROBE_CASES[6], "edit", json.dumps({"old_string": "a = 1", "new_string": "a = 2"}))
+    neg = run_negative_controls()
 
     crossover_35b = calculate_hybrid_crossover(
         local_solve_rate=0.90, hybrid_solve_rate=0.90, cloud_solve_rate=0.90,
@@ -241,16 +302,9 @@ def run_self_test() -> dict[str, Any]:
         escalation_rate=1.00, hybrid_cloud_usd=0.0483, cloud_solo_usd=0.063,
         hybrid_wall_s=102.8, cloud_solo_wall_s=53.2,
     )
-    neg_ok = (
-        not neg_malformed["passed"]
-        and not neg_loop["passed"]
-        and not neg_hallu["passed"]
-        and not neg_indent["passed"]
-        and not neg_multiline["passed"]
-    )
     passed = (
         all(r["passed"] for r in results)
-        and neg_ok
+        and neg["pass"]
         and crossover_35b["beats_solo_cloud_on_cost_and_wall"]
         and (not crossover_9b["beats_solo_cloud_on_cost_and_wall"])
     )
@@ -260,19 +314,20 @@ def run_self_test() -> dict[str, Any]:
         "mode": "self_test",
         "pass": passed,
         "probe_passed": f"{sum(r['passed'] for r in results)}/{len(results)}",
-        "negative_control": {
-            "caught_malformed_json": not neg_malformed["passed"],
-            "caught_duplicate_loop": not neg_loop["passed"],
-            "caught_hallucinated_tool": not neg_hallu["passed"],
-            "caught_lost_indent": not neg_indent["passed"],
-            "caught_non_multiline_edit": not neg_multiline["passed"],
-            "pass": neg_ok,
-        },
+        "negative_control": neg,
         "crossover_examples": {"qwen4_35b_nvfp4": crossover_35b, "qwen35_9b_q4": crossover_9b},
     }
 
 
-def run_live(url: str, model: str, token: str | None = None) -> dict[str, Any]:
+def run_live(
+    url: str,
+    model: str,
+    token: str | None = None,
+    trials: int = 1,
+    temperature: float | None = None,
+) -> dict[str, Any]:
+    k = max(1, int(trials))
+    eff_temp = (0.0 if k == 1 else 0.2) if temperature is None else float(temperature)
     tools = [
         {
             "type": "function",
@@ -297,34 +352,122 @@ def run_live(url: str, model: str, token: str | None = None) -> dict[str, Any]:
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    rows = []
+
+    rows: list[dict[str, Any]] = []
+    all_latencies: list[float] = []
+    total_trials_passed = 0
+    total_apparatus_failures = 0
+    cat_strict: dict[str, int] = {"schema": 0, "edit": 0, "antiloop": 0, "boundary": 0}
+    apparatus_error_sample: str | None = None
+
     for c in PROBE_CASES:
-        body = json.dumps({
-            "model": model,
-            "messages": c["messages"],
-            "tools": tools,
-            "temperature": 0.0,
-            "max_tokens": 1024,
-        }).encode()
-        req = urllib.request.Request(f"{url.rstrip('/')}/v1/chat/completions", data=body, headers=headers)
-        with urllib.request.urlopen(req, timeout=90) as resp:
-            d = json.loads(resp.read().decode())
-        tcs = ((d.get("choices") or [{}])[0].get("message") or {}).get("tool_calls") or []
-        if not tcs:
-            rows.append({"id": c["id"], "category": c["category"], "passed": False, "malformed": False, "reasons": ["no_tool_call"]})
-            continue
-        fn = tcs[0].get("function") or {}
-        rows.append(evaluate_probe_response(c, str(fn.get("name") or ""), str(fn.get("arguments") or "{}")))
-    n_pass = sum(r["passed"] for r in rows)
-    return {
+        trial_results: list[dict[str, Any]] = []
+        for t in range(k):
+            body = json.dumps({
+                "model": model,
+                "messages": c["messages"],
+                "tools": tools,
+                "temperature": eff_temp,
+                "max_tokens": 1024,
+            }).encode("utf-8")
+            req = urllib.request.Request(f"{url.rstrip('/')}/v1/chat/completions", data=body, headers=headers)
+            t0 = time.perf_counter()
+            try:
+                with urllib.request.urlopen(req, timeout=90) as resp:
+                    d = json.loads(resp.read().decode("utf-8"))
+                elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                all_latencies.append(elapsed_ms)
+                tcs = ((d.get("choices") or [{}])[0].get("message") or {}).get("tool_calls") or []
+                if not tcs:
+                    tr = {
+                        "passed": False,
+                        "malformed": False,
+                        "apparatus_error": False,
+                        "reasons": ["no_tool_call"],
+                        "latency_ms": elapsed_ms,
+                    }
+                else:
+                    fn = tcs[0].get("function") or {}
+                    ev = evaluate_probe_response(c, str(fn.get("name") or ""), str(fn.get("arguments") or "{}"))
+                    tr = {
+                        "passed": ev["passed"],
+                        "malformed": ev["malformed"],
+                        "apparatus_error": False,
+                        "reasons": ev["reasons"],
+                        "latency_ms": elapsed_ms,
+                    }
+            except urllib.error.HTTPError as exc:
+                elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                all_latencies.append(elapsed_ms)
+                detail = ""
+                try:
+                    detail = exc.read().decode("utf-8", errors="replace")[:200]
+                except Exception:
+                    pass
+                if apparatus_error_sample is None:
+                    apparatus_error_sample = f"HTTP {exc.code}: {detail}"
+                tr = {
+                    "passed": False,
+                    "malformed": False,
+                    "apparatus_error": True,
+                    "reasons": [f"http_error:{exc.code}"],
+                    "latency_ms": elapsed_ms,
+                }
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+                elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                all_latencies.append(elapsed_ms)
+                if apparatus_error_sample is None:
+                    apparatus_error_sample = f"{type(exc).__name__}: {str(exc)[:200]}"
+                tr = {
+                    "passed": False,
+                    "malformed": False,
+                    "apparatus_error": True,
+                    "reasons": [f"transport_error:{type(exc).__name__}"],
+                    "latency_ms": elapsed_ms,
+                }
+            trial_results.append(tr)
+            # If the endpoint rejects tools with HTTP 400 on the first trial of a case, record remaining trials identically without hammering
+            if t == 0 and tr.get("apparatus_error") and "http_error:400" in tr.get("reasons", []):
+                for _ in range(1, k):
+                    trial_results.append(dict(tr))
+                break
+
+        agg = aggregate_case_trials(c, trial_results)
+        total_trials_passed += agg["trials_passed"]
+        total_apparatus_failures += agg["apparatus_errors"]
+        if agg["passed"]:
+            cat_strict[c["category"]] = cat_strict.get(c["category"], 0) + 1
+        rows.append(agg)
+
+    n_strict_pass = sum(1 for r in rows if r["passed"])
+    total_trials = len(rows) * k
+    neg = run_negative_controls()
+    out: dict[str, Any] = {
         "suite": "GBS-QUANT-FLOOR",
         "version": "0.3",
         "mode": "live",
         "model": model,
-        "pass": n_pass >= 10,
-        "probe_passed": f"{n_pass}/{len(rows)}",
+        "trials_per_case": k,
+        "temperature": eff_temp,
+        "total_trials": total_trials,
+        "trials_passed": total_trials_passed,
+        "apparatus_failures": total_apparatus_failures,
+        "pass": n_strict_pass >= 10 and neg["pass"],
+        "probe_passed": f"{n_strict_pass}/{len(rows)}",
+        "pass_at_1_pct": round((total_trials_passed / total_trials) * 100.0, 2) if total_trials else 0.0,
+        "pass_hat_k_pct": round((n_strict_pass / len(rows)) * 100.0, 2) if rows else 0.0,
+        "category_strict_passed": cat_strict,
+        "latency_ms": {
+            "p50": _percentile(all_latencies, 50.0),
+            "p90": _percentile(all_latencies, 90.0),
+            "mean": round(sum(all_latencies) / len(all_latencies), 2) if all_latencies else None,
+        },
+        "negative_control": neg,
         "cases": rows,
     }
+    if apparatus_error_sample is not None:
+        out["apparatus_error"] = apparatus_error_sample
+    return out
 
 
 def main() -> int:
@@ -333,6 +476,8 @@ def main() -> int:
     ap.add_argument("--url")
     ap.add_argument("--model")
     ap.add_argument("--token")
+    ap.add_argument("--trials", type=int, default=1, help="Number of trials per probe case (use 3 for Scoreboard submissions)")
+    ap.add_argument("--temperature", type=float, default=None, help="Sampling temperature (default 0.0 for K=1, 0.2 for K>1)")
     ap.add_argument("--calc-crossover")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
@@ -340,11 +485,16 @@ def main() -> int:
         res = calculate_hybrid_crossover(**json.loads(args.calc_crossover))
         print(json.dumps(res, indent=2))
         return 0
-    res = run_live(args.url, args.model, args.token) if (args.url and args.model and not args.self_test) else run_self_test()
+    res = (
+        run_live(args.url, args.model, args.token, trials=args.trials, temperature=args.temperature)
+        if (args.url and args.model and not args.self_test)
+        else run_self_test()
+    )
     if args.json:
         print(json.dumps(res, indent=2))
     else:
-        print(f"GBS-QUANT-FLOOR ({res['mode']}): {'PASS' if res['pass'] else 'FAIL'} ({res['probe_passed']})")
+        extra = f" pass^K={res['pass_hat_k_pct']}% K={res['trials_per_case']}" if "trials_per_case" in res else ""
+        print(f"GBS-QUANT-FLOOR ({res['mode']}): {'PASS' if res['pass'] else 'FAIL'} ({res['probe_passed']}{extra})")
     return 0 if res["pass"] else 1
 
 

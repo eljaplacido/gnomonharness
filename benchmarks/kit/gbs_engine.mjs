@@ -12,9 +12,35 @@
  *   --json                                                Machine-readable JSON output
  */
 import crypto from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+
+function percentile(values, p) {
+  if (!Array.isArray(values) || values.length === 0) return null;
+  const s = [...values].sort((a, b) => a - b);
+  const idx = (p / 100) * (s.length - 1);
+  const lo = Math.floor(idx);
+  const hi = Math.ceil(idx);
+  if (lo === hi) return +s[lo].toFixed(2);
+  return +(s[lo] + (s[hi] - s[lo]) * (idx - lo)).toFixed(2);
+}
+
+export function resolveShellSpawn(harnessCmd) {
+  const probe = spawnSync("sh", ["-c", "exit 0"], { timeout: 3000 });
+  if (probe.status === 0) return ["sh", ["-c", harnessCmd]];
+  if (process.platform === "win32") {
+    for (const candidate of [
+      "C:\\Program Files\\Git\\bin\\sh.exe",
+      "C:\\Program Files\\Git\\usr\\bin\\sh.exe",
+    ]) {
+      if (fs.existsSync(candidate)) return [candidate, ["-c", harnessCmd]];
+    }
+    return ["cmd.exe", ["/d", "/s", "/c", harnessCmd]];
+  }
+  return ["sh", ["-c", harnessCmd]];
+}
 
 function parseArgs(argv) {
   const opts = {
@@ -185,6 +211,10 @@ export async function runObservingProxyHarness({ harnessCmd, upstreamUrl, token 
     etp_headers_seen: new Set(),
     prompt_tokens: 0,
     cached_tokens: 0,
+    call1_wire_bytes: null,
+    call1_system_prompt_bytes: null,
+    call1_tools_schema_bytes: null,
+    turn_latencies_ms: [],
     statuses: [],
   };
 
@@ -218,6 +248,16 @@ export async function runObservingProxyHarness({ harnessCmd, upstreamUrl, token 
           obs.ephemeral_session_ids.add(sid);
         } else {
           obs.primary_session_ids.add(sid);
+          if (obs.call1_wire_bytes === null) {
+            obs.call1_wire_bytes = rawBody.length;
+            const sysMsgs = Array.isArray(parsed.messages)
+              ? parsed.messages.filter((m) => m && m.role === "system")
+              : [];
+            obs.call1_system_prompt_bytes = Buffer.byteLength(JSON.stringify(sysMsgs), "utf8");
+            obs.call1_tools_schema_bytes = parsed.tools !== undefined
+              ? Buffer.byteLength(JSON.stringify(parsed.tools), "utf8")
+              : 0;
+          }
           if (Array.isArray(parsed.messages)) {
             if (!obs.session_turns.has(sid)) obs.session_turns.set(sid, []);
             obs.session_turns.get(sid).push(parsed.messages);
@@ -242,13 +282,18 @@ export async function runObservingProxyHarness({ harnessCmd, upstreamUrl, token 
       }
 
       try {
+        const t0 = performance.now();
         const upRes = await fetch(`${upstream}${path}`, {
           method,
           headers: fwdHeaders,
           body: method === "GET" || method === "HEAD" || method === "DELETE" ? undefined : rawBody,
         });
         const upBuf = Buffer.from(await upRes.arrayBuffer());
+        const elapsedMs = performance.now() - t0;
         obs.statuses.push(upRes.status);
+        if (method === "POST" && path.includes("/chat/completions") && prio !== "ephemeral") {
+          obs.turn_latencies_ms.push(+elapsedMs.toFixed(2));
+        }
         for (const k of upRes.headers.keys()) {
           if (k.toLowerCase().startsWith("x-augur-")) obs.etp_headers_seen.add(k.toLowerCase());
         }
@@ -285,7 +330,8 @@ export async function runObservingProxyHarness({ harnessCmd, upstreamUrl, token 
   let cmdStderrTail = "";
 
   try {
-    const child = spawn("sh", ["-c", harnessCmd], {
+    const [shellBin, shellArgs] = resolveShellSpawn(harnessCmd);
+    const child = spawn(shellBin, shellArgs, {
       env: {
         ...process.env,
         GBS_ENDPOINT_URL: proxyUrl,
@@ -334,7 +380,15 @@ export async function runObservingProxyHarness({ harnessCmd, upstreamUrl, token 
 
   const traceDigest = crypto
     .createHash("sha256")
-    .update(JSON.stringify({ totalPairs, totalInvariant, chat: obs.chat_requests, prompt: obs.prompt_tokens, cached: obs.cached_tokens, deletes: obs.delete_requests }))
+    .update(JSON.stringify({
+      totalPairs,
+      totalInvariant,
+      chat: obs.chat_requests,
+      call1_wire_bytes: obs.call1_wire_bytes,
+      prompt: obs.prompt_tokens,
+      cached: obs.cached_tokens,
+      deletes: obs.delete_requests,
+    }))
     .digest("hex");
 
   const pass =
@@ -356,6 +410,11 @@ export async function runObservingProxyHarness({ harnessCmd, upstreamUrl, token 
       total_requests: obs.requests,
       chat_requests: obs.chat_requests,
       primary_sessions: obs.primary_session_ids.size,
+      call1_wire_bytes: obs.call1_wire_bytes,
+      call1_system_prompt_bytes: obs.call1_system_prompt_bytes,
+      call1_tools_schema_bytes: obs.call1_tools_schema_bytes,
+      median_turn_ms: percentile(obs.turn_latencies_ms, 50),
+      p90_turn_ms: percentile(obs.turn_latencies_ms, 90),
       prefix_pairs_checked: totalPairs,
       prefix_pairs_invariant: totalInvariant,
       prefix_invariance_pct: invariancePct,
