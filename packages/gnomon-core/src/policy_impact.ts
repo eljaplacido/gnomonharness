@@ -13,6 +13,13 @@ import { parseToml, type Policy } from "./config.js";
 
 export type DecisionKind = "allow" | "ask" | "deny";
 
+export interface PolicyImpactFilter {
+  slice?: string;
+  harness?: string;
+  role?: string;
+  tool?: string;
+}
+
 export interface ReplayableCall {
   trail: string;
   seq?: number;
@@ -20,6 +27,7 @@ export interface ReplayableCall {
   role: string;
   tool: string;
   subject: string;
+  slice?: string;
   recordedDecision: DecisionKind;
 }
 
@@ -28,6 +36,7 @@ export interface PolicyImpactDelta {
   harness: string;
   role: string;
   tool: string;
+  slice: string;
   subject: string;
   before: DecisionKind;
   after: DecisionKind;
@@ -41,9 +50,87 @@ export interface PolicyImpactReport {
   unchanged: number;
   tightened: number;
   loosened: number;
+  filter?: PolicyImpactFilter;
   by_harness: Record<string, { tightened: number; loosened: number; unchanged: number }>;
   by_tool: Record<string, { tightened: number; loosened: number; unchanged: number }>;
+  by_slice: Record<string, { tightened: number; loosened: number; unchanged: number }>;
   top_affected: PolicyImpactDelta[];
+}
+
+const SLICE_CONTAINERS = new Set(["packages", "services", "apps", "crates", "libs", "modules"]);
+
+/** Derive a stable monorepo slice / section label from a recorded tool call. */
+export function deriveCallSlice(call: ReplayableCall, repoRoot?: string): string {
+  if (call.slice && call.slice.trim()) return call.slice.trim().replace(/\\/g, "/");
+  const raw = String(call.subject ?? "").trim().replace(/\\/g, "/");
+  if (
+    call.tool === "webfetch" ||
+    call.tool === "websearch" ||
+    /^https?:\/\//i.test(raw)
+  ) {
+    return "(network)";
+  }
+
+  let target = raw;
+  if (call.tool === "bash") {
+    const tokens = raw.split(/\s+/).filter(Boolean);
+    const pathToken = tokens.find(
+      (tok) =>
+        !tok.startsWith("-") &&
+        !/^https?:\/\//i.test(tok) &&
+        !tok.startsWith("/dev/") &&
+        tok.includes("/")
+    );
+    if (!pathToken) return "(shell)";
+    target = pathToken.replace(/^['"]+|['"]+$/g, "");
+  }
+
+  if (repoRoot) {
+    const normRoot = repoRoot.replace(/\\/g, "/").replace(/\/+$/, "");
+    if (normRoot && target.toLowerCase().startsWith(normRoot.toLowerCase() + "/")) {
+      target = target.slice(normRoot.length + 1);
+    }
+  }
+  target = target.replace(/^\.\//, "").replace(/^\/+/, "");
+  const parts = target.split("/").filter(Boolean);
+  if (parts.length <= 1) return "(root)";
+  if (SLICE_CONTAINERS.has(parts[0]!.toLowerCase()) && parts.length >= 3) {
+    return `${parts[0]}/${parts[1]}`;
+  }
+  return parts[0]!;
+}
+
+/** Filter replayable calls to a specific slice, harness, role, or tool. */
+export function filterReplayableCalls(
+  calls: ReplayableCall[],
+  filter?: PolicyImpactFilter,
+  repoRoot?: string
+): ReplayableCall[] {
+  if (!filter) return calls;
+  const fSlice = filter.slice?.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "").replace(/\/+$/, "").toLowerCase();
+  const fHarness = filter.harness?.trim().toLowerCase();
+  const fRole = filter.role?.trim().toLowerCase();
+  const fTool = filter.tool?.trim().toLowerCase();
+  return calls.filter((call) => {
+    if (fHarness && call.harness.toLowerCase() !== fHarness) return false;
+    if (fRole && call.role.toLowerCase() !== fRole) return false;
+    if (fTool && call.tool.toLowerCase() !== fTool) return false;
+    if (fSlice) {
+      const slice = deriveCallSlice(call, repoRoot).toLowerCase();
+      let normSubj = String(call.subject ?? "").trim().replace(/\\/g, "/").toLowerCase();
+      if (repoRoot) {
+        const normRoot = repoRoot.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+        if (normRoot && normSubj.startsWith(normRoot + "/")) {
+          normSubj = normSubj.slice(normRoot.length + 1);
+        }
+      }
+      normSubj = normSubj.replace(/^\.\//, "").replace(/^\/+/, "");
+      const sliceMatch = slice === fSlice || slice.startsWith(fSlice + "/") || slice.startsWith(fSlice);
+      const subjMatch = normSubj.startsWith(fSlice) || normSubj.includes("/" + fSlice) || normSubj.includes(fSlice);
+      if (!sliceMatch && !subjMatch) return false;
+    }
+    return true;
+  });
 }
 
 const RANK: Record<DecisionKind, number> = { allow: 0, ask: 1, deny: 2 };
@@ -159,24 +246,34 @@ export function computePolicyImpact(
   currentPolicy: Policy,
   candidatePolicy: Policy,
   calls: ReplayableCall[],
-  topN = 10
+  topN = 10,
+  options?: { filter?: PolicyImpactFilter; repoRoot?: string }
 ): PolicyImpactReport {
+  const activeFilter = options?.filter;
+  const hasFilter = Boolean(
+    activeFilter && (activeFilter.slice || activeFilter.harness || activeFilter.role || activeFilter.tool)
+  );
+  const filteredCalls = hasFilter ? filterReplayableCalls(calls, activeFilter, options?.repoRoot) : calls;
   let unchanged = 0;
   let tightened = 0;
   let loosened = 0;
   const byHarness: Record<string, { tightened: number; loosened: number; unchanged: number }> = {};
   const byTool: Record<string, { tightened: number; loosened: number; unchanged: number }> = {};
+  const bySlice: Record<string, { tightened: number; loosened: number; unchanged: number }> = {};
   const affected: PolicyImpactDelta[] = [];
 
-  for (const call of calls) {
+  for (const call of filteredCalls) {
+    const slice = deriveCallSlice(call, options?.repoRoot);
     const before = evalPolicyOnCall(currentPolicy, call);
     const after = evalPolicyOnCall(candidatePolicy, call);
     const h = (byHarness[call.harness] ??= { tightened: 0, loosened: 0, unchanged: 0 });
     const t = (byTool[call.tool] ??= { tightened: 0, loosened: 0, unchanged: 0 });
+    const s = (bySlice[slice] ??= { tightened: 0, loosened: 0, unchanged: 0 });
     if (before.decision === after.decision) {
       unchanged++;
       h.unchanged++;
       t.unchanged++;
+      s.unchanged++;
       continue;
     }
     const direction = RANK[after.decision] > RANK[before.decision] ? "tightened" : "loosened";
@@ -184,10 +281,12 @@ export function computePolicyImpact(
       tightened++;
       h.tightened++;
       t.tightened++;
+      s.tightened++;
     } else {
       loosened++;
       h.loosened++;
       t.loosened++;
+      s.loosened++;
     }
     if (affected.length < topN) {
       affected.push({
@@ -195,6 +294,7 @@ export function computePolicyImpact(
         harness: call.harness,
         role: call.role,
         tool: call.tool,
+        slice,
         subject: call.subject.slice(0, 140),
         before: before.decision,
         after: after.decision,
@@ -206,12 +306,14 @@ export function computePolicyImpact(
 
   return {
     schema: "gnomon.policy_impact/1",
-    total_replayed: calls.length,
+    total_replayed: filteredCalls.length,
     unchanged,
     tightened,
     loosened,
+    ...(hasFilter ? { filter: activeFilter } : {}),
     by_harness: byHarness,
     by_tool: byTool,
+    by_slice: bySlice,
     top_affected: affected,
   };
 }

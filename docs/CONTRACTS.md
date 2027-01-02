@@ -6543,3 +6543,23 @@ header names (`authorization`, `x-api-key`, `cookie`, `set-cookie`,
   `uncached_prefill_tokens`, `ttft_ms`, `decode_tps`.
 - **Level 0 (harness intrinsic):** `edit_retries`, `verify_failed`,
   `deadline_share`.
+
+## 71. Outer-kernel wrapper — `gnomon guard wrap` (`gnomon.wrap/1`, `gnomon.wrap.probe/1`)
+
+`gnomon guard wrap` runs an external coding agent process inside `gnomon-exec sandbox`
+(Linux Landlock + seccomp or macOS Seatbelt `sandbox-exec`), complementing client-invoked
+pre-tool hooks with OS-level process containment. The schema, exit codes, and protected
+paths are pinned in `conformance/guard_wrap.json`.
+
+- **Fail-closed exit codes:** `0` wrapped command succeeded and protected paths stayed intact;
+  `2` post-run SHA-256 tamper detected on any protected `.gnomon/` or hook path; `10` ungoverned
+  repository (unless `--allow-ungoverned` or `--probe`) or invalid CLI arguments; `125` OS
+  sandbox unavailable or refused (never falls back to unsandboxed execution).
+- **Protected paths:** `.gnomon`, `.git/config`, `.git/hooks`, `.claude/settings.json`,
+  `.claude/settings.local.json`, `.cursor/hooks.json`, and `opencode.json`. Existing paths are
+  passed via `--readonly` and every protected path is SHA-256 snapshotted before and after exit.
+- **Schemas:** `--probe --json` emits `gnomon.wrap.probe/1` (`schema`, `project`, `governed`,
+  `surface_hash`, `supported`, `error`, `probe`, `protected_paths`). `--json` / `--receipt <path>`
+  emits `gnomon.wrap/1` (`schema`, `host`, `project`, `governed`, `surface_hash`, `exec_bin`,
+  `network`, `reads`, `protected_integrity`, `tampered_paths`, `child_exit_code`, `exit_code`,
+  `duration_ms`).

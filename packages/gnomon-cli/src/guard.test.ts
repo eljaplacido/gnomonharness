@@ -33,6 +33,7 @@ import {
   diffSnapshots,
   shellCommand,
   snapshotProtectedPaths,
+  WRAP_PROTECTED_PATHS,
   CLAUDE_CODE_MATCHER,
   CLAUDE_CODE_MATCHED_TOOLS,
   HOOK_AGENTS,
@@ -1280,7 +1281,10 @@ process.exit(1);
       const p = guardBin(["wrap", "--dir", r, "--probe", "--json"], "", r, env);
       expect(p.code).toBe(125);
       const probeDoc = JSON.parse(p.stdout);
-      expect(probeDoc.schema).toBe("gnomon.wrap.probe/1");
+      const wrapFixture = JSON.parse(readFileSync(join(ROOT, "conformance/guard_wrap.json"), "utf-8"));
+      expect(probeDoc.schema).toBe(wrapFixture.probe_schema);
+      expect(Object.keys(probeDoc).sort()).toEqual([...wrapFixture.probe_keys].sort());
+      expect([...WRAP_PROTECTED_PATHS]).toEqual(wrapFixture.protected_paths);
       expect(probeDoc.governed).toBe(true);
       expect(probeDoc.supported).toBe(false);
 

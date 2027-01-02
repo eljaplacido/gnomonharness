@@ -1940,7 +1940,7 @@ function statusGuard(args: GuardArgs, out: (s: string) => void): number {
   return st.findings.length ? 2 : 0;
 }
 
-const WRAP_PROTECTED_PATHS = [
+export const WRAP_PROTECTED_PATHS = [
   ".gnomon",
   ".git/config",
   ".git/hooks",
