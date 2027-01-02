@@ -5487,6 +5487,16 @@ the wire and every record are byte-identical to a build without it.
 evidence?, status, decided_at?, decided_by?, note?}` in
 `<project>/.gnomon-proposals/<id>.json` (machine-local, gitignored, never in the
 surface hash; written atomically, mode 0600, never through a symlink).
+An initial publication never replaces an occupied identifier, even if the
+existing file is malformed or another process publishes it first. Generated
+IDs retry known collisions with a bounded limit; explicit IDs refuse a
+collision. An improve run reserves distinct individual and composed IDs before
+probing, and refuses a publication collision rather than changing already
+probed content or silently dropping a component from its composition. The v1
+identifier format and accept/reject update semantics are unchanged. This
+protects each proposal filename, not a transaction over concurrent runs,
+queue limits or run summary files. Filesystems without same-directory hard
+link support fail closed on creation.
 
 | Field | Value |
 |---|---|

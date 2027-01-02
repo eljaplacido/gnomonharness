@@ -26,6 +26,8 @@
 
 ## [Unreleased]
 
+- Prevent proposal ID collisions from replacing existing proposal records; reserve distinct improve IDs and retry generated-ID conflicts without changing memory provenance or the v1 ID shape.
+
 ## [0.6.26] — 2026-12-31
 
 Promotes `OPTIMA_APEX` opt-in guards under `--preset adaptive`, reconciles Studybook documentation across `docs/`, and ships the interactive bilingual `gnomonharness.com` upgrade (PRs #447–#449). Supersedes the unpublished `v0.6.25` draft tag, which was cut prior to PRs #447–#449.
