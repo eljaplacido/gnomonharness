@@ -36,7 +36,7 @@ let root: string;
  * call it holds is asked about, and declining it is a declined approval, which
  * names no rule. So no refusal carries it and no candidate can.
  */
-const REFUSING_RULES = POLICY_RULES.filter((r) => r !== "repo_code");
+const REFUSING_RULES = POLICY_RULES.filter((r) => r !== "repo_code" && r !== "holdout_path");
 
 const cfg = (): any => ({ gnomonDir: join(root, ".gnomon"), config: { audit: {} } });
 const settings = (): ResolvedAudit => ({

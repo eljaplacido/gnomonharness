@@ -113,7 +113,7 @@ export interface SkillCandidate {
 export function classifyRefusal(
   r: Pick<AuditRecord, "kind"> & Record<string, unknown>
 ): { rule: string; pattern: string } | null {
-  if (r.kind !== "tool_call" || r.bucket !== "refusal") return null;
+  if (r.kind !== "tool_call" || r.bucket !== "refusal" || r.rule === "holdout_path") return null;
   const summary = typeof r.summary === "string" ? r.summary : "";
   const tool = typeof r.tool === "string" ? r.tool : "";
   const target = typeof r.target === "string" ? r.target : "";

@@ -348,6 +348,26 @@ describe("governance levels — gnomon guard and the loop decide alike (conforma
     expect(v.error).toMatch(/prevnt.*is not a governance level/);
   });
 
+  it("preserves an independent approval and the separately observed holdout in the emitted guard record", async () => {
+    surface("always", `[audit]\nenabled = true\n`);
+    const append = (file: string, text: string) => {
+      const old = readFileSync(join(repo, ".gnomon", file), "utf-8");
+      put(`.gnomon/${file}`, old + text);
+    };
+    append("policy.toml", "\n[governance.paths]\nholdout = [\"fixtures/**\"]\n");
+    append("roles.toml", "\n[roles.implement.governance]\nholdout = \"observe\"\n");
+    const base = commit("declare held-out fixtures for the test");
+    const v = await guardToolCall({ cwd: repo, role: "implement", base,
+      call: { tool: "read", input: { path: "fixtures/demo" } }, session: "test-consent" });
+    const expected = { decision: "ask", rule: "approval",
+      observed_holdout: { rule: "holdout_path", family: "holdout", verdict: "deny", level: "observe" } };
+    expect(v).toMatchObject(expected);
+    const trail = verifyTrail(v.audit!.trail);
+    expect(trail.ok).toBe(true);
+    const events = readFileSync(v.audit!.trail, "utf8").trim().split("\n").map((line) => JSON.parse(line) as AuditRecord);
+    expect(events.find((r) => r.kind === "guard")).toMatchObject(expected);
+  });
+
   it("guard records carry verdict, family, level, call id and host mode, with [audit] off", async () => {
     levelSurface("advise");
     const hr = fromClaudeCode({

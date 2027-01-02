@@ -72,6 +72,7 @@
             "outside_root",
             "secret_path",
             "ci_path",
+            "holdout_path",
             "network",
             "url",
             "repo_code",
@@ -93,7 +94,14 @@
         "exit": {"type": "integer", "enum": [0, 2, 3, 10]},
         "exempt": {"type": "string", "enum": ["readonly_bash"]},
         "verdict": {"type": "string", "enum": ["allow", "deny", "ask"]},
-        "family": {"type": ["string", "null"], "enum": ["write", "bash", "network", "secrets", "rules", "ci", null]},
+        "family": {"type": ["string", "null"], "enum": ["write", "bash", "network", "secrets", "rules", "ci", "holdout", null]},
+        "observed_holdout": {
+          "type": "object", "required": ["rule", "family", "level", "verdict"], "additionalProperties": false,
+          "properties": {
+            "rule": {"enum": ["holdout_path"]}, "family": {"enum": ["holdout"]},
+            "level": {"enum": ["observe", "advise"]}, "verdict": {"enum": ["deny"]}
+          }
+        },
         "level": {"type": ["string", "null"], "enum": ["observe", "advise", "prevent", "enforce", null]},
         "call_id": {"type": "string"},
         "delivered": {"type": "boolean", "enum": [false]}

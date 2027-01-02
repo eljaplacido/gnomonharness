@@ -23,6 +23,7 @@ import {
   existsSync,
   statSync,
   readdirSync,
+  opendirSync,
   realpathSync,
   Dirent,
   Stats,
@@ -59,7 +60,7 @@ import { noteKeyVars, sessionKeyVars } from "./credential_pin.js";
 import { proposeSkill, ProposalRefused, renderSkill, SkillProposal } from "./skills.js";
 import { memoryProposeEnabled, memoryId, MEMORY_LIMITS } from "./memory.js";
 import { outputGlimpse } from "./render.js";
-import { adviseText, levelAtLeast, type GovernanceFamily, type GovernanceLevel, type GovernanceLevels, type ProtectedPathLists } from "./governance.js";
+import { adviseText, levelAtLeast, resolveLevels, type GovernanceFamily, type GovernanceLevel, type GovernanceLevels, type ProtectedPathLists } from "./governance.js";
 import { compute, ComputeError } from "./compute.js";
 import type { ImageAttachment, McpRegistry, McpToolInfo } from "./mcp.js";
 import { computeObservationHash, evaluateComputerUseCall, type ComputerUsePolicy } from "./computer_use.js";
@@ -1923,6 +1924,8 @@ export function readPrecheck(
     const refusal = secretRefusal("read", path);
     if (applies(ctx, "read", refusal)) return { refusal };
   }
+  const holdout = holdoutPathRefusal("read", ctx, resolve(ctx.root, path), true);
+  if (holdout) return { refusal: holdout };
   const abs = resolveInRoot(ctx.root, path, ctx.sandbox, ctx.extraRoots);
   if (!abs) {
     const refusal: Precheck = {
@@ -3263,6 +3266,7 @@ export const POLICY_RULES = [
   "outside_root",
   "secret_path",
   "ci_path",
+  "holdout_path",
   "network",
   "url",
   "repo_code",
@@ -3303,6 +3307,7 @@ export const RULE_FAMILY: Readonly<Record<PolicyRule | "approval", GovernanceFam
   // shared-governance PR 3: the protected-path families (protectedPath).
   secret_path: "secrets",
   ci_path: "ci",
+  holdout_path: "holdout",
   network: "network",
   url: "network",
   approval: "by_tool",
@@ -3339,7 +3344,7 @@ function applies(ctx: ToolContext, tool: string, r: Precheck): boolean {
   if (!ctx.levelled || !ctx.governance || !r.rule) return true;
   const family = ruleFamily(r.rule, tool);
   if (!family) return true;
-  const level = ctx.governance.levels[family];
+  const level = ctx.governance.levels[family] ?? "enforce";
   if (levelAtLeast(level, "prevent")) return true;
   ctx.levelled.push({ rule: r.rule, family, level, verdict: "deny", reason: r.content, ...(r.pattern ? { pattern: r.pattern } : {}) });
   return false;
@@ -3690,7 +3695,7 @@ export function bashPrecheck(args: Record<string, unknown>, ctx: ToolContext): P
   // reading or archiving a record directory or file (cat, grep, head, tar,
   // input redirects, globs). Always active, even without `[governance]`.
   // Then the `secrets` family (only where governance is declared).
-  return recordWordRefusal(command, ctx) ?? secretWordRefusal(command, ctx) ?? deferred[0] ?? null;
+  return recordWordRefusal(command, ctx) ?? secretWordRefusal(command, ctx) ?? holdoutShellRefusal(command, ctx) ?? deferred[0] ?? null;
 }
 
 /**
@@ -4688,7 +4693,7 @@ function hostHooksRefusal(tool: string, path: string, how?: string): Precheck {
 // ---------------------------------------------------------------------------
 
 /** The rules protectedPath answers with, in the order it asks them. */
-export const PROTECTED_RULES = ["record", "surface", "git_hooks", "host_hooks", "ci_path", "secret_path"] as const;
+export const PROTECTED_RULES = ["record", "surface", "git_hooks", "host_hooks", "ci_path", "secret_path", "holdout_path"] as const;
 export type ProtectedRule = (typeof PROTECTED_RULES)[number];
 
 /**
@@ -4732,6 +4737,7 @@ export function protectedPath(
   if (want("secret_path") && (pathListed(lists.secrets, ctx.root, abs) || ENV_DUMP_PATH.test(resolve(abs).split(sep).join("/")))) {
     return { rule: "secret_path", family: "secrets" };
   }
+  if (want("holdout_path") && matchesHoldout(ctx, abs, false)) return { rule: "holdout_path", family: "holdout" };
   return null;
 }
 
@@ -4819,6 +4825,79 @@ function protectedBelow(ctx: ToolContext, abs: string, rule: "ci_path" | "secret
     if (existsSync(at) && isAncestor(abs, at) && pathListed(list, ctx.root, at)) return at;
   }
   return null;
+}
+
+/** A content-free reason: a rejection never discloses a configured filename or its presence. */
+function holdoutRefusal(tool: string): Precheck {
+  return { rule: "holdout_path", code: TOOL_DENIED,
+    content: "Refused: this operation can reach protected evaluation material or its read scope cannot be established ([governance.paths] holdout).",
+    summary: `${tool} — refused (holdout path)` };
+}
+
+function matchesHoldout(ctx: ToolContext, abs: string, includeChildren: boolean): boolean {
+  const anchors = ctx.protectedPaths?.holdout;
+  if (!anchors?.length) return false;
+  const real = realpathOfNearest(abs);
+  return anchors.some((p) => {
+    const anchor = resolve(ctx.root, p.endsWith("/**") ? p.slice(0, -3) : p);
+    const matches = (a: string, file: string) =>
+      isAncestor(a, file) || (includeChildren && isAncestor(file, a));
+    return matches(anchor, abs) || matches(realpathOfNearest(anchor), real);
+  });
+}
+
+/** Roots are validated literals, not shell globs. Compare both spellings and conservative aliases. */
+function holdoutPathRefusal(tool: string, ctx: ToolContext, abs: string, includeChildren: boolean): Precheck | null {
+  const anchors = ctx.protectedPaths?.holdout;
+  if (!anchors?.length) return null;
+  const real = realpathOfNearest(abs);
+  const reach = matchesHoldout(ctx, abs, includeChildren);
+  // A second hardlink has no unique path identity. Refuse rather than infer its origin.
+  let ambiguous = !isAncestor(realpathOrSelf(ctx.root), real) ||
+    isAncestor(resolve(ctx.root, ".git"), abs) || isAncestor(resolve(realpathOrSelf(ctx.root), ".git"), real);
+  // A bounded public directory search may not follow unexamined links, special files, or
+  // trees too large to classify. No file contents are opened for this metadata walk.
+  if (!reach && !ambiguous) {
+    const pending = [abs]; let remaining = 4096;
+    try {
+      while (pending.length) {
+        const node = pending.pop()!, st = lstatSync(node);
+        if (st.isSymbolicLink() || (st.isFile() ? st.nlink > 1 : !st.isDirectory())) { ambiguous = true; break; }
+        if (includeChildren && st.isDirectory()) {
+          const dir = opendirSync(node);
+          try {
+            for (let child; (child = dir.readSync()) !== null;) {
+              if (--remaining < 0) { ambiguous = true; break; }
+              pending.push(join(node, child.name));
+            }
+          } finally { dir.closeSync(); }
+          if (ambiguous) break;
+        }
+      }
+    } catch (error) { ambiguous = !["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? ""); }
+  }
+  if (!reach && !ambiguous) return null;
+  const r = holdoutRefusal(tool);
+  return applies(ctx, tool, r) ? r : null;
+}
+
+/** Do not try to deduce the file accesses of arbitrary scripts. The bounded read lane has
+ * no switches, expansion, environment substitution or compound commands. Everything else
+ * is a potential holdout read and is recorded as such, not as evidence of actual access. */
+function holdoutShellRefusal(command: string, ctx: ToolContext): Precheck | null {
+  if (!ctx.protectedPaths?.holdout?.length) return null;
+  const text = command.trim();
+  if (/^(pwd|true|false)$/.test(text)) return null;
+  const simple = /^(?:cat|head|tail|wc) +(?:-- +)?([A-Za-z0-9._/][A-Za-z0-9._/-]*(?: +[A-Za-z0-9._/][A-Za-z0-9._/-]*)*)$/.exec(text);
+  if (simple && !/[\r\n]/.test(command)) {
+    for (const word of simple[1]!.split(/ +/)) {
+      const r = holdoutPathRefusal("bash", ctx, resolve(ctx.bashCwd ?? ctx.root, word), true);
+      if (r) return r;
+    }
+    return null;
+  }
+  const r = holdoutRefusal("bash");
+  return applies(ctx, "bash", r) ? r : null;
 }
 
 const SECRET_WHY =
@@ -7970,6 +8049,8 @@ export function searchPrecheck(
         if (applies(ctx, tool, r)) return r;
       }
     }
+    const holdout = holdoutPathRefusal(tool, ctx, at, true);
+    if (holdout) return holdout;
     if (!resolveInRoot(ctx.root, scope, ctx.sandbox, ctx.extraRoots)) {
       const r: Precheck = {
         rule: "sandbox",
@@ -8220,6 +8301,11 @@ export function writePrecheck(
   ctx: ToolContext
 ): { refusal: Precheck } | { abs: string; surface: boolean } {
   const path = String(args.path ?? "");
+  if (ctx.protectedPaths?.holdout?.length && (typeof args.path !== "string" || !path.trim())) {
+    return { refusal: { rule: "malformed", code: TOOL_DENIED,
+      content: `Refused: ${tool} needs a non-empty path. No file was selected.`,
+      summary: `${tool} — no path given` } };
+  }
   if (tool === "write" && typeof args.content !== "string") {
     return {
       refusal: {
@@ -8309,6 +8395,8 @@ export function writePrecheck(
     const refusal = ciRefusal(tool, path);
     if (applies(ctx, tool, refusal)) return { refusal };
   }
+  const holdout = holdoutPathRefusal(tool, ctx, abs, false);
+  if (holdout) return { refusal: holdout };
   const scope = writeAllowed(ctx, abs);
   if (!scope.ok) {
     const refusal: Precheck = {
@@ -9452,7 +9540,7 @@ function applyLevels(
   const extra = hits.length > 0 ? { levelled: hits } : {};
   if (said.decision !== "allow" || hits.length === 0) {
     const family = familyOf(said.rule);
-    return { ...said, verdict, family, level: family ? governance.levels[family] : null, ...extra };
+    return { ...said, verdict, family, level: family ? (governance.levels[family] ?? "enforce") : null, ...extra };
   }
   const first = hits[0]!;
   return {
@@ -9607,8 +9695,22 @@ export async function executeTool(
   // toolCallPolicy, the function `gnomon guard` calls, and the tool then runs
   // with the same levelling, so its own precheck skips exactly the verdicts
   // the decision recorded. Absent a declaration, none of this runs.
+  // Extension tools, general programs and more-privileged child agents have no
+  // path-bounded read contract. Never let a model elevate its own holdout role.
   let levels: PolicyDecision | undefined;
   let runCtx = ctx;
+  if (ctx.protectedPaths?.holdout?.length && !DECIDED_TOOLS.has(name) && !["todo", "note", "compute"].includes(name)) {
+    const parent = ctx.governance?.levels.holdout ?? "enforce";
+    const child = name === "task" && typeof args.role === "string" && ctx.config
+      ? resolveLevels(ctx.config, args.role)?.levels.holdout : undefined;
+    if (name !== "task" || !child || !levelAtLeast(child, parent)) {
+      const refusal = holdoutRefusal(name);
+      const denied = levelAtLeast(parent, "prevent");
+      levels = { decision: denied ? "deny" : "allow", verdict: "deny", rule: "holdout_path",
+        family: "holdout", level: parent, reason: refusal.content };
+      if (denied) return withGovernance(outcomeOf(refusal), levels);
+    }
+  }
   if (ctx.governance && DECIDED_TOOLS.has(name)) {
     levels = await toolCallPolicy(name, args, ctx, offered);
     const askLevelled = levels.levelled?.some((h) => h.verdict === "ask") ?? false;

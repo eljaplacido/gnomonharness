@@ -6,7 +6,7 @@
     "and [governance.paths] does not declare the list. A declared list REPLACES its default; an empty",
     "list protects nothing. With no governance declared neither family exists.",
     "",
-    "Pattern forms: `name` (no slash) is the last component of a path, anywhere; `dir/x/**` is",
+    "Secret/CI pattern forms: `name` (no slash) is the last component of a path, anywhere; `dir/x/**` is",
     "relative to the repository root and names the directory too; `~/...` is under the home",
     "directory; `/...` is absolute; `!pattern` excepts. The last matching pattern decides.",
     "",
@@ -14,6 +14,7 @@
     "list declares it away. packages/gnomon-core/src/protected_paths.test.ts pins this file against",
     "DEFAULT_SECRET_PATHS / DEFAULT_CI_PATHS."
   ],
+  "holdout": [],
   "secrets": [
     ".env",
     ".env.*",
@@ -70,9 +71,15 @@
   ],
   "rules": {
     "secret_path": "secrets",
-    "ci_path": "ci"
+    "ci_path": "ci",
+    "holdout_path": "holdout"
   },
   "binds": {
+    "holdout_path": [
+      "opt-in root-relative literal paths and directory/** subtrees; no default locations",
+      "governed file reads, searches and supported shell reads; candidate scope includes a declared holdout",
+      "use separate workspaces or operating-system isolation for physical custody of withheld material"
+    ],
     "secret_path": [
       "read",
       "write",

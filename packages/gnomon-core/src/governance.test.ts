@@ -68,6 +68,10 @@ describe("resolveLevels: max along the layers, tighten-only", () => {
       for (const b of GOVERNANCE_LEVELS) {
         const g = composeLevels([layer("a", { level: a }), layer("b", { level: b })])!;
         for (const f of GOVERNANCE_FAMILIES) {
+          if (f === "holdout") {
+            expect(g.levels.holdout).toBeUndefined(); // the custody boundary is explicitly opt-in
+            continue;
+          }
           expect(levelAtLeast(g.levels[f], a) && levelAtLeast(g.levels[f], b)).toBe(true);
           const floor = LEVEL_FLOOR[f];
           if (floor) expect(levelAtLeast(g.levels[f], floor)).toBe(true);

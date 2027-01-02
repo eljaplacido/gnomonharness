@@ -1802,6 +1802,39 @@ secrets_in_root = "allow"   # recorded in session_start.resolved.secrets_in_root
 Below `prevent`, and with `exec = "off"`, nothing changes; `gnomon security`
 lists in-tree secrets as `secrets_in_tree`.
 
+**Withhold acceptance tests from builders.** Put these declarations in the two
+indicated files (add the key to an existing table rather than repeating it):
+
+```toml
+# .gnomon/policy.toml
+[governance.paths]
+holdout = ["holdouts/**"]
+
+# .gnomon/roles.toml
+[roles.verifier.governance]
+holdout = "observe"
+```
+
+A builder with no holdout override is refused a governed read of those
+fixtures. The trusted verifier can use its existing read tool and the holdout
+verdict is recorded; enable auditing for the native session. An explicit
+repository-wide holdout floor or another binding rule can still refuse it.
+A broad request covering both public and held-out files can also be refused:
+have the builder work under a known public directory. For genuinely secret
+tests, keep the files **and their results** in a verifier-only workspace.
+Give the verifier read tools, not write privileges over test fixtures. A restricted
+builder can use native reads, edits and scoped searches on public files. Its shell
+is limited to simple literal file reads (`cat`, `head`, `tail`, `wc` without
+options), `pwd`, `true`, and `false`. Normal builds, test commands, unknown
+extensions, and delegation to a less restricted role are intentionally refused.
+Run those builds/tests in an independently isolated workspace or as a separate
+trusted verifier. Keep held-out files and prior results out of the builder's Git
+history, model context and shared logs as well. This setting does not sandbox
+arbitrary processes, redact test output, or attest retrospectively that the
+builder never saw a fixture. Verifier code that runs the builder's program needs
+a separately isolated interface; return only the allowed result. The bounded shell
+lane assumes trusted command binaries and a stable workspace during the check and read.
+
 **Writes outside the project.** Under the same declaration a shell command
 that writes or removes something outside the repository root is refused as
 `outside_root` (CONTRACTS.md §38): `rm -rf ../sibling`, `cd .. && rm -rf x`,
