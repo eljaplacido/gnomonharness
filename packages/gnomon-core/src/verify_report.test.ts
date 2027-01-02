@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, symlinkSync, linkSync, mkdirSync, rmSync, renameSync, unlinkSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, symlinkSync, linkSync, mkdirSync, rmSync, renameSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -224,10 +224,31 @@ describe("declared JUnit output custody", () => {
     const r=await withVerifierReport(root,"junit:a.xml",async()=>{writeFileSync(join(root,"a.xml"),good);return "done";});
     expect(r.error).toBeUndefined();expect(r.evidence?.tests).toHaveLength(1);
   });
-  it("never deletes or reads an atomic-replace output",async () => {
-    const root=dir(),out=join(root,"a.xml");
-    const r=await withVerifierReport(root,"junit:a.xml",async()=>{writeFileSync(join(root,"tmp"),good);renameSync(join(root,"tmp"),out);});
-    expect(r.error).toBeTruthy();expect(r.evidence).toBeUndefined();expect(readFileSync(out)).toEqual(good);
+  it("never accepts or deletes the verifier's atomic-replace output", async () => {
+    const root = dir(), out = join(root, "a.xml"), replacement = join(root, "tmp");
+    let renameError: NodeJS.ErrnoException | undefined;
+    const r = await withVerifierReport(root, "junit:a.xml", async () => {
+      writeFileSync(replacement, good);
+      try { renameSync(replacement, out); }
+      catch (err) { renameError = err as NodeJS.ErrnoException; throw err; }
+      return "replaced";
+    });
+    expect(r.evidence).toBeUndefined();
+    if (renameError) {
+      // Windows can deny renaming over the harness's held file descriptor.
+      expect(process.platform).toBe("win32");
+      expect(renameError).toMatchObject({ syscall: "rename", path: replacement, dest: out });
+      expect(["EPERM", "EACCES", "EBUSY"]).toContain(renameError.code);
+      expect(r.error).toBe("verification command did not complete");
+      expect(r.output).toBeUndefined();
+      expect(readFileSync(replacement)).toEqual(good);
+      expect(readdirSync(root)).not.toContain("a.xml"); // only the reservation was cleaned
+    } else {
+      expect(r.output).toBe("replaced");
+      expect(r.error).toBe("declared report was replaced or linked");
+      expect(readFileSync(out)).toEqual(good); // never remove the replacement
+      expect(readdirSync(root)).not.toContain("tmp");
+    }
   });
   it.skipIf(process.platform==="win32")("refuses symlink ancestors and leaf aliases; no writes to the original",async () => {
     const root=dir(),outside=dir(),file=join(outside,"keep.xml");writeFileSync(file,"keep");
