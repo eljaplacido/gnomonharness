@@ -32,6 +32,8 @@ import {
 import { readVerifyRun } from "./must_fail_first.js";
 import { toolTimeoutMs } from "./prompt_loop.js";
 import { executeTool, type ToolContext, type ToolOutcome } from "./tools.js";
+import { resolveAudit } from "./audit.js";
+import { runReportPhase, evaluateReportGate } from "./verify_criterion.js";
 import { verifyContext } from "./verify_run.js";
 import type { VerifyVerdict } from "./verify_outcome.js";
 
@@ -162,15 +164,21 @@ export async function probeVerify(dir: string, deps: VerifyProbeDeps = {}): Prom
   const vctx = verifyContext(ctx, declared ?? {});
   const run = deps.run ?? ((command: string, c: ToolContext) => executeTool("bash", { command }, c, new Set(["bash"])));
   const t0 = now();
-  const out = await run(report.command, vctx);
+  // Doctor probes only the current tree. A fresh declared report is needed
+  // even when the command exits zero; no base or regression claim is made.
+  const phase = declared?.report === undefined ? undefined : await runReportPhase(root, declared,
+    command => run(command, vctx), [config.gnomonDir, resolveAudit(config).dir]);
+  const observed = phase ? evaluateReportGate(phase) : undefined;
+  const out = phase ? phase.out : await run(report.command, vctx);
   report.duration_ms = now() - t0;
 
-  const read = readVerifyRun(out, declared);
+  const raw = readVerifyRun(out, declared);
+  const read = observed ? {...raw, verdict:observed.status} : raw;
   report.exit = read.notRun ? null : (read.exit ?? 1);
   report.verdict = read.verdict;
 
   if (read.verdict === "unrunnable") {
-    const why = read.notRun ? out.summary.replace(/^bash — /, "") : `exit ${read.exit}`;
+    const why = observed?.reason ?? (read.notRun ? out.summary.replace(/^bash — /, "") : `exit ${read.exit}`);
     report.tail = tailOf(out.content);
     add({
       kind: "unrunnable",

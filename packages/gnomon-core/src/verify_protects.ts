@@ -217,7 +217,11 @@ export function changedProtected(
   root: string,
   verify: Pick<ResolvedVerify, "protects" | "command">
 ): string[] {
-  const now = snapshotProtected(root, verify).files;
+  return changedProtectedSnapshots(before, snapshotProtected(root, verify));
+}
+
+export function changedProtectedSnapshots(before: ProtectSnapshot, after: ProtectSnapshot): string[] {
+  const now = after.files;
   const paths = new Set([...before.files.keys(), ...now.keys()]);
   return [...paths].filter((p) => (before.files.get(p) ?? null) !== (now.get(p) ?? null)).sort();
 }

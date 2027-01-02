@@ -1512,6 +1512,8 @@ export interface ToolContext {
    */
   preImages?: Map<string, string>;
   hypFlags?: HypFlags;
+  /** Strict report mode needs to distinguish an absent file from an empty one. */
+  reportPreModes?: Map<string, number | null>;
   /**
    * Where a degradation inside a tool is recorded. Optional: a tool that runs
    * without one still behaves identically, it just cannot write to the trail.
@@ -8422,7 +8424,11 @@ async function writeTool(
 
   let before: string;
   try {
-    before = existsSync(abs) ? readModelFile(ctx, abs) : "";
+    const existed = existsSync(abs);
+    before = existed ? readModelFile(ctx, abs) : "";
+    if (ctx.reportPreModes && !ctx.reportPreModes.has(abs)) {
+      ctx.reportPreModes.set(abs, existed ? statSync(abs).mode & 0o7777 : null);
+    }
   } catch (err) {
     return unreadable("write", path, err);
   }
@@ -8540,6 +8546,7 @@ async function editTool(
   let before: string;
   try {
     before = readModelFile(ctx, abs);
+    if (ctx.reportPreModes && !ctx.reportPreModes.has(abs)) ctx.reportPreModes.set(abs, statSync(abs).mode & 0o7777);
   } catch (err) {
     return unreadable("edit", path, err);
   }

@@ -1,4 +1,16 @@
 {
+  "node_junit_profile": {
+    "producer": "node:test v24.24.0 --test-reporter=junit",
+    "head": "junit_node24/head.xml",
+    "base": "junit_node24/base.xml",
+    "paired_counts": {"regression": 2, "preservation": 2, "skipped": 2},
+    "pending_fixtures": {
+      "flat": {"head": "junit_node24/pending-flat-head.xml", "base": "junit_node24/pending-flat-base.xml", "regression": 1, "preservation": 1},
+      "nested": {"head": "junit_node24/pending-nested-head.xml", "base": "junit_node24/pending-nested-base.xml", "regression": 1, "preservation": 2},
+      "preserve": {"head": "junit_node24/pending-preserve-head.xml", "base": "junit_node24/pending-preserve-base.xml", "regression": 0, "preservation": 3},
+      "only": {"head": "junit_node24/pending-only-head.xml", "base": "junit_node24/pending-only-base.xml", "regression": 0, "preservation": 0}
+    }
+  },
   "version": 1,
   "_comment": [
     "The opt-in keys of [verify] and what they resolve to (docs/CONTRACTS.md section 53).",
@@ -7,7 +19,26 @@
     "adds nothing to what runs. Asserted by packages/gnomon-core/src/verify_setup.test.ts.",
     "Since #232: the verdict table (`verdicts`, `contracts`) and `exit_cases`: one run of the check with an exit, read by the loop (`gnomon task`) and by `gnomon check` through the same table. `check_status` is the `verify` entry's status in a `gnomon check` verdict (regressed is a fail there: a judge of someone else's change has no model to hand it to).",
     "Since #234: `protects` (docs/CONTRACTS.md section 53). `detected` is what the token `@detected` names besides the files the command itself runs (`command_files`); `digest_cases` say what counts as a change to a protected file, by file. A turn that changes one cannot come out `passed`: `passed_unverified`. Asserted by packages/gnomon-core/src/verify_protects.test.ts.",
-    "Since #235: `task_exit` is the exit `gnomon task --require-verify` (or [verify] exit_on_fail) gives a task whose bucket says 0 (a refusal or apparatus failure keeps its own exit); `flag_exit: null` leaves it 0. Without the flag every row is 0 (#211). `doctor_verify` is `gnomon doctor verify`: its schema, exits, finding kinds, and the cases the probe is tested on. Asserted by packages/gnomon-core/src/verify_exit_detail.test.ts."
+    "Since #235: `task_exit` is the exit `gnomon task --require-verify` (or [verify] exit_on_fail) gives a task whose bucket says 0 (a refusal or apparatus failure keeps its own exit); `flag_exit: null` leaves it 0. Without the flag every row is 0 (#211). `doctor_verify` is `gnomon doctor verify`: its schema, exits, finding kinds, and the cases the probe is tested on. Asserted by packages/gnomon-core/src/verify_exit_detail.test.ts.",
+    "Since #268: report_cases describe observations from the declared JUnit report and, when applicable, the same tests re-run on the original sources. Asserted by packages/gnomon-core/src/verify_criterion.test.ts."
+  ],
+  "report_cases": [
+    {"name": "head report passes with a legitimate skipped sibling", "head": {"exit": 0, "tests": {"active": "passed", "skip": "skipped"}}, "require_fail_first": false, "expected": {"status": "passed", "verify_tests": [{"id": "active", "outcome": "passed"}, {"id": "skip", "outcome": "skipped"}]}},
+    {"name": "exit zero without a fresh report is unrunnable", "head": {"exit": 0}, "require_fail_first": false, "expected": {"status": "unrunnable"}},
+    {"name": "head reports no measured tests", "head": {"exit": 0, "tests": {}}, "require_fail_first": false, "expected": {"status": "unrunnable"}},
+    {"name": "all skipped is not a pass", "head": {"exit": 0, "tests": {"skip": "skipped"}}, "require_fail_first": false, "expected": {"status": "unrunnable"}},
+    {"name": "head contradiction cannot pass", "head": {"exit": 0, "tests": {"active": "failed"}}, "require_fail_first": false, "expected": {"status": "unrunnable"}},
+    {"name": "mixed regression and preservation is valid", "head": {"exit": 0, "tests": {"criterion": "passed", "prior": "passed"}}, "require_fail_first": true, "expected": {"status": "passed", "verify_regression_count": 1, "verify_preservation_count": 1, "verify_tests": [{"id": "criterion", "outcome": "passed", "base_outcome": "failed", "kind": "regression"}, {"id": "prior", "outcome": "passed", "base_outcome": "passed", "kind": "preservation"}], "verify_head_only_count": 0, "verify_base_only_count": 0, "pinsNothing": false}, "base": {"exit": 1, "tests": {"criterion": "failed", "prior": "passed"}}},
+    {"name": "per-test error on a completed measured base run can regress", "head": {"exit": 0, "tests": {"criterion": "passed"}}, "require_fail_first": true, "expected": {"status": "passed", "verify_regression_count": 1, "verify_preservation_count": 0, "verify_tests": [{"id": "criterion", "outcome": "passed", "base_outcome": "error", "kind": "regression"}], "verify_head_only_count": 0, "verify_base_only_count": 0, "pinsNothing": false}, "base": {"exit": 1, "tests": {"criterion": "error"}}},
+    {"name": "preservation alone pins nothing", "head": {"exit": 0, "tests": {"criterion": "passed", "prior": "passed"}}, "require_fail_first": true, "expected": {"status": "failed", "pinsNothing": true, "verify_regression_count": 0, "verify_preservation_count": 2, "verify_tests": [{"id": "criterion", "outcome": "passed", "base_outcome": "passed", "kind": "preservation"}, {"id": "prior", "outcome": "passed", "base_outcome": "passed", "kind": "preservation"}], "verify_head_only_count": 0, "verify_base_only_count": 0}, "base": {"exit": 0, "tests": {"criterion": "passed", "prior": "passed"}}},
+    {"name": "a regression for a different ID does not satisfy this criterion", "head": {"exit": 0, "tests": {"criterion": "passed", "other": "passed"}}, "require_fail_first": true, "expected": {"status": "passed", "verify_regression_count": 1, "verify_preservation_count": 1, "verify_tests": [{"id": "criterion", "outcome": "passed", "base_outcome": "passed", "kind": "preservation"}, {"id": "other", "outcome": "passed", "base_outcome": "failed", "kind": "regression"}], "verify_head_only_count": 0, "verify_base_only_count": 0, "pinsNothing": false}, "base": {"exit": 1, "tests": {"criterion": "passed", "other": "failed"}}},
+    {"name": "skipped cases grant neither kind of proof", "head": {"exit": 0, "tests": {"criterion": "passed", "skip": "skipped"}}, "require_fail_first": true, "expected": {"status": "passed", "verify_regression_count": 1, "verify_preservation_count": 0, "verify_tests": [{"id": "criterion", "outcome": "passed", "base_outcome": "failed", "kind": "regression"}, {"id": "skip", "outcome": "skipped", "base_outcome": "skipped"}], "verify_head_only_count": 0, "verify_base_only_count": 0, "pinsNothing": false}, "base": {"exit": 1, "tests": {"criterion": "failed", "skip": "skipped"}}},
+    {"name": "a matched regression is not invalidated by an unmatched head case", "head": {"exit": 0, "tests": {"criterion": "passed", "prior": "passed"}}, "require_fail_first": true, "expected": {"status": "passed", "verify_regression_count": 1, "verify_preservation_count": 0, "verify_tests": [{"id": "criterion", "outcome": "passed", "base_outcome": "failed", "kind": "regression"}, {"id": "prior", "outcome": "passed"}], "verify_head_only_count": 1, "verify_base_only_count": 0, "pinsNothing": false}, "base": {"exit": 1, "tests": {"criterion": "failed"}}},
+    {"name": "paired base contradiction cannot prove a regression", "head": {"exit": 0, "tests": {"criterion": "passed"}}, "require_fail_first": true, "expected": {"status": "unrunnable"}, "base": {"exit": 0, "tests": {"criterion": "failed"}}},
+    {"name": "paired gate requires a measured base report", "head": {"exit": 0, "tests": {"criterion": "passed"}}, "require_fail_first": true, "expected": {"status": "unrunnable"}},
+    {"name": "when paired comparison is not applicable no base or kind is inferred", "head": {"exit": 0, "tests": {"criterion": "passed"}}, "require_fail_first": false, "expected": {"status": "passed", "verify_tests": [{"id": "criterion", "outcome": "passed"}]}},
+    {"name": "disjoint ID sets cannot prove a regression", "head": {"exit": 0, "tests": {"criterion": "passed"}}, "base": {"exit": 1, "tests": {"other": "failed"}}, "require_fail_first": true, "expected": {"status": "failed", "pinsNothing": true, "verify_regression_count": 0, "verify_preservation_count": 0, "verify_head_only_count": 1, "verify_base_only_count": 1, "verify_tests": [{"id": "criterion", "outcome": "passed"}]}},
+    {"name": "a base-only failing ID cannot be credited but a matched regression remains valid", "head": {"exit": 0, "tests": {"criterion": "passed"}}, "base": {"exit": 1, "tests": {"criterion": "failed", "other": "failed"}}, "require_fail_first": true, "expected": {"status": "passed", "pinsNothing": false, "verify_regression_count": 1, "verify_preservation_count": 0, "verify_head_only_count": 0, "verify_base_only_count": 1, "verify_tests": [{"id": "criterion", "outcome": "passed", "base_outcome": "failed", "kind": "regression"}]}}
   ],
   "setup_network": [
     "none",
@@ -27,11 +58,24 @@
       "verify": {},
       "resolves": {},
       "absent": [
+        "report",
         "timeout_seconds",
         "setup",
         "setup_network",
         "setup_timeout_seconds"
       ]
+    },
+    {
+      "name": "strict opt-in report",
+      "verify": {"report": "junit:reports/result.xml"},
+      "resolves": {"report": "junit:reports/result.xml"},
+      "absent": []
+    },
+    {
+      "name": "invalid declaration is not treated as an opt-out",
+      "verify": {"report": false},
+      "resolves": {"report": ""},
+      "absent": []
     },
     {
       "name": "a timeout of the check's own",

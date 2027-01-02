@@ -842,6 +842,8 @@ export interface Policy {
      * `--require-verify` is the same for one run. Also turns on `record_detail`.
      */
     exit_on_fail?: boolean;
+    /** Optional junit:<relative output path>, produced by the declared command. */
+    report?: string;
     /** true: the task record carries `verify_exit`, `verify_rounds`, `verify_reason`, `verify_tail`. */
     record_detail?: boolean;
     /**
@@ -3773,6 +3775,7 @@ export const BLOCK_KEYS: ReadonlyArray<readonly [file: "config.toml" | "policy.t
       "after",
       "max_rounds",
       "test_must_fail_first",
+      "report",
       "test_paths",
       "timeout_seconds",
       "setup",
@@ -7816,6 +7819,8 @@ export interface ResolvedVerify {
    * has not asked for it should not pay that.
    */
   test_must_fail_first: boolean;
+  /** Optional fresh verifier-owned JUnit output. Invalid declarations stay fail-closed. */
+  report?: string;
   /** Which paths count as tests. Globs, matched against the repo-relative path. */
   test_paths: string[];
   /** `[verify] timeout_seconds`, when declared and valid (verify_run.ts). */
@@ -7881,6 +7886,7 @@ export function resolveVerify(config: GnomonConfig): ResolvedVerify | null {
     // turn back. Negative is not.
     max_rounds: Math.max(0, Math.floor(rounds)),
     test_must_fail_first: v?.test_must_fail_first === true,
+    ...(v?.report !== undefined ? {report: typeof v.report === "string" ? v.report : ""} : {}),
     test_paths:
       Array.isArray(v?.test_paths) && v.test_paths.length > 0
         ? (v.test_paths as string[])

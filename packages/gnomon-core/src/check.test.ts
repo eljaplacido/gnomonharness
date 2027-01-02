@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync, existsSync, readdirSync, realpathSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync, existsSync, readdirSync, realpathSync, chmodSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { runCheck, checkExit, type CheckVerdict } from "./check.js";
@@ -159,6 +159,300 @@ describe("gnomon check — a check that fails", () => {
       reason: "the change touched no test",
     });
     expect(v.exit).toBe(0);
+  });
+});
+
+/** A real shell and Node test reporter: head IDs and corresponding base-source outcomes are
+ * measured by two runs, not a model's claim. */
+function reportSurface(mff = true, report = "junit:results.xml"): void {
+  surface({ verify: "node report-tests.cjs", mff });
+  const policy = readFileSync(join(repo, ".gnomon/policy.toml"), "utf8");
+  put(".gnomon/policy.toml", `${policy}report = "${report}"\n`);
+  put(".gitignore", "results.xml\nother.xml\n");
+  put("tests/original.txt", "always\n");
+  put("report-tests.cjs", String.raw`const fs = require('node:fs');
+const source = fs.readFileSync('src/pay.txt','utf8').trim();
+const mode = fs.existsSync('src/mode.txt') ? fs.readFileSync('src/mode.txt','utf8').trim() : '';
+if (mode === 'missing') process.exit(0);
+if (mode === 'mutate-protected') fs.appendFileSync('report-tests.cjs','\n');
+if (mode === 'malformed') { fs.writeFileSync('results.xml','<testsuite>'); process.exit(0); }
+const ids = fs.readdirSync('tests').filter(x=>x.endsWith('.txt')).sort();
+let fails = 0, errors = 0, skipped = 0;
+const cases = ids.map(id=>{
+  const want = fs.readFileSync('tests/'+id,'utf8').trim();
+  const wrap = child=>'<testcase classname="fixture" name="'+id+'">'+child+'</testcase>';
+  if (want === 'skip') { skipped++; return wrap('<skipped/>'); }
+  if (want === 'error-base' && source === '1') { errors++; return wrap('<error/>'); }
+  const ok = want === 'always' || want === source || want === 'error-base';
+  if (!ok) fails++;
+  return '<testcase classname="fixture" name="'+id+'">'+(ok?'':'<failure>assertion</failure>')+'</testcase>';
+});
+fs.writeFileSync(mode === 'other' ? 'other.xml' : 'results.xml', '<testsuite tests="'+ids.length+'" failures="'+fails+'" errors="'+errors+'" skipped="'+skipped+'">'+cases.join('')+'</testsuite>');
+process.exitCode = fails || errors ? 1 : 0;
+`);
+}
+const reportFinding = (v: CheckVerdict) => byId(v,"verify")?.findings?.[0];
+
+describe("gnomon check — opt-in per-ID verification report", () => {
+  it.each([["nested",0,1,2],["preserve",2,0,3],["only",10,null,null]] as const)(
+    "judges pending Node TODOs through the independent check path (%s)", async(shape,exit,regression,preservation) => {
+      reportSurface();
+      for(const side of ["head","base"]) put(side+".xml",readFileSync(new URL("../../../conformance/junit_node24/pending-"+shape+"-"+side+".xml",import.meta.url),"utf8"));
+      put("report-tests.cjs",`const fs=require("node:fs");
+const fixed=fs.readFileSync("src/pay.txt","utf8").trim()===fs.readFileSync("tests/want.txt","utf8").trim();
+fs.copyFileSync(fixed?"head.xml":"base.xml","results.xml");process.exitCode=fixed || ${shape!=="nested"}?0:1;`);
+      const base=commit("base");put("src/pay.txt","2\n");put("tests/want.txt","2\n");
+      const v=await runCheck({dir:repo,base,role:"implement"});
+      expect(v.exit).toBe(exit);
+      const tests=reportFinding(v)?.verify_tests as {id:string,kind?:string}[]|undefined;
+      if(regression===null) expect(tests?.every(t=>t.kind===undefined) ?? true).toBe(true);
+      else {
+        expect(reportFinding(v)).toMatchObject({verify_regression_count:regression,verify_preservation_count:preservation});
+        expect(tests?.filter(t=>t.kind==="regression").map(t=>t.id)).toEqual(regression?["outer.inner::fix"]:[]);
+        expect(tests?.find(t=>t.id==="outer.inner::later promoted")?.kind).toBeUndefined();
+      }
+    });
+  it("judges the same pinned nested Node evidence through the independent check path", async () => {
+    reportSurface();
+    for(const side of ["head","base"]) put(side+".xml",readFileSync(new URL("../../../conformance/junit_node24/"+side+".xml",import.meta.url),"utf8"));
+    put("report-tests.cjs",`const fs=require("node:fs");
+const fixed=fs.readFileSync("src/pay.txt","utf8").trim()===fs.readFileSync("tests/want.txt","utf8").trim();
+fs.copyFileSync(fixed?"head.xml":"base.xml","results.xml");process.exitCode=fixed?0:1;`);
+    const base=commit("base");put("src/pay.txt","2\n");put("tests/want.txt","2\n");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(0);
+    expect(reportFinding(v)).toMatchObject({verify_regression_count:2,verify_preservation_count:2});
+    expect((reportFinding(v)?.verify_tests as {id:string,kind?:string}[]).filter(t=>t.kind==="regression").map(t=>t.id))
+      .toEqual(["batch.one::assertion","batch.one::throw"]);
+  });
+  it("observes matching IDs and a test failing only on base sources", async () => {
+    reportSurface();
+    const base=commit("base");
+    put("src/pay.txt","2\n");
+    put("tests/regression.txt","2\n");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.error).toBeUndefined();
+    expect(v.exit).toBe(0);
+    expect(byId(v,"must_fail_first")).toMatchObject({status:"pass"});
+    expect(reportFinding(v)).toMatchObject({verify_tests:[
+      {id:"fixture::original.txt",outcome:"passed",base_outcome:"passed",kind:"preservation"},
+      {id:"fixture::regression.txt",outcome:"passed",base_outcome:"failed",kind:"regression"},
+    ],verify_report_sha256: expect.stringMatching(/^[0-9a-f]{64}$/),verify_regression_count:1,verify_preservation_count:1,verify_base_report_sha256:expect.stringMatching(/^[0-9a-f]{64}$/)});
+    expect(readFileSync(join(repo,"src/pay.txt"),"utf8")).toBe("2\n");
+    expect(existsSync(join(repo,"results.xml"))).toBe(false);
+    expect(sh(["worktree","list","--porcelain"]).match(/^worktree /gm)).toHaveLength(1);
+    expect(verifyTrail(v.audit!.trail).ok).toBe(true);
+    const trail = readFileSync(v.audit!.trail, "utf8").trim().split("\n").map(x=>JSON.parse(x));
+    expect(trail.find(x=>x.kind==="check")?.checks.find((c:{id:string})=>c.id==="verify").findings[0].verify_tests).toEqual(reportFinding(v)?.verify_tests);
+  });
+  it("does not credit a verifier that changes its protected input while producing a green report", async () => {
+    reportSurface();
+    const p = readFileSync(join(repo,".gnomon/policy.toml"),"utf8");put(".gnomon/policy.toml",p+'protects = ["report-tests.cjs"]\n');
+    const base=commit("base");put("src/mode.txt","mutate-protected");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(2);expect(byId(v,"verify")).toMatchObject({status:"fail",findings:[{verdict:"passed_unverified",protects_changed:["report-tests.cjs"]}]});
+    expect(byId(v,"must_fail_first")?.status).toBe("skipped");
+  });
+  it("a true regression and green characterization are separately recorded, unless evidence is weakened", async () => {
+    reportSurface();
+    const policy=readFileSync(join(repo,".gnomon/policy.toml"),"utf8");
+    put(".gnomon/policy.toml",policy+'protects = ["report-tests.cjs"]\n');
+    // The marker is itself a head test: original inventory lacks it, and head
+    // uses source 2. Only the hybrid can exercise this protected mutation.
+    const runner=readFileSync(join(repo,"report-tests.cjs"),"utf8");
+    put("report-tests.cjs",runner+"\nif (source === '1' && fs.existsSync('tests/mutate-hybrid.txt')) fs.appendFileSync('report-tests.cjs', '\\n');\n");
+    const base=commit("base");
+    put("src/pay.txt","2\n");put("tests/regression.txt","2\n");put("tests/no-op.txt","always\n");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(0);
+    expect(byId(v,"must_fail_first")).toMatchObject({status:"pass"});
+    expect(reportFinding(v)).toMatchObject({verify_regression_count:1,verify_preservation_count:2});
+    expect(reportFinding(v)?.verify_tests).toEqual(expect.arrayContaining([
+      expect.objectContaining({id:"fixture::no-op.txt",kind:"preservation"}),
+      {id:"fixture::regression.txt",outcome:"passed",base_outcome:"failed",kind:"regression"},
+    ]));
+    expect(verifyTrail(v.audit!.trail).ok).toBe(true);
+    const auditChecks=(result:CheckVerdict) => readFileSync(result.audit!.trail,"utf8").trim().split("\n")
+      .map(line=>JSON.parse(line)).filter(record=>record.kind==="check").at(-1)?.checks;
+    expect(auditChecks(v).find((c:{id:string})=>c.id==="verify").findings[0].verify_tests).toEqual(reportFinding(v)?.verify_tests);
+
+    put("tests/mutate-hybrid.txt","always\n");
+    const weakened=await runCheck({dir:repo,base,role:"implement"});
+    expect(weakened.exit).toBe(10);expect(byId(weakened,"must_fail_first")?.status).toBe("error");
+    expect(reportFinding(weakened)?.verify_tests).not.toEqual(expect.arrayContaining([expect.objectContaining({kind:"regression"})]));
+    expect(reportFinding(weakened)?.verify_regression_count ?? 0).toBe(0);
+    expect(JSON.stringify(auditChecks(weakened))).not.toMatch(/"kind":"(?:regression|preservation)"/);
+    expect(verifyTrail(weakened.audit!.trail).ok).toBe(true);
+  });
+  it("source-only changes do not activate the mandatory hybrid gate", async () => {
+    reportSurface();const base=commit("base");put("src/pay.txt","2\n");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(0);
+    expect(byId(v,"must_fail_first")).toMatchObject({status:"skipped"});
+    expect(reportFinding(v)?.verify_tests).toEqual([{id:"fixture::original.txt",outcome:"passed"}]);
+    expect(reportFinding(v)?.verify_base_report_sha256).toBeUndefined();
+  });
+  it.each(["missing","malformed","other"])("does not count exit zero plus %s report as verification", async mode => {
+    reportSurface();const base=commit("base");put("src/mode.txt",mode);
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(10);
+    expect(byId(v,"verify")).toMatchObject({status:"error"});
+    expect(byId(v,"must_fail_first")?.status).toBe("skipped");
+    expect(reportFinding(v)?.verify_tests).toBeUndefined();
+    if(mode==="other")expect(existsSync(join(repo,"other.xml"))).toBe(true);
+  });
+  it("does not reuse the head report when base exits zero without its own fresh report",async()=>{
+    reportSurface();
+    const runner=readFileSync(join(repo,"report-tests.cjs"),"utf8");
+    put("report-tests.cjs",runner.replace("if (mode === 'missing')","if (source === '1' || mode === 'missing')"));
+    const base=commit("base");put("src/pay.txt","2");put("tests/regression.txt","2");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(10);expect(byId(v,"verify")?.status).toBe("pass");expect(byId(v,"must_fail_first")?.status).toBe("error");
+    expect(reportFinding(v)?.verify_base_report_sha256).toBeUndefined();
+    expect((reportFinding(v)?.verify_tests as {kind?:string}[]).every(t=>t.kind===undefined)).toBe(true);
+    expect(existsSync(join(repo,"results.xml"))).toBe(false);
+  });
+  it("nonzero head exit with valid failure report still fails verification",async()=>{
+    reportSurface(false);const base=commit("base");put("tests/regression.txt","2");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(2);expect(byId(v,"verify")?.status).toBe("fail");
+    expect(reportFinding(v)?.verify_tests).toEqual([
+      {id:"fixture::original.txt",outcome:"passed"},{id:"fixture::regression.txt",outcome:"failed"},
+    ]);
+  });
+  it("clears stale untracked report before the run, never credits stale evidence", async () => {
+    reportSurface();const base=commit("base");put("src/mode.txt","missing");
+    put("results.xml",'<testsuite><testcase name="claimed-pass"/></testsuite>');
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(10);
+    expect(byId(v,"verify")).toMatchObject({status:"error"});
+    expect(reportFinding(v)?.verify_tests).toBeUndefined();
+    expect(existsSync(join(repo,"results.xml"))).toBe(false);
+  });
+  it("replaces a stale untracked report with fresh measured observations", async () => {
+    reportSurface();const base=commit("base");put("src/pay.txt","2");
+    put("results.xml",'<testsuite><testcase name="claimed-pass"/></testsuite>');
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(0);
+    expect(reportFinding(v)?.verify_tests).toEqual([{id:"fixture::original.txt",outcome:"passed"}]);
+    expect(existsSync(join(repo,"results.xml"))).toBe(false);
+  });
+  it("changed existing test IDs can prove regression without a third inventory run", async () => {
+    reportSurface();const base=commit("base");put("src/pay.txt","2");put("tests/original.txt","2");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(0);
+    expect(reportFinding(v)).toMatchObject({verify_regression_count:1,verify_preservation_count:0,verify_tests:[
+      {id:"fixture::original.txt",outcome:"passed",base_outcome:"failed",kind:"regression"},
+    ]});
+  });
+  it("fails preservation-only changes with pinsNothing and no regression identity", async () => {
+    reportSurface();const base=commit("base");put("src/pay.txt","2");put("tests/preservation.txt","always");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(2);
+    expect(byId(v,"must_fail_first")).toMatchObject({status:"fail"});
+    expect(reportFinding(v)).toMatchObject({verify_regression_count:0,verify_preservation_count:2});
+    expect((reportFinding(v)?.verify_tests as {kind?:string}[]).every(t=>t.kind==="preservation")).toBe(true);
+  });
+  it("records legitimate skipped cases and observed base testcase errors independently", async () => {
+    reportSurface();const base=commit("base");put("src/pay.txt","2");put("tests/error.txt","error-base");put("tests/skip.txt","skip");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(0);
+    expect(reportFinding(v)).toMatchObject({verify_regression_count:1,verify_preservation_count:1,verify_tests:[
+      {id:"fixture::error.txt",outcome:"passed",base_outcome:"error",kind:"regression"},
+      {id:"fixture::original.txt",outcome:"passed",base_outcome:"passed",kind:"preservation"},
+      {id:"fixture::skip.txt",outcome:"skipped",base_outcome:"skipped"},
+    ]});
+    expect((reportFinding(v)?.verify_tests as {id:string,kind?:string}[]).find(t=>t.id==="fixture::skip.txt")?.kind).toBeUndefined();
+  });
+  it("deleting a test plus a source change still requires genuine regression",async()=>{
+    reportSurface();put("tests/remove.txt","always");
+    const base=commit("base");put("src/pay.txt","2");rmSync(join(repo,"tests/remove.txt"));
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(2);expect(byId(v,"must_fail_first")?.status).toBe("fail");
+    expect(reportFinding(v)).toMatchObject({verify_regression_count:0,verify_preservation_count:1,verify_tests:[
+      {id:"fixture::original.txt",outcome:"passed",base_outcome:"passed",kind:"preservation"},
+    ],pinsNothing:true});
+    expect(existsSync(join(repo,"tests/remove.txt"))).toBe(false);
+  });
+  it("test-only changes leave the mandatory hybrid check skipped",async()=>{
+    reportSurface();const base=commit("base");put("tests/characterize.txt","always");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(0);expect(byId(v,"must_fail_first")?.status).toBe("skipped");
+    expect(reportFinding(v)?.verify_base_report_sha256).toBeUndefined();
+    expect(reportFinding(v)?.verify_regression_count).toBeUndefined();
+  });
+  it.each(["same-source","restored-source","same-test"] as const)("git check measures actual final changes, not identical or restored writes (%s)",async mode=>{
+    reportSurface();const base=commit("base");
+    if(mode==="same-test"){
+      put("src/pay.txt","2\n");put("tests/original.txt","always\n");
+    }else{
+      if(mode==="restored-source") put("src/pay.txt","2\n");
+      put("src/pay.txt","1\n");put("tests/characterize.txt","always\n");
+    }
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(0);expect(byId(v,"must_fail_first")?.status).toBe("skipped");
+    expect(reportFinding(v)?.verify_base_report_sha256).toBeUndefined();
+    for(const k of ["verify_regression_count","verify_preservation_count","verify_head_only_count","verify_base_only_count"] as const)
+      expect(reportFinding(v)?.[k]).toBeUndefined();
+  });
+  it("unmatched regression candidate alone pins nothing", async()=>{
+    reportSurface();
+    const runner=readFileSync(join(repo,"report-tests.cjs"),"utf8");
+    put("report-tests.cjs",runner.replace(".sort();", ".sort().filter(id=>source!=='1'||id!=='regression.txt');"));
+    const base=commit("base");put("src/pay.txt","2");put("tests/regression.txt","2");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(2);expect(byId(v,"must_fail_first")?.status).toBe("fail");
+    expect(reportFinding(v)).toMatchObject({verify_regression_count:0,verify_preservation_count:1,verify_head_only_count:1,verify_base_only_count:0});
+  });
+  it("an unmatched sibling does not invalidate a real matching regression",async()=>{
+    reportSurface();
+    const runner=readFileSync(join(repo,"report-tests.cjs"),"utf8");
+    put("report-tests.cjs",runner.replace(".sort();", ".sort().filter(id=>source!=='1'||id!=='characterize.txt');"));
+    const base=commit("base");put("src/pay.txt","2");put("tests/regression.txt","2");put("tests/characterize.txt","always");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(0);expect(byId(v,"must_fail_first")?.status).toBe("pass");
+    expect(reportFinding(v)).toMatchObject({verify_regression_count:1,verify_preservation_count:1,verify_head_only_count:1,verify_base_only_count:0});
+    expect((reportFinding(v)?.verify_tests as {id:string,kind?:string}[]).find(t=>t.id==="fixture::characterize.txt")?.kind).toBeUndefined();
+  });
+  it.skipIf(process.platform === "win32")("does not credit a hybrid run retaining a changed source executable bit", async () => {
+    reportSurface(); sh(["config","core.filemode","true"]);const base=commit("base");
+    put("src/pay.txt","2\n");chmodSync(join(repo,"src/pay.txt"),0o755);put("tests/regression.txt","2\n");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(10);
+    expect(byId(v,"must_fail_first")?.status).toBe("error");
+    expect(v.warnings?.join(" ")).toMatch(/source mode\/type change/);
+  });
+  it.skipIf(process.platform === "win32" || (0o666 & process.umask()) === 0)("refuses source permissions the restore would narrow through umask", async () => {
+    reportSurface();const base=commit("base");put("src/pay.txt","2\n");chmodSync(join(repo,"src/pay.txt"),0o666);put("tests/regression.txt","2\n");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(10);expect(byId(v,"must_fail_first")?.status).toBe("error");
+    expect(v.warnings?.join(" ")).toMatch(/permission mismatch/);
+    expect(readFileSync(join(repo,"src/pay.txt"),"utf8")).toBe("2\n");
+  });
+  it.skipIf(process.platform === "win32")("does not credit a changed test linked to different source bytes", async () => {
+    reportSurface();const base=commit("base");put("src/pay.txt","2\n");
+    symlinkSync("../src/pay.txt",join(repo,"tests/linked.txt"));
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(10);expect(byId(v,"must_fail_first")?.status).toBe("error");
+    expect(v.warnings?.join(" ")).toMatch(/unsafe changed test/);
+  });
+  it("omits all audit identities when one requires redaction, preserving local JSON and digests", async () => {
+    reportSurface();put(".gnomon/config.toml", '[audit]\nenabled = true\nredact = ["regression"]\n');
+    const base=commit("base");put("src/pay.txt","2\n");put("tests/regression.txt","2\n");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(0);
+    expect(reportFinding(v)?.verify_tests).toEqual(expect.arrayContaining([expect.objectContaining({id:"fixture::regression.txt"})]));
+    const text=readFileSync(v.audit!.trail,"utf8");expect(text).not.toContain("fixture::regression.txt");expect(text).not.toContain("fixture::original.txt");
+    const record=text.trim().split("\n").map(x=>JSON.parse(x)).find(x=>x.kind==="check");
+    expect(record.checks.find((c:{id:string})=>c.id==="verify").findings[0]).toMatchObject({report_ids_redacted:true,verify_report_sha256:expect.any(String)});
+  });
+  it("when fail-first is disabled, head evidence alone is recorded", async () => {
+    reportSurface(false);const base=commit("base");put("src/pay.txt","2\n");
+    const v=await runCheck({dir:repo,base,role:"implement"});
+    expect(v.exit).toBe(0);
+    expect(reportFinding(v)?.verify_tests).toEqual([{id:"fixture::original.txt",outcome:"passed"}]);
+    expect(reportFinding(v)?.verify_base_report_sha256).toBeUndefined();
+    expect(byId(v,"must_fail_first")?.status).toBe("skipped");
   });
 });
 

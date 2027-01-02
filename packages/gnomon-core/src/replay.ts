@@ -982,6 +982,27 @@ export function replay(
         if (record.command !== undefined) {
           scmp(e, "verify.command", record.command, () => resolveVerify(config)?.command ?? "(no [verify] declared)");
         }
+        // A report-mode shell can exit 0 while a required test never failed
+        // first, or no usable report existed. Replaying only that exit as a
+        // passing measurement would contradict the original evidence.
+        if (record.report_format === "junit") {
+          scmp(e, "verify.report_format", record.report_format,
+            () => resolveVerify(config)?.report !== undefined ? "junit" : "(no [verify] report declared)");
+          uncheckable(e, "verify.report_evidence", "trail",
+            "the report digest identifies observed bytes; replay lacks the raw reports and both source trees");
+          const known = typeof record.verdict === "string" &&
+            ["passed","failed","unrunnable","regressed","passed_unverified"].includes(record.verdict);
+          if (known) {
+            if (typeof record.passed === "boolean")
+              tcmp(e, "verify.passed", record.passed, record.verdict === "passed", "flag consistency only; not independent test execution");
+            if (record.verdict === "passed") tcmp(e, "verify.report_pass_exit", record.exit, 0);
+            if (typeof record.unrunnable === "boolean")
+              tcmp(e, "verify.unrunnable", record.unrunnable, record.verdict === "unrunnable");
+          } else {
+            uncheckable(e, "verify.passed", "trail", "report verdict not retained or recognized", record.passed);
+          }
+          break;
+        }
         if (typeof record.exit === "number") {
           if (record.unrunnable !== undefined) {
             // The same table the loop read it with, from this surface's [verify].

@@ -61,7 +61,9 @@ import { parseSurfaceTree, readSurfaceBlobs, SurfaceTreeError, writeSurfaceTree,
 import { AuditTrail, redact, resolveAudit, verifyTrail } from "./audit.js";
 import { harnessBuild } from "./build.js";
 import { runVerifySetup, verifyContext } from "./verify_run.js";
-import { protectedChange } from "./verify_protects.js";
+import { protectedChange, snapshotProtected, changedProtectedSnapshots } from "./verify_protects.js";
+import { runReportPhase, evaluateReportGate, type ReportPhase } from "./verify_criterion.js";
+import { parseVerifyReportSpec } from "./verify_report.js";
 import { mustFailFirst, readVerifyRun, isTestPath, unwritablePreImage, type PreImage } from "./must_fail_first.js";
 import {
   bashPolicy,
@@ -797,7 +799,13 @@ async function judge(
       }
     }
     const run = (command: string) => executeTool("bash", { command }, vctx, new Set(["bash"]));
-    const out = await run(verify.command);
+    // The report mode is additive. With no report declared, the historical
+    // two-phase command-level gate below executes exactly as before.
+    const reportOwnDirs = [...own, surfaceRel].map((p) => posix(relative(projRoot, abs(p)))).filter((p) => p && !escapesBase(p));
+    const reportProtectedBefore = verify.report !== undefined && verify.protects ? snapshotProtected(projRoot, verify) : undefined;
+    const reportHead = verify.report === undefined ? undefined : await runReportPhase(projRoot, verify, run, reportOwnDirs);
+    const reportProtectedAfter = reportProtectedBefore ? snapshotProtected(projRoot, verify) : undefined;
+    const out = reportHead?.out ?? await run(verify.command);
     // The same reading the loop gives (must_fail_first.ts readVerifyRun, one
     // table in verify_outcome.ts), so the two cannot drift. `verdict` is added
     // to a finding only when the surface declared a table.
@@ -826,6 +834,138 @@ async function judge(
         }
         if (protectedChange(verify, rel, before, after)) protectedChanged.push(rel);
       }
+    }
+    if (reportHead) {
+      const head = evaluateReportGate(reportHead);
+      const passed = head.status === "passed";
+      if (reportProtectedBefore && reportProtectedAfter) {
+        protectedChanged.push(...changedProtectedSnapshots(reportProtectedBefore, reportProtectedAfter).filter((p) => !protectedChanged.includes(p)));
+      }
+      const reportProtectionIncomplete = !!reportProtectedBefore?.truncated || !!reportProtectedAfter?.truncated;
+      const weakened = passed && protectedChanged.length > 0;
+      const protectionUnknown = passed && reportProtectionIncomplete && !weakened;
+      const { status: _hs, reason: headReason, ...headEvidence } = head;
+      const finding: Record<string, unknown> = {
+        command: verify.command,
+        exit: v.exit,
+        verdict: weakened ? "passed_unverified" : protectionUnknown ? "unrunnable" : head.status,
+        ...headEvidence,
+        ...(weakened ? { protects_changed: protectedChanged } : {}),
+      };
+      verdict.checks.push({
+        id: "verify",
+        status: weakened ? "fail" : protectionUnknown ? "error" : passed ? "pass" : head.status === "unrunnable" ? "error" : "fail",
+        inspected: head.verify_tests?.length ?? 0,
+        ...(weakened ? { reason: `passed_unverified: the change edited ${protectedChanged.join(", ")}, which the check executes` } : protectionUnknown ? {reason:"the protected verifier snapshot was incomplete"} : headReason ? { reason: headReason } : {}),
+        findings: [finding],
+      });
+      if (!verify.test_must_fail_first || !passed || weakened || protectionUnknown) {
+        verdict.checks.push({
+          id: "must_fail_first", status: "skipped",
+          reason: !verify.test_must_fail_first ? "test_must_fail_first is not declared in [verify]" : "[verify] did not independently pass on head",
+        });
+        return;
+      }
+
+      // Compare head tests against base source pre-images, just as the turn
+      // loop does. No extra original-test run is needed to classify results.
+      // A deletion changes the test set too, but the hybrid still runs
+      // exactly the head's tests (never recreating the deleted test).
+      // An untracked report slot that was cleared for head verification is
+      // output custody, not a source edit. It must not manufacture a mixed
+      // test/source change. Tracked output paths are refused by the verifier.
+      const reportRel = parseVerifyReportSpec(verify.report!);
+      const measuredPaths = paths.filter(c => c.status !== "A" || posix(relative(projRoot, abs(c.path))) !== reportRel);
+      const testChanged = measuredPaths.some(c => isTestPath(verify.test_paths, posix(relative(projRoot, abs(c.path)))));
+      const sourceChanged = measuredPaths.some(c => !isTestPath(verify.test_paths, posix(relative(projRoot, abs(c.path)))));
+      if (!testChanged || !sourceChanged) {
+        verdict.checks.push({ id: "must_fail_first", status: "skipped",
+          reason: !testChanged ? "the change touched no test" : "the change touched only tests — no other file to restore" });
+        return;
+      }
+
+      let preSource: ReportPhase | undefined;
+      {
+        const preImages = new Map<string, PreImage>();
+        let complete = true;
+        // The legacy restore keeps a file's current mode and uses 0644 for
+        // a deleted-file pre-image. A per-ID fail-first claim must not come
+        // from the wrong executable bit or from materializing a symlink.
+        const raw = git(toplevel, ["diff", "--raw", "--no-renames", "-z", from, ...(headSha ? [headSha] : [])]).toString("utf8").split("\0");
+        for (let i = 0; i + 1 < raw.length && raw[i]; i += 2) {
+          const rel = posix(relative(projRoot, abs(raw[i + 1]!)));
+          const modes = /^:(\d{6}) (\d{6}) /.exec(raw[i]!);
+          if (!modes) { complete = false; continue; }
+          const [oldMode, newMode] = [modes[1], modes[2]];
+          if (!["000000", "100644", "100755"].includes(oldMode!) ||
+              !["000000", "100644", "100755"].includes(newMode!)) { complete = false; continue; }
+          if (!isTestPath(verify.test_paths, rel) && ((oldMode !== "000000" && newMode !== "000000" && oldMode !== newMode) ||
+              (oldMode === "100755" && newMode === "000000"))) complete = false;
+        }
+        for (const c of measuredPaths) {
+          const rel = posix(relative(projRoot, abs(c.path)));
+          if (escapesBase(rel) || unwritablePreImage(c.path, own)) { complete = false; continue; }
+          if (c.status === "D" && isTestPath(verify.test_paths, rel)) {
+            // Keep the deleted test absent. Presence in the map marks the
+            // changed test set only: mustFailFirst restores non-tests.
+            preImages.set(abs(c.path), null);
+            continue;
+          }
+          if (isTestPath(verify.test_paths, rel)) {
+            // A changed test is kept from head in the hybrid. It may not be
+            // a symlink, special file or hardlink to mutable outside data.
+            try {
+              const st = lstatSync(abs(c.path));
+              if (!st.isFile() || st.nlink !== 1 || realpathSync(abs(c.path)) !== abs(c.path)) { complete = false; continue; }
+            } catch { complete = false; continue; }
+          } else if (process.platform !== "win32") {
+            // writeFileIn creates a temp file through the process umask; do
+            // not claim (or attempt) an exact restore when current permissions
+            // would be narrowed, or record semantics depend on special bits.
+            if (c.status === "D") {
+              if ((0o644 & process.umask()) !== 0) { complete = false; continue; }
+            } else {
+              try {
+                const st = lstatSync(abs(c.path));
+                if (!st.isFile() || st.nlink !== 1 || (st.mode & 0o7000) !== 0 || (st.mode & 0o777 & process.umask()) !== 0) { complete = false; continue; }
+              } catch { complete = false; continue; }
+            }
+          }
+          preImages.set(abs(c.path), c.status === "A" ? null : git(toplevel, ["show", `${from}:${c.path}`]));
+        }
+        const sources = [...preImages.keys()].filter((p) => !isTestPath(verify.test_paths, posix(relative(projRoot, p))));
+        if (!complete) {
+          (verdict.warnings ??= []).push("A pre-image or source mode/type change, permission mismatch or unsafe changed test prevents a faithful base-source comparison; fail-first is unmeasured.");
+        } else {
+          // Use the same guarded restore/journal as the command-level gate;
+          // capture the *actual* second report, not its process exit alone.
+          let measured: ReportPhase | undefined;
+          const reRun = () => mustFailFirst(projRoot, verify, preImages, async (command) => {
+            const beforeProtected = verify.protects ? snapshotProtected(projRoot, verify) : undefined;
+            const phase = await runReportPhase(projRoot, verify, run, reportOwnDirs);
+            const afterProtected = beforeProtected ? snapshotProtected(projRoot, verify) : undefined;
+            if (!(beforeProtected && afterProtected && (beforeProtected.truncated || afterProtected.truncated || changedProtectedSnapshots(beforeProtected, afterProtected).length))) measured = phase;
+            return phase.out;
+          });
+          const mff = inPlace ? await withJournal(journal, toplevel, sources, reRun) : await reRun();
+          if (mff.ran && !mff.warnings?.length) preSource = measured;
+          else (verdict.warnings ??= []).push("The base-source comparison did not run or restore cleanly; test fail-first is unmeasured.");
+          if (mff.warnings?.length) (verdict.warnings ??= []).push(...mff.warnings);
+        }
+      }
+      const final = evaluateReportGate(reportHead, preSource, true);
+      const { status: reportStatus, reason, ...evidence } = final;
+      Object.assign(finding, evidence);
+      const measured = final.verify_tests?.filter(t => t.kind !== undefined) ?? [];
+      verdict.checks.push({
+        id: "must_fail_first",
+        status: reportStatus === "unrunnable" ? "error" : reportStatus === "passed" ? "pass" : "fail",
+        inspected: measured.length,
+        ...(reason ? { reason } : {}),
+        ...(final.pinsNothing !== undefined ? { findings: [{ pinsNothing: final.pinsNothing }, ...measured.map(t => ({ test: t.id, ...t }))] } :
+          measured.length ? { findings: measured.map(t => ({ test: t.id, ...t })) } : {}),
+      });
+      return;
     }
     if (v.passed && protectedChanged.length > 0) {
       verifyPassed = true; // it ran green: must-fail-first still has something to re-run
@@ -1013,6 +1153,10 @@ function appendVerdict(
       mode: "check",
       role: verdict.role,
     });
+    const reportIdsRedacted = verdict.checks.some((c) => c.findings?.some((f) =>
+      (Array.isArray(f.verify_tests) && f.verify_tests.some((t: { id: string }) => redact(t.id, settings.redact) !== t.id)) ||
+      (typeof f.id === "string" && typeof f.test === "string" && redact(f.id, settings.redact) !== f.id)
+    ));
     const record = trail.write("check", {
       schema: CHECK_SCHEMA,
       base: verdict.base,
@@ -1035,9 +1179,18 @@ function appendVerdict(
         // own test log and goes to the caller, not into the chain.
         // A transcript command goes through [audit] redact, as recorded text
         // does everywhere else: a token pasted into a curl must not be chained.
-        findings: c.findings?.map(({ output: _o, ...rest }) =>
-          typeof rest.command === "string" ? { ...rest, command: redact(rest.command, settings.redact) } : rest
-        ),
+        findings: reportIdsRedacted && c.id === "must_fail_first" && c.findings?.some((f) => typeof f.id === "string" && typeof f.test === "string")
+          ? [{ report_ids_redacted: true, ...(typeof c.findings?.[0]?.pinsNothing === "boolean" ? {pinsNothing: c.findings[0].pinsNothing} : {}) }]
+          : c.findings?.map(({ output: _o, ...rest }) => {
+              const safe: Record<string, unknown> = typeof rest.command === "string" ? { ...rest, command: redact(rest.command, settings.redact) } : rest;
+              // If any identity redacts, omit the entire per-ID inventory:
+              // replacement strings are not identities and can collide.
+              if (reportIdsRedacted && Array.isArray(safe.verify_tests)) {
+                delete safe.verify_tests;
+                safe.report_ids_redacted = true;
+              }
+              return safe;
+            }),
       })),
       exit: checkExit(verdict.checks),
     });

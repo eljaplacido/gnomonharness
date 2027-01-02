@@ -1668,14 +1668,54 @@ gnomon check --base "$START_REV" --role implement --transcript session.json --fo
 |---|---|
 | `write_allow` | a changed path is outside the role's `write_allow` |
 | `surface` | the change edits `.gnomon/` |
-| `verify` | the `[verify]` command fails on head |
-| `must_fail_first` | a new or changed test still passes against the old sources, so it pins nothing |
+| `verify` | the `[verify]` command fails on head, or its optional declared report cannot establish a pass |
+| `must_fail_first` | the changed tests do not establish a regression against the old sources (see per-test evidence below when using a report) |
 | `bash_allow` | a command in the transcript breaks the role's `bash_allow` or `bash_deny` (`--format` also reads Antigravity hook payloads and `hermes sessions export`; see [GOVERNING-OTHER-HARNESSES](GOVERNING-OTHER-HARNESSES.md#transcript-readers-for-antigravity-and-hermes)) |
 | `audit` | the verdict could not be appended to the hash-chained trail |
 
 A check that does not apply says `skipped` and gives the reason; it never
 counts as a pass. Every verdict is written to `.gnomon-audit/check-*.jsonl`,
 even with `[audit] enabled = false`.
+
+**Opt-in: prove which test detects the bug.** With a JUnit-producing runner,
+configure the verified output path in the base surface, for example:
+
+```toml
+[verify]
+command = "python -m pytest --junitxml=reports/result.xml"
+contract = "pytest"
+report = "junit:reports/result.xml"
+test_paths = ["tests/**"]
+test_must_fail_first = true
+```
+
+Use a dedicated, untracked XML path in a disposable, exclusive worktree; the
+harness clears a safe previous report before each execution and consumes only
+the newly written report. The runner must write in place (not rename over
+the output). A successful head run needs at least one passing test and no
+non-skipped failures. After changes to both tests and sources, the verifier
+reruns the current tests on the original sources. A test failing or erroring
+there and passing at head is regression evidence. A test that passes in both
+runs is preservation evidence. Legitimate skips are recorded without either
+label. A mixed report with one regression and ten preservation tests can
+pass; eleven preservation tests and no regression cannot. Nested suites from Node's
+built-in JUnit reporter can be used (tested on v24.24.0). Normal skipped/TODO
+tests get no credit. A failing TODO callback in Node's built-in reporter
+is still pending, not regression proof, including when it later becomes an
+ordinary passing test. The dual-marker TODO exception requires the reporter's
+complete consistent Node report and final summary; other double statuses and
+timeouts/cancellations remain unrunnable.
+
+For a factory acceptance criterion such as `test_FR_G3_AC_1_fix`, accept
+only that exact test ID with `kind: "regression"` and a successful paired
+gate. An unrelated regression or preserved criterion cannot prove it.
+An unmatched ID never grants evidence, even when another exact ID does;
+missing or malformed XML and a weakened verifier invalidate the paired
+proof. The counts summarize observations; they do not prove
+correctness by themselves. This opt-in uses local verifier output, not an
+independent certification of that verifier's integrity. Leaving out
+`report` retains the original command-level behavior. See
+[CONTRACTS.md §53](CONTRACTS.md#optional-per-test-evidence-verify-report-268) for the details.
 
 **At run time, before each call: `gnomon guard`.** `check` judges a change
 after it is made. `guard` decides one tool call at a time, from inside the

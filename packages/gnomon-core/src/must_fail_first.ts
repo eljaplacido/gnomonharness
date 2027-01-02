@@ -27,7 +27,8 @@ import {
 } from "./root_fs.js";
 import { foldTreeName, unsafeTreePath } from "./surface_tree.js";
 import type { ResolvedVerify } from "./config.js";
-import { classifyVerify, type ExitMapDecl, type VerifyReading } from "./verify_outcome.js";
+import { classifyVerify, type ExitMapDecl, type VerifyReading, type VerifyVerdict } from "./verify_outcome.js";
+import type { VerifyTest } from "./verify_report.js";
 import { globToRegExp, type ToolOutcome } from "./tools.js";
 
 /**
@@ -90,6 +91,78 @@ export function readVerifyRun(
   const notRun = !v.passed && outcome.code !== 0 && v.exit === null;
   const reading = classifyVerify({ exit: v.exit, passed: v.passed, notRun }, decl);
   return { ...v, ...reading, notRun };
+}
+
+/** Same paired observations and verdict for the native loop and `gnomon check`.
+ * Status or labels supplied by the XML author are never gate inputs. */
+export interface ReportPhase {
+  out: ToolOutcome;
+  reading: ReturnType<typeof readVerifyRun>;
+  report?: { sha256: string; tests: VerifyTest[] };
+  error?: string;
+}
+export interface CriterionTest extends VerifyTest {
+  base_outcome?: VerifyTest["outcome"];
+  kind?: "regression" | "preservation";
+}
+export interface ReportGate {
+  status: VerifyVerdict;
+  reason?: string;
+  verify_tests?: CriterionTest[];
+  verify_report_sha256?: string;
+  verify_base_report_sha256?: string;
+  verify_regression_count?: number;
+  verify_preservation_count?: number;
+  verify_head_only_count?: number;
+  verify_base_only_count?: number;
+  pinsNothing?: boolean;
+}
+
+/** A green head is necessary, never sufficient for fail-first. Compare the
+ * same tests against original sources, not the original suite: an existing
+ * test ID can genuinely change from red to green. No exit code alone proves
+ * a per-ID result, and a skipped case never proves a criterion. */
+export function evaluateReportGate(head: ReportPhase, base?: ReportPhase, requireFailFirst = false): ReportGate {
+  const gate: ReportGate = { status: "unrunnable" };
+  const end = (status: VerifyVerdict, reason?: string): ReportGate =>
+    ({ ...gate, status, ...(reason ? { reason } : {}) });
+  if (!head.report || head.error) return end("unrunnable", head.error ?? "head report missing");
+  const rows: CriterionTest[] = head.report.tests.map(({ id, outcome }) => ({ id, outcome }));
+  gate.verify_tests = rows;
+  gate.verify_report_sha256 = head.report.sha256;
+  if (!head.reading.passed) return end(head.reading.verdict, "the declared command did not pass on head");
+  const red = (o: VerifyTest["outcome"]) => o === "failed" || o === "error";
+  if (rows.some(t => red(t.outcome))) return end("unrunnable", "head report contradicts the passing command");
+  if (!rows.some(t => t.outcome === "passed")) return end("unrunnable", "head report contains no measured pass");
+  if (!requireFailFirst) return end("passed");
+  if (!base?.report || base.error) return end("unrunnable", base?.error ?? "base-source report missing");
+  gate.verify_base_report_sha256 = base.report.sha256;
+  const prior = new Map(base.report.tests.map(t => [t.id, t.outcome]));
+  // Conditional tests may be present on only one side. Preserve that fact;
+  // never turn absence into a failure, a pass, or a reason to discard a
+  // separate exact-ID comparison.
+  const headIds = new Set(rows.map(t => t.id));
+  for (const t of rows) {
+    const observed = prior.get(t.id);
+    if (observed !== undefined) t.base_outcome = observed;
+  }
+  // Do not infer proof from partial output of a failed reporter, a green
+  // command that reports failures, or an exit mapped as unmeasured/regressed.
+  if ((!base.reading.passed && base.reading.verdict !== "failed") ||
+      base.reading.passed === base.report.tests.some(t => red(t.outcome)))
+    return end("unrunnable", "base-source report contradicts the command or did not finish normally");
+  let regression = 0, preservation = 0;
+  for (const t of rows) {
+    if (t.outcome !== "passed" || t.base_outcome === undefined) continue;
+    if (red(t.base_outcome)) { t.kind = "regression"; regression++; }
+    else if (t.base_outcome === "passed") { t.kind = "preservation"; preservation++; }
+  }
+  gate.verify_head_only_count = rows.filter(t => t.base_outcome === undefined).length;
+  gate.verify_base_only_count = base.report.tests.filter(t => !headIds.has(t.id)).length;
+  gate.verify_regression_count = regression;
+  gate.verify_preservation_count = preservation;
+  gate.pinsNothing = regression === 0;
+  return regression ? end("passed") : end("failed", "no test failed or errored on base and passed on head");
 }
 
 /** Is this repo-relative path a test, by the surface's own `test_paths`? */
