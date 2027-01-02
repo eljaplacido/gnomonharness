@@ -5061,6 +5061,7 @@ record.
 | `setup` | a shell command | Runs once per worktree (per process), at the start of the turn before the model's first call, so before any write the turn makes (an install runs lifecycle scripts, build backends and `.npmrc`/`pip.conf` from the working tree, and must see the manifests as they were, not as the model left them). The check reads the remembered result. Its text is in the hashed surface, so changing it moves the surface hash; the model cannot set it. Not bound by the role's `write_allow` or `bash_allow` (an install writes `node_modules`); the sandbox root and `bash_deny` still bind it. A setup that does not exit 0 makes the check `unrunnable`: the check is not run, nothing is handed back, and the work is not blamed. |
 | `setup_network` | `none` (default) or `registry` | `registry` opens the network for the `setup` command only; the check and the agent keep the surface's network setting. It applies only where bash runs on the host (`exec` off): under `exec = "docker"` or `"os"` the floor stays as declared and the effective network is `none` (one function, `effectiveSetupNetwork`, for the loop and `gnomon check`). gnomon does not filter hosts, so the name is the declared purpose, not an allowlist. Any other value reads as `none` (surface audit: the value is not one of the enumeration). |
 | `setup_timeout_seconds` | a positive number | The budget for `setup`; absent, `timeout_seconds`, else the tool's. |
+| `report` | `junit:<relative-path>` | Opt into per-test verification evidence from a bounded JUnit report. A bad declaration or missing/invalid report is unrunnable. See Optional per-test evidence below. |
 
 Each setup run is a `verify` audit record with `phase: "setup"`, `command`,
 `network` (`none` or `registry`), `exit`, `ok` and, when it failed, `reason`. No
@@ -5204,13 +5205,156 @@ one function, so `gnomon chaos` and the command cannot read it two ways.
 `verify_rounds` (runs of the check this task made), `verify_reason` (`exit 5`,
 `exit 5 read as unrunnable`, `timeout`, `setup exit 1`, `exit 0; changed
 conftest.py`) and, for a check that did not pass, `verify_tail` (the last
-10 lines, at most 600 characters, redacted as the trail is). Without any of
+10 lines, at most 600 characters, redacted as the trail is). The optional per-test report below opts into exit, rounds, and reason but not a raw tail. Without any of
 them the record has none of these keys. They sit beside `verify`, outside
 `volatile`.
 
+### Optional per-test evidence (`[verify] report`, #268)
+
+```toml
+[verify]
+command = "python -m pytest --junitxml=reports/result.xml"
+contract = "pytest"
+report = "junit:reports/result.xml"
+test_paths = ["tests/**"]
+test_must_fail_first = true
+```
+
+Without `report`, the command-level contract and record shapes are unchanged:
+no report path is consulted, no XML is read, and no per-test fields are added.
+With it, use a disposable, exclusively owned workspace. The report path is a
+canonical, project-relative, untracked `.xml` output slot. Before **each**
+execution (head and base), the harness clears a safe existing regular
+single-link output and reserves a fresh empty slot. It refuses unsafe paths
+(including `..`, symlinks, tracked files, `.git/`, gnomon's own directories,
+and the configured audit directory). The runner must write **in place**; a
+replace-by-rename producer, an ambiguous path, an incomplete result, or a
+duplicate test ID is not a pass. No other report path is consulted or removed.
+The harness reads a bounded UTF-8 JUnit subset, not arbitrary XML (2 MiB raw, up
+to 4,096 cases, 128 KiB total IDs); DTDs and ENTITY declarations are refused.
+The slot is removed after safe consumption; a foreign replacement is left
+untouched. JUnit IDs are case-sensitive `classname::name`, or just `name`
+with no classname; labels normalize to Unicode NFC, and literal percent and
+colon in either component are escaped. Test outcomes are `passed`, `failed`,
+`error` or `skipped`.
+
+Counts normally describe all descendant cases (including Mocha XUnit's pooled
+failure/error total). The built-in Node v24.24.0 reporter also has a nested
+suite convention: under a bare `<testsuites>` root each suite declares the full
+direct-child tuple. A child case or suite counts once; a group containing failures
+and skips counts in both columns; errors and disabled are zero. Every suite must
+match one document-wide convention, never a mix of fields or suites. Only leaf
+cases provide IDs and outcomes. A TODO with a single skipped marker is skipped.
+There is one strictly bounded exception to the rejection of multiple outcomes:
+Node v24.24.0 can report a TODO callback's failure as an ordered empty
+`<skipped type="todo" message="…"/>` then `<failure type="testCodeFailure"`
+with matching repeated test-case failure diagnostics. For this shape the
+raw suite counters include both markers, but the normalized leaf is
+`skipped`. The entire report must follow the Node vocabulary and direct-child
+counter profile (including for flat output), have coherent diagnostic metadata,
+and contain the reporter's terminal run summary consistent with the cases;
+cancelled tests cannot establish this profile. A TODO gets neither preservation
+nor regression credit, including when a previously pending failure later passes
+as a regular case. TODO timeouts, cancelled/hook failures, other ambiguous
+multi-status forms, and report shapes whose footer counts tests not represented
+as leaves (for example ordinary `t.test()` parent subtests in this reporter) are
+not supported by this exception. No report metadata substitutes for a
+trustworthy verifier or a measured exit.
+
+**Head gate.** With the declared report, exit 0 alone is insufficient: every
+reported non-skipped test must pass, and at least one must have passed.
+Missing, malformed or contradictory XML cannot establish a passing check;
+legitimate skipped cases are observed separately and never count as a pass.
+An abnormal or unreadable exit cannot establish evidence.
+
+**Paired gate.** When `test_must_fail_first = true` and both test paths and
+non-test paths changed, the harness runs the current tests against base
+source pre-images, using the same verifier. No additional original test
+inventory is required. Fresh, valid and internally consistent reports are aligned by exact
+normalized ID, with each matching case recording its two observed outcomes:
+
+| Head | Base | `kind` | Counts as regression proof? |
+|---|---|---|---|
+| `passed` | `failed` or `error` | `regression` (fail-to-pass) | Yes |
+| `passed` | `passed` | `preservation` (pass-to-pass) | No |
+| `skipped` | any measured outcome | omitted | No |
+| `passed` | `skipped` | omitted | No |
+
+At least one regression is mandatory: a measured pair with no regression
+fails `must_fail_first` with `pinsNothing: true`, even if every test passed.
+Preservation tests are welcome when at least one regression exists; a mixed
+report **passes** the gate when every other requirement holds. A regression
+is an observed transition, not necessarily a newly created test ID. This
+allows touched files to include existing tests or new characterization
+tests that pass both ways. Test-only or source-only changes do not activate
+the paired gate. A missing counterpart never counts as regression or
+preservation, but a discovery difference does not invalidate another
+independently matched regression. A missing or malformed report, contradictory
+exit, incomplete or unrestorable source pre-images, or a weakened verifier
+invalidates the paired proof. A test skipped in either phase cannot by itself pin anything.
+The declared command's exit contract (§53) still applies; require
+`--require-verify` to enforce the task verdict in the process exit.
+
+For example, the head report records two passing tests and the base report
+records `test_FR_G3_AC_1_fix` failing and `test_characterizes_behavior` passing.
+The observed array is:
+
+```json
+[
+  {"id":"test_FR_G3_AC_1_fix","outcome":"passed","base_outcome":"failed","kind":"regression"},
+  {"id":"test_characterizes_behavior","outcome":"passed","base_outcome":"passed","kind":"preservation"}
+]
+```
+
+A downstream criterion consumer must require the successful paired verdict
+and match the exact expected acceptance-test ID with `kind: "regression"`.
+A different test failing on base cannot satisfy that criterion; preserving
+an acceptance-test ID that passed both ways does not prove a fix. Neither
+suite-wide green status nor aggregate regression/preservation counts identify
+which criterion was measured.
+
+The task JSON records `verify_tests` plus `verify_exit`, `verify_rounds`,
+`verify_reason`; a fully measured paired comparison records
+`verify_regression_count` and `verify_preservation_count`, plus `pinsNothing`
+(true only when the measured regression count is zero). The paired summary
+also records `verify_head_only_count` and `verify_base_only_count`, including
+zero; unmatched head IDs retain their head outcome without a classification,
+and base-only IDs contribute only to the base-only count. Raw report digests
+(`verify_report_sha256`, and, when measured, `verify_base_report_sha256`)
+live under `volatile`: timestamps and durations in raw XML vary across runs.
+The final `verify` audit event carries the normalized test array and the same
+raw report digests directly and identifies them with `report_format: "junit"`.
+`gnomon check` records equivalent observations and counts in its findings
+and audit. Audit replay checks verdict/flag consistency but cannot
+independently rerun original tests from a digest. If configured audit
+redaction changes a test ID, the audit omits the per-ID projection rather
+than joining on an ambiguous redacted string, and sets
+`report_ids_redacted: true`. The local task JSON has raw IDs; do not put
+secrets in names. Missing per-ID comparisons are omitted rather than
+manufactured.
+
+A reported failure/error is an observation from the verifier, not
+independent proof of an assertion. Control the verifier and test discovery
+independently if you need stronger assurance; a repository-controlled
+command can produce plausible but untrue results. No sandbox/isolation,
+authenticity, leaderboard lift, or independence from an untrusted verifier
+is implied. Runs assume deterministic discovery, an otherwise quiescent
+workspace, and comparable dependencies/configuration. Ignored/generated
+files or caches are not independently validated. During a task, arbitrary
+shell or external changes may prevent exact per-ID source replay; use
+`gnomon check` with a pinned Git base for these edits. On the task route, the
+existing must-fail-first logic temporarily restores source bytes in place
+and cleans up on normal completion and catchable errors; process death
+(SIGKILL) can interrupt restoration. Use a disposable working tree. A signal
+or runner interruption cannot pin a test. Treat runner-supplied names as
+content, not safe public telemetry.
+
+**Fixture**: `conformance/verify_contract.json` (`report_cases`),
+`conformance/audit_record_schema.json`.
+
 **`gnomon doctor verify [--json] [--dir <path>]`**, schema
 `gnomon.doctor_verify/1`. Plain `gnomon doctor` stays read-only and runs nothing
-of the project's. This runs the declared check once on the tree as it is (the
+of the project's. With an opt-in report it checks report custody and the present-tree outcomes only, never paired regression evidence. This runs the declared check once on the tree as it is (the
 command the surface declares, else the one `gnomon init` would detect), through
 the same bash tool and sandbox as the check, reads it through the §53 table, and
 reports `source` (`declared`, `detected`, `none`), `command`, `exit`, `verdict`,

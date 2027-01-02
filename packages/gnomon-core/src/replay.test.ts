@@ -709,6 +709,25 @@ describe("verify records", () => {
     expect(r.verdict).toBe("clean");
   });
 
+  for (const [verdict,exit,passed,unrunnable] of [
+    ["failed",0,false,false],["unrunnable",0,false,true],["passed_unverified",0,false,false],["unrunnable",null,false,true],
+    ["passed",1,true,false],["failed",0,true,false],
+  ] as const) {
+    it(`replays report flag consistency without inventing evidence: ${verdict}/${exit}/${passed}`,()=>{
+      const config=surface({"policy.toml":'[verify]\ncommand = "npm test"\nreport = "junit:report.xml"\n'});
+      const hash=surfaceHash(config), r=replay(trail([
+        ["session_start",{surface_hash:hash,harness:HARNESS,roles:["implement","review"],record:"metadata"}],
+        ["verify",{role:"implement",command:"npm test",report_format:"junit",verdict,exit,passed,unrunnable}],
+        ["turn",{turn:1,role:"implement",model:"local:large",bucket:"result",code:0,tool_steps:0,tool_log:[],surface_hash:hash}],
+        ["session_end",{turns:1,surface_hash:hash}],
+      ]),config,{harness:HARNESS});
+      expect(check(r,"verify","verify.report_format")?.status).toBe("match");
+      expect(check(r,"verify","verify.report_evidence")?.status).toBe("uncheckable");
+      expect(check(r,"verify","verify.passed")?.status).toBe(passed === (verdict==="passed") ? "match":"diverged");
+      if(verdict==="passed")expect(check(r,"verify","verify.report_pass_exit")?.status).toBe(exit===0?"match":"diverged");
+    });
+  }
+
   it("diverges when a check that could not run was recorded as a pass", () => {
     const config = surface({ "policy.toml": `[verify]\ncommand = "npm test"\n` });
     const hash = surfaceHash(config);

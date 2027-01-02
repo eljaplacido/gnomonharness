@@ -31,6 +31,7 @@
 import { createHash } from "node:crypto";
 import type { GnomonConfig, ResolvedVerify } from "./config.js";
 import type { ToolContext, ToolOutcome } from "./tools.js";
+import { parseVerifyReportSpec } from "./verify_report.js";
 import { readExitMapEntries } from "./verify_outcome.js";
 
 /** Runs one command through the bash tool in the given context. */
@@ -171,6 +172,12 @@ export function auditVerifyKeys(config: GnomonConfig): VerifyKeyProblem[] {
   if (!v) return [];
   const where = ".gnomon/policy.toml [verify]";
   const out: VerifyKeyProblem[] = [];
+  if (v.report !== undefined && parseVerifyReportSpec(v.report) === null) {
+    out.push({where: `${where} report`, problem: "invalid report declaration; verification will be unrunnable", fix: 'report = "junit:reports/result.xml"', fatal: false});
+  }
+  if (v.report !== undefined && !(typeof v.command === "string" && v.command.trim())) {
+    out.push({where: `${where} report`, problem: "the report requires a declared verify command; no verification will run", fix: 'command = "your-test-command"', fatal: false});
+  }
   for (const key of ["timeout_seconds", "setup_timeout_seconds"]) {
     const x = v[key];
     if (x !== undefined && !(typeof x === "number" && Number.isFinite(x) && x > 0)) {

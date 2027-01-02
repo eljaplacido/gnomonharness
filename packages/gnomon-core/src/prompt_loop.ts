@@ -13,8 +13,9 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { safeGit } from "./git_safe.js";
 import { checkCitations } from "./citations.js";
 import { mustFailFirst, readVerifyExit, readVerifyRun } from "./must_fail_first.js";
+import { runReportPhase, evaluateReportGate, evaluateTurnReport, type ReportGate, type CriterionTest } from "./verify_criterion.js";
 import { runVerifySetup, verifyContext } from "./verify_run.js";
-import { changedProtected, protectedHandBack, snapshotProtected } from "./verify_protects.js";
+import { changedProtected, changedProtectedSnapshots, protectedHandBack, snapshotProtected } from "./verify_protects.js";
 import { resolve, dirname, join, basename, sep, relative } from "node:path";
 import { existsSync, readFileSync, writeFileSync, readdirSync, mkdirSync, realpathSync, renameSync } from "node:fs";
 import { readRegular } from "./root_fs.js";
@@ -7617,6 +7618,12 @@ async function agenticTurn(
   // `[verify] protects` (#234): what the check executes, as it stood before the
   // turn changed anything. Taken only when declared; read at the end of the turn.
   const protectsBefore = verify?.protects ? snapshotProtected(ctx.root, verify) : null;
+  let unknownReportInputs = false;
+  const reportOwnDirs = verify?.report !== undefined
+    ? [config.gnomonDir, resolveAudit(config).dir].map(d => relative(ctx.root, d).split(sep).join("/")).filter(Boolean) : [];
+  if (verify?.report !== undefined && verify.test_must_fail_first && verify.max_rounds > 0 && !sub?.readOnly) {
+    ctx.reportPreModes = new Map();
+  }
   // An unattended `gnomon task` waits out a provider outage longer
   // (taskResilience); a session keeps the declared grace.
   const resilience = deps.unattended ? taskResilience(resolveResilience(config)) : resolveResilience(config);
@@ -9900,6 +9907,7 @@ async function agenticTurn(
         }
 
         if (gateApplies && verify) {
+          if (verify.report !== undefined) verifyDetail = undefined;
           verifyRounds++;
           verifyRuns++;
           deps.progress.stop();
@@ -9956,7 +9964,9 @@ async function agenticTurn(
             verifyDetail = { exit: null, rounds: verifyRuns, reason: why, ...(setup.output ? { tail: verifyTail(setup.output) } : {}) };
             return null;
           }
-          const check = await executeTool("bash", { command: verify.command }, verifyCtx, new Set(["bash"]));
+          const runDeclared = (command: string) => executeTool("bash", {command}, verifyCtx, new Set(["bash"]));
+          const reportHead = verify.report === undefined ? undefined : await runReportPhase(ctx.root, verify, runDeclared, reportOwnDirs);
+          const check = reportHead ? reportHead.out : await runDeclared(verify.command);
           // Declined by the person asked (approval = "always"). A rule that
           // refused the command (bash_deny, sudo, network) returns the same code
           // but no person saw it, so it is read below as "could not run", not
@@ -9999,7 +10009,37 @@ async function agenticTurn(
           // surface declares `[verify] contract` or `[verify.exit_map]`, which
           // say what a tool's other codes mean (pytest 5 is "nothing collected",
           // SeptaCore 2 is "could not measure" and 3 is "regressed").
-          const verifyExit = readVerifyRun(check, verify);
+          let reportProtectedNow = reportHead && protectsBefore ? snapshotProtected(ctx.root, verify) : undefined;
+          let reportChanged = reportProtectedNow && protectsBefore ? changedProtectedSnapshots(protectsBefore, reportProtectedNow) : [];
+          let reportWeakened = !!reportHead && (reportChanged.length > 0 || !!protectsBefore?.truncated || !!reportProtectedNow?.truncated);
+          // Never run an extra hybrid replay or issue positive per-ID proof
+          // when the declared check itself was edited or only partly covered.
+          const criterion = !reportHead ? undefined : reportWeakened ? evaluateReportGate(reportHead) :
+            await evaluateTurnReport(reportHead, {
+              root:ctx.root, verify, ownDirs:reportOwnDirs, images:ctx.preImages, modes:ctx.reportPreModes,
+              uncaptured:unknownReportInputs || shellTouchedWorktree || shellMayHaveTouched,
+              run:runDeclared, warn:w => warn(paint(deps.ui,"yellow",w)),
+            });
+          if (reportHead && protectsBefore && criterion?.verify_base_report_sha256) {
+            // The hybrid actually runs repository code too. Comparing only the
+            // earlier head snapshot misses a verifier changed during this run.
+            reportProtectedNow = snapshotProtected(ctx.root, verify);
+            reportChanged = changedProtectedSnapshots(protectsBefore, reportProtectedNow);
+            reportWeakened ||= reportChanged.length > 0 || reportProtectedNow.truncated;
+          }
+          if (reportWeakened && criterion) {
+            for (const test of criterion.verify_tests ?? []) {
+              delete test.kind;
+            }
+            delete criterion.verify_regression_count;
+            delete criterion.verify_preservation_count;
+            delete criterion.verify_head_only_count;
+            delete criterion.verify_base_only_count;
+            delete criterion.pinsNothing;
+            criterion.reason = "the declared verifier changed or its protected inputs could not be fully checked";
+          }
+          const rawExit = readVerifyRun(check, verify);
+          const verifyExit = criterion ? {...rawExit, verdict: criterion.status, passed: criterion.status === "passed"} : rawExit;
           const shellExit = verifyExit.exit ?? 1;
           const passed = verifyExit.passed;
 
@@ -10036,7 +10076,7 @@ async function agenticTurn(
           // not handed back as a failure of the work unless the surface asks.
           const regressed = verifyExit.verdict === "regressed";
           if (!passed && unrunnable) {
-            const why = notRun ? check.summary.replace(/^bash — /, "") : `exit ${shellExit}`;
+            const why = criterion?.reason ?? (notRun ? check.summary.replace(/^bash — /, "") : `exit ${shellExit}`);
             say(
               paint(
                 deps.ui,
@@ -10052,7 +10092,8 @@ async function agenticTurn(
               ok: false,
               unrunnable: true,
               exit: notRun ? null : shellExit,
-              ...(notRun ? { reason: why } : {}),
+              ...(criterion ? {report_format: "junit", verdict: "unrunnable"} : {}),
+              ...(notRun || criterion ? { reason: why } : {}),
               round: verifyRounds,
             });
             // Handing this back would spend the remaining rounds on a defect in
@@ -10072,6 +10113,7 @@ async function agenticTurn(
               command: verify.command,
               ok: false,
               regressed: true,
+              ...(criterion ? {report_format: "junit", verdict: "regressed"} : {}),
               exit: shellExit,
               round: verifyRounds,
             });
@@ -10085,8 +10127,8 @@ async function agenticTurn(
           // depend on the change it claims to cover. T8 measured this model
           // clearing that bar 1 time in 9, with three tests asserting the bug
           // itself, so the cheapest honest guard is to re-run rather than to ask.
-          let pinsNothing = false;
-          if (passed && verify.test_must_fail_first && ctx.preImages && ctx.preImages.size > 0) {
+          let pinsNothing = criterion?.pinsNothing === true;
+          if (!reportHead && passed && verify.test_must_fail_first && ctx.preImages && ctx.preImages.size > 0) {
             // Extracted so `gnomon check` re-runs exactly this against a change
             // another harness made; see must_fail_first.ts. The re-run goes
             // through this turn's own ctx, as the first run did.
@@ -10115,20 +10157,21 @@ async function agenticTurn(
           }
 
           // Files the check executes that this turn changed (verify_protects.ts).
-          const protChanged = protectsBefore ? changedProtected(protectsBefore, ctx.root, verify) : [];
+          const protChanged = reportHead ? reportChanged : protectsBefore ? changedProtected(protectsBefore, ctx.root, verify) : [];
+          const protTruncated = protectsBefore?.truncated === true || reportProtectedNow?.truncated === true;
           verifyDetail = {
             exit: notRun ? null : shellExit,
             rounds: verifyRuns,
-            reason: notRun
+            ...(criterion ? {report: criterion} : {}),
+            reason: criterion?.reason ?? (notRun
               ? check.summary.replace(/^bash — /, "")
               : `exit ${shellExit}` +
                 (verifyExit.mapped ? ` read as ${verifyExit.verdict}` : "") +
-                (passed && protChanged.length > 0 ? `; changed ${protChanged.join(", ")}` : ""),
+                (passed && protChanged.length > 0 ? `; changed ${protChanged.join(", ")}` : "")),
             ...(passed ? {} : { tail: verifyTail(check.content) }),
           };
           // A walk that stopped at its limit read only part of the tree: said
           // here and in the trail, never read as "nothing changed".
-          const protTruncated = protectsBefore?.truncated === true;
           if (protTruncated) {
             warn(paint(deps.ui, "yellow", `  ⚠ [verify] protects: the file walk hit its limit (50,000 entries, 8 deep); files past it are not protected`));
           }
@@ -10137,12 +10180,14 @@ async function agenticTurn(
             role,
             command: verify.command,
             exit: notRun ? null : shellExit,
-            passed,
+            passed: reportWeakened ? false : passed,
+            ...(criterion ? {report_format: "junit", ...(unrunnable ? {unrunnable: true} : {})} : {}),
+            ...(criterion ? reportAuditFields(criterion, id => deps.audit?.action(id) ?? id) : {}),
             ...(protChanged.length > 0 ? { protects_changed: protChanged } : {}),
             ...(protTruncated ? { protects_truncated: true } : {}),
             // Only when the surface declared a table: a record a surface that
             // declares none writes is the record it always wrote.
-            ...(verify.exit_map ? { verdict: verifyExit.verdict } : {}),
+            ...(verify.exit_map || criterion ? { verdict: reportWeakened && passed ? "passed_unverified" : verifyExit.verdict } : {}),
           });
 
           // An unrunnable check is a defect in the surface, not in the work, and
@@ -10156,7 +10201,7 @@ async function agenticTurn(
             verifyOutcome = "regressed";
           } else if (!passed || pinsNothing) {
             verifyOutcome = regressed ? "regressed" : "failed";
-            lastVerifyOutput = `$ ${verify.command}\n${check.content}`;
+            lastVerifyOutput = `$ ${verify.command}\n${check.content}` + (criterion?.reason ? `\nReport verdict: ${criterion.reason}` : "");
             // `warn`: a declared check failing is not chatter, and on
             // `gnomon task --json` it was the one line saying so (gnomon chaos,
             // late_system_dropped: a check that failed every round it was given
@@ -10170,17 +10215,18 @@ async function agenticTurn(
                 `The declared verification for this repository failed after your ` +
                 `changes. This is the repository's own check, not an opinion:\n\n` +
                 `$ ${verify.command}\n${check.content}\n\n` +
+                (criterion?.reason ? `Report verdict: ${criterion.reason}\n\n` : "") +
                 `Your answer is not accepted while this fails. Fix what it shows, ` +
                 `or say plainly that you cannot and why.`,
             };
           }
           // A green run of a check this turn edited: not `passed`. The model is
           // handed the file names once per round, and may revert or explain.
-          if (passed && protChanged.length > 0) {
+          if (passed && (protChanged.length > 0 || reportWeakened)) {
             verifyOutcome = "passed_unverified";
             warn(paint(deps.ui, "yellow",
               `    ⚠ verify passed, but the turn changed ${protChanged.join(", ")}, which the check executes — passed_unverified`));
-            return { stage: "verify", role: "system", content: protectedHandBack(verify.command, protChanged) };
+            return { stage: "verify", role: "system", content: reportWeakened && !protChanged.length ? "The protected verifier inventory was incomplete; success could not be established." : protectedHandBack(verify.command, protChanged) };
           }
           // Only say it passed when it actually ran and passed. A check that
           // could not run has already reported itself, and calling that "passed"
@@ -10713,7 +10759,7 @@ async function agenticTurn(
         escalateDecl.on.includes("verify_failed") &&
         (state.escalations ?? 0) < escalateDecl.max_handoffs
       ) {
-        if (verify !== null && verifyRounds >= verify.max_rounds) {
+        if (verify !== null && verify.report === undefined && verifyRounds >= verify.max_rounds) {
           const recheckCtx: ToolContext = {
             ...verifyContext(ctx, verify),
             gate: (gate === "always" ? "always" : "never") as ApprovalGate,
@@ -11433,6 +11479,19 @@ async function agenticTurn(
       if (outcome.package_index && counters.package_index) {
         counters.package_index.admitted++;
         counters.package_index.hosts = [...new Set([...counters.package_index.hosts, ...outcome.package_index])].sort();
+      }
+      if (verify?.report !== undefined) {
+        const captured = call.name === "write" || call.name === "edit";
+        // Only these built-ins are known here not to change repository inputs.
+        // External/server tools have no complete, restorable pre-image contract.
+        const uncaptured = !captured && !["read","list","glob","grep","todo","note"].includes(call.name);
+        // Even a failed command/server tool may have written before returning.
+        if (uncaptured) unknownReportInputs = true;
+        if (verifyDetail?.report && (captured || uncaptured || outcome.worktree_changed === true || outcome.worktree_changed === null)) {
+          verifyDetail = {exit: null, rounds: verifyRuns, reason: "inputs changed after last report; no fresh evidence"};
+          verifyOutcome = "unrunnable";
+          deps.audit?.write("verify", {role,command:verify.command,phase:"report_invalidated",report_format:"junit",unrunnable:true,passed:false,verdict:"unrunnable",reason:verifyDetail.reason,exit:null});
+        }
       }
       if (call.name === "todo" && outcome.code === 0) todoWrittenThisTurn = true;
 
@@ -12343,7 +12402,20 @@ export async function listModels(config: GnomonConfig): Promise<EndpointModels[]
 // ---------------------------------------------------------------------------
 
 /** What the declared check came to (TurnResult.verifyDetail, the task record's verify_* fields). */
+function reportAuditFields({status: _status, reason, verify_tests, ...fields}: ReportGate, redact: (value: string) => string) {
+  // Do not turn two privacy-redacted labels into one apparent identity.
+  // If any identity was redacted, omit the entire per-ID audit projection;
+  // the raw local task and report digests still identify the observations.
+  const hidden = verify_tests?.some(t => redact(t.id) !== t.id);
+  return {...fields, ...(verify_tests && !hidden ? {verify_tests} : {}),
+    ...(hidden ? {report_ids_redacted: true} : {}), ...(reason ? {report_reason: reason} : {})};
+}
+function reportDigests(r?: ReportGate) {
+  return { ...(r?.verify_report_sha256 ? {verify_report_sha256:r.verify_report_sha256} : {}),
+    ...(r?.verify_base_report_sha256 ? {verify_base_report_sha256:r.verify_base_report_sha256} : {}) };
+}
 export interface VerifyDetail {
+  report?: ReportGate;
   exit: number | null;
   rounds: number;
   reason: string;
@@ -12469,6 +12541,12 @@ export interface TaskRecord {
    * record that did not ask is the record it always was.
    */
   verify_exit?: number | null;
+  verify_tests?: CriterionTest[];
+  verify_regression_count?: number;
+  verify_preservation_count?: number;
+  verify_head_only_count?: number;
+  verify_base_only_count?: number;
+  pinsNothing?: boolean;
   verify_rounds?: number;
   verify_reason?: string;
   verify_tail?: string;
@@ -12507,6 +12585,8 @@ export interface TaskRecord {
    * them — an absent count is left out rather than written as 0.
    */
   volatile: {
+    verify_report_sha256?: string;
+    verify_base_report_sha256?: string;
     duration_ms: number;
     tokens_in?: number;
     tokens_out?: number;
@@ -13463,12 +13543,18 @@ export async function runTask(
     stop_reason: turn.stop_reason,
     ...(turn.stop_detail ? { stop_detail: turn.stop_detail } : {}),
     ...(turn.verify ? { verify: turn.verify } : {}),
-    ...(turn.verifyDetail && (options.requireVerify || verifyDeclared?.record_detail)
+    ...(turn.verifyDetail?.report?.verify_tests ? {verify_tests: turn.verifyDetail.report.verify_tests} : {}),
+    ...(turn.verifyDetail?.report?.verify_regression_count !== undefined ? {verify_regression_count: turn.verifyDetail.report.verify_regression_count} : {}),
+    ...(turn.verifyDetail?.report?.verify_preservation_count !== undefined ? {verify_preservation_count: turn.verifyDetail.report.verify_preservation_count} : {}),
+    ...(turn.verifyDetail?.report?.verify_head_only_count !== undefined ? {verify_head_only_count: turn.verifyDetail.report.verify_head_only_count} : {}),
+    ...(turn.verifyDetail?.report?.verify_base_only_count !== undefined ? {verify_base_only_count: turn.verifyDetail.report.verify_base_only_count} : {}),
+    ...(turn.verifyDetail?.report?.pinsNothing !== undefined ? {pinsNothing: turn.verifyDetail.report.pinsNothing} : {}),
+    ...(turn.verifyDetail && (options.requireVerify || verifyDeclared?.record_detail || verifyDeclared?.report !== undefined)
       ? {
           verify_exit: turn.verifyDetail.exit,
           verify_rounds: turn.verifyDetail.rounds,
           verify_reason: turn.verifyDetail.reason,
-          ...(turn.verifyDetail.tail ? { verify_tail: turn.verifyDetail.tail } : {}),
+          ...(turn.verifyDetail.tail && (options.requireVerify || verifyDeclared?.record_detail) ? { verify_tail: turn.verifyDetail.tail } : {}),
         }
       : {}),
     // The completion gate's clock is the one part of its counters that is not
@@ -13482,6 +13568,7 @@ export async function runTask(
     // in them without anything about the surface having changed. The contract
     // for --json is that everything outside `volatile` is reproducible.
     volatile: {
+      ...reportDigests(turn.verifyDetail?.report),
       duration_ms: duration,
       // Spread-if-present, not `key: undefined`: a backend that reports no
       // usage must leave the key off entirely, so `volatile` stays exactly
