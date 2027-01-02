@@ -59,6 +59,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   loadConfig,
@@ -125,6 +126,7 @@ export const GUARD_RULES = [
   "outside_root",
   "secret_path",
   "ci_path",
+  "holdout_path",
   "network",
   "url",
   "repo_code",
@@ -183,14 +185,18 @@ export const GUARD_FOREIGN_TOOLS: Readonly<Record<string, "websearch" | "agent" 
 };
 
 /** The families an ungoverned tool could reach: every family but `rules`, whose floor would pin it at prevent. */
-const UNGOVERNED_REACH: readonly GovernanceFamily[] = ["write", "bash", "network", "secrets", "ci"];
+const UNGOVERNED_REACH: readonly Exclude<GovernanceFamily, "holdout">[] = ["write", "bash", "network", "secrets", "ci"];
 
 /** The strictest level the surface puts on any family an ungoverned tool could reach. */
 export function ungovernedLevel(governance: GovernanceLevels): GovernanceLevel {
   return UNGOVERNED_REACH.map((f) => governance.levels[f]).reduce((a, b) => maxLevel(a, b));
 }
 
+type HoldoutObservation = { rule: "holdout_path"; family: "holdout"; level: "observe" | "advise"; verdict: "deny" };
+
 export interface GuardVerdict {
+  /** An independent observed would-deny, not confirmation that the requested read took place. */
+  observed_holdout?: HoldoutObservation;
   schema: typeof GUARD_SCHEMA;
   decision: GuardDecisionValue;
   /** null when nothing refused or gated the call. */
@@ -847,6 +853,13 @@ export async function guardToolCall(req: GuardRequest): Promise<GuardVerdict> {
       v.family = policy.family ?? null;
       v.level = policy.level ?? null;
     }
+    if ("observed_holdout" in policy && policy.observed_holdout) {
+      v.observed_holdout = policy.observed_holdout;
+    } else if (policy.rule !== "holdout_path" && "levelled" in policy) {
+      const hit = policy.levelled?.find((h) => h.rule === "holdout_path");
+      if (hit && (hit.level === "observe" || hit.level === "advise"))
+        v.observed_holdout = { rule: "holdout_path", family: "holdout", level: hit.level, verdict: "deny" };
+    }
     unanswerable(v, req);
     if (v.decision === "ask" && req.broker) {
       const asked = await req.broker({ ...v }, req.call);
@@ -940,6 +953,19 @@ export async function decide(
 ): Promise<PolicyDecision> {
   const { ctx, offered } = contextFor(config, role, where);
   if (call.tool === "execute") return decideExecute(call, ctx, offered);
+  // Host path arguments may be relative to a nested working directory, unlike the native
+  // root-based file tools. Canonicalize just this opt-in surface, before *all* path rules.
+  if (ctx.protectedPaths?.holdout?.length && ["read", "write", "edit", "grep", "glob"].includes(call.tool) && where.cwd) {
+    const path = call.input.path;
+    const search = call.tool === "grep" || call.tool === "glob";
+    // A blank search scope deliberately means cwd. A missing file operand is never cwd.
+    // Leave invalid file inputs intact for the shared native structural check.
+    if ((typeof path === "string" && (search || !!path.trim())) || (search && path === undefined)) {
+      const raw = typeof path === "string" && path.trim() ? path : ".";
+      const expanded = raw === "~" || raw.startsWith("~/") ? join(homedir(), raw.slice(1)) : raw;
+      call = { ...call, input: { ...call.input, path: resolve(where.cwd, expanded) } };
+    }
+  }
   // `grep` and `glob` read what they search: a role that holds read may
   // search, with or without the tool itself (tools.ts searchPrecheck).
   if ((call.tool === "grep" || call.tool === "glob") && !offered.has(call.tool) && offered.has("read")) {
@@ -950,6 +976,7 @@ export async function decide(
 
 /** A decision on a host tool gnomon has no tool kind for (GUARD_FOREIGN_TOOLS). */
 export interface ForeignDecision {
+  observed_holdout?: HoldoutObservation;
   decision: GuardDecisionValue;
   rule: GuardRule | null;
   reason: string;
@@ -984,6 +1011,12 @@ export function decideForeign(
       level: at,
     };
   };
+  const opaqueHoldout = ctx.protectedPaths?.holdout?.length && (cls === "agent" || !cls)
+    ? level({ decision: "deny", rule: "holdout_path",
+      reason: "Refused: this host tool does not expose a bounded read scope for protected evaluation material." },
+      "holdout", governance?.levels.holdout ?? "enforce") : undefined;
+  // A weaker observed verdict does not replace an independent higher-priority ask.
+  if (opaqueHoldout?.decision === "deny" || (opaqueHoldout && cls === "agent")) return opaqueHoldout;
   if (cls === "agent") {
     return level(
       {
@@ -1046,6 +1079,10 @@ export function decideForeign(
     family: null,
     level: at,
   };
+  if (opaqueHoldout?.level === "observe" || opaqueHoldout?.level === "advise") {
+    if (asked.decision === "allow") return opaqueHoldout;
+    asked.observed_holdout = { rule: "holdout_path", family: "holdout", level: opaqueHoldout.level, verdict: "deny" };
+  }
   return asked;
 }
 
@@ -1070,6 +1107,10 @@ async function decideExecute(call: GuardCall, ctx: ToolContext, offered: Set<str
     return { decision: "deny", rule: "malformed", reason: "Refused: execute needs a `code` string." };
   }
   if (!offered.has("bash")) {
+    if (ctx.protectedPaths?.holdout?.length && levelAtLeast(ctx.governance?.levels.holdout ?? "enforce", "prevent")) {
+      return { decision: "deny", verdict: "deny", rule: "holdout_path", family: "holdout", level: ctx.governance?.levels.holdout ?? "enforce",
+        reason: "Refused: this host code tool cannot establish its read scope for protected evaluation material." };
+    }
     return {
       decision: "ask",
       rule: "tools",
@@ -1308,6 +1349,7 @@ function appendDecision(
       ...(v.exempt ? { exempt: v.exempt } : {}),
       // The approval broker (CONTRACTS.md §10): who answered an ask, and how.
       ...(v.broker ? { broker: v.broker } : {}),
+      ...(v.observed_holdout ? { observed_holdout: v.observed_holdout } : {}),
       // [governance] only (CONTRACTS.md §36): absent otherwise, so an
       // undeclared surface's records are what they were.
       ...(levelled

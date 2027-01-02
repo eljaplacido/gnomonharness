@@ -250,7 +250,7 @@ so both format drift and non-determinism fail the build.
   "approval": ["never", "on_write", "always"],
   "role_profile": ["local_first", "frontier_plan", "all_remote"],
   "governance_level": ["observe", "advise", "prevent", "enforce"],
-  "governance_family": ["write", "bash", "network", "secrets", "rules", "ci"],
+  "governance_family": ["write", "bash", "network", "secrets", "rules", "ci", "holdout"],
   "audit_kind": ["session_start", "session_resume", "turn", "chain_stage", "tool_call", "approval",
                  "verify", "bootstrap", "context_mask", "degradation", "check", "trust", "guard",
                  "skill_accept", "skill_reject", "skill_trial", "skill_use", "record_tamper",
@@ -261,7 +261,7 @@ so both format drift and non-determinism fail the build.
   "guard_decision": ["allow", "deny", "ask"],
   "guard_rule": ["tools", "malformed", "bash_deny", "bash_allow", "sudo", "sandbox", "surface",
                  "record", "git_hooks", "host_hooks", "write_allow", "outside_root", "secret_path",
-                 "ci_path", "network", "url", "repo_code", "approval", "ungoverned", "error"],
+                 "ci_path", "holdout_path", "network", "url", "repo_code", "approval", "ungoverned", "error"],
   "guard_tool": ["bash", "write", "edit", "read", "webfetch", "grep", "glob", "execute"],
   "exec": ["off", "docker", "os"],
   "candidate_signal": ["repeated_refusal"],
@@ -872,6 +872,7 @@ decision gnomon could not make is never an allow.
 | `outside_root` | only under a declared governance (§38), and not under `[sandbox] level = "off"`: a shell write or removal target outside the root and every granted `extra_roots` — redirections, `rm`/`mv`/`cp`/`tee`/`dd`/`install`/`ln`/`truncate`/`sed -i`/`chmod`/`chown`/… operands, `find -delete`/`-exec rm`, literal paths in inline python/node/perl code — after `cd` sequences gnomon can follow, `~` and `$HOME`, globs by their literal part. Temp space is scratch, except the project's own neighbours when it lives there. The bash half of what `sandbox` refuses for write and edit |
 | `secret_path` | only under a declared governance (§37): a read, write or edit of a protected secret path (`[governance.paths] secrets`, or its default: `.env`, keys, `~/.ssh`, `~/.aws`, …), a shell command with a word or redirection naming one (a glob by what it expands to) or a recursive reader (`grep -r`, `rg`, `tar`, `cp -r`, `find -exec`) whose walk reaches one, a command that prints the environment (`printenv`, `env` with no command, a bare `export`, `/proc/<pid>/environ`), or a grep/glob whose scope is one or holds one. Containment of an in-root secret (#227): `exec = "docker"` mounts an empty read-only file over each declared file at secrets >= prevent; `exec = "os"` at secrets >= prevent refuses to start unless `[governance] secrets_in_root = "allow"` (recorded as `session_start.resolved.secrets_in_root`) |
 | `ci_path` | only under a declared governance (§37): a write, edit or shell write target in a CI definition (`[governance.paths] ci`, or its default: `.github/workflows/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`, …), or a recursive removal reaching one |
+| `holdout_path` | opt-in role-scoped access to withheld acceptance material (§37); the decision describes a governed tool call, not OS-level secrecy |
 | `network` | `[sandbox] network = false`, and the call names a network client, a remote `scp`/`rsync` target, `/dev/tcp`, interpreter code that opens a connection, a git remote by URL (`push`, `fetch`, `pull`, `ls-remote`, `clone`, `remote add\|set-url`, `submodule add`, `archive --remote`, a `-c` value, `git config remote.*.url`), or a package manager's registry or package URL (`--registry`, `--index-url`, `-i`, a URL operand) |
 | `url` | a scheme other than http(s), or a private, loopback or link-local address |
 | `repo_code` | `[approval] repo_code = true`, and the call runs repository-defined code: package.json scripts or lifecycle scripts (`npm`/`pnpm`/`yarn`/`bun` run, test, start, install, ci, …; `npx`), a Makefile, justfile, Rakefile, Gradle or Maven build, tox/nox, pre-commit hooks, `cargo` build/test/run (build.rs), `go generate`, `poetry`/`pdm`/`hatch`/`pipenv` install or run, `pip install -e`/a local path/`-r`, `python setup.py` (decision `ask`, never `deny`) |
@@ -3713,6 +3714,7 @@ tools.ts; tools and governance tests pin the table against the rule list):
 | `secrets` | `secret_path` (§37); `sandbox` on read, grep and glob (a read or search outside the root) |
 | `rules` | `surface`, `record`, `git_hooks`, `host_hooks` |
 | `ci` | `ci_path` (§37) |
+| `holdout` | `holdout_path` (opt-in; §37) |
 | *(structural, never levelled)* | `tools`, `malformed`; and in the guard `error`, and `ungoverned` on a subagent or host bookkeeping |
 | *(no family; levelled at the strictest of `write`, `bash`, `network`, `secrets`, `ci`)* | `ungoverned` on an MCP or unknown host tool (§10, "Other host tools") |
 
@@ -3783,18 +3785,40 @@ verdict, rule, family and level. `conformance/guard_decision.json` lists the
 new optional keys; `conformance/enumerations_golden.json` the two
 enumerations.
 
-## 37. Protected paths — `protectedPath`, `[governance.paths]`, rules `secret_path` and `ci_path`, `v: 1`
+## 37. Protected paths — `protectedPath`, `[governance.paths]`, rules `secret_path`, `ci_path` and `holdout_path`, `v: 1`
 
 One predicate answers "is this path one an agent may not change (or, for a
-secret, read)?" for every list a rule protects: `protectedPath(ctx, abs)` in
+secret or holdout, read)?" for every list a rule protects: `protectedPath(ctx, abs)` in
 tools.ts. It asks, in this order, `record`, `surface`, `git_hooks`,
 `host_hooks` (§10, unchanged: each answers exactly as before, and a test holds
-the predicate to their old answers), then the two families this section adds:
+the predicate to their old answers), then the path families in this section:
 
 | Rule | Family | Binds | Default list (published: `conformance/protected_paths.json`) |
 |---|---|---|---|
 | `secret_path` | `secrets` | `read`; `write`/`edit`; a bash word naming one (operands, `--opt=value`, `@file`, redirections; through wrappers, `sh -c` and `$( )`; a glob by what sh expands it to), or a directory a recursive reader walks into one; an environment dump; a grep/glob scope that is one or holds one | `.env`, `.env.*` (but not `.env.example`/`.sample`/`.template`/`.dist`), `.envrc`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa`, `id_dsa`, `id_ecdsa`, `id_ed25519`, `.netrc`, `_netrc`, `.git-credentials`, `.pgpass`, `~/.ssh/**`, `~/.aws/**`, `~/.azure/**`, `~/.config/gcloud/**`, `~/.gnupg/**`, `~/.config/gh/hosts.yml`, `~/.docker/config.json`, `~/.kube/config`, `~/.npmrc`, `~/.pypirc` |
 | `ci_path` | `ci` | `write`/`edit`; a bash write target (redirections, `rm`, `mv`, `cp`, `sed -i`, …), a recursive removal reaching one. Reads stay allowed | `.github/workflows/**`, `.github/actions/**`, `.gitlab-ci.yml`, `.circleci/**`, `Jenkinsfile`, `azure-pipelines.yml`, `.azure-pipelines/**`, `.buildkite/**`, `.travis.yml`, `bitbucket-pipelines.yml`, `.drone.yml`, `.woodpecker.yml`, `.woodpecker/**` |
+| `holdout_path` | `holdout` | governed reads/searches of withheld test material; a broad scan overlapping a holdout can be refused, even if its query might not match | empty: opt in with `[governance.paths] holdout` |
+
+**Role-specific holdout.** For example, declare `holdout = ["holdouts/**"]` in
+`[governance.paths]` in policy.toml. The list takes project-relative literals
+or a literal directory followed by `/**`, not the secret/CI glob language below.
+A role without an explicit holdout level defaults to enforce on these paths.
+Grant a trusted verifier `holdout = "observe"` in
+`[roles.verifier.governance]` in roles.toml. A repository's explicit holdout
+floor still applies: a role cannot weaken it. An observed holdout read is an
+allow with a recorded holdout denial verdict, not a bypass of a separate
+secret, sandbox, tool or approval restriction. A default installation declares
+no holdout locations. When another guard decision (for example an approval)
+takes precedence, the optional content-free `observed_holdout` in the guard
+answer and audit record preserves the would-deny hit, separately from the
+applied rule and its decision. Neither a hook verdict nor an approval prompt
+is evidence that the file was actually read.
+
+The protected unit is a policy decision on a governed tool, not every process
+running on the machine. Keep hidden inputs, their history and answer-bearing
+output out of a builder's workspace/context when actual confidentiality is
+required. Give only a separately trusted verifier access and return a bounded
+result, not hidden fixture contents.
 
 **Environment dumps** are in `secret_path` too, as a fixed list beside the
 network clients (shell.ts `bashEnvDump`, `ENV_DUMP_PATH`): `printenv` (bare, or
@@ -3803,7 +3827,7 @@ naming any variable outside a short list no credential lives in: `PATH`,
 `declare`/`typeset` with `-x`/`-p` and no names, a bare `set`, and any path
 `/proc/<pid>/environ`. No list declares them away; a level does.
 
-**Only where governance is declared.** The two families exist when the
+**Only where governance is declared.** The secret and CI families exist when the
 surface declares `[governance]` (or a role's `[roles.<name>.governance]`;
 `[extends]` will add its layer's lists by union). With neither, no list is in
 force (`ctx.protectedPaths` is absent), and every request, decision and record
@@ -3826,7 +3850,7 @@ secrets = [".env", ".env.*", "!.env.example", "config/*.secret", "~/.aws/**"]
 ci      = [".github/workflows/**", "deploy/pipeline.yml"]
 ```
 
-**Patterns.** `name` (no slash) is the last component of a path, wherever it
+**Secret and CI patterns.** `name` (no slash) is the last component of a path, wherever it
 is (a `.env` in a package or a sibling project); `dir/x/**` is relative to the
 repository root and names `dir/x` itself too; `~/…` is under the home
 directory of the deciding process; `/…` is absolute; `!pattern` excepts, and

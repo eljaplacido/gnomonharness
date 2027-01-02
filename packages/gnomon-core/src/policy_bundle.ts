@@ -40,7 +40,7 @@ const SANDBOX_RANK: Record<SandboxMode, number> = {
 export interface PolicyRuleset {
   bash_deny?: string[];
   write_deny?: string[];
-  levels?: Partial<Record<"write" | "bash" | "network" | "secrets" | "rules" | "ci", GovLevel>>;
+  levels?: Partial<Record<"write" | "bash" | "network" | "secrets" | "rules" | "ci" | "holdout", GovLevel>>;
   min_sandbox?: SandboxMode;
   allowed_regions?: string[];
   require_audit?: boolean;
@@ -161,8 +161,8 @@ export function enforceMonotonicPolicy(
   const violations: PolicyViolation[] = [];
 
   // 1. Governance levels: repo cannot lower any family below org baseline
-  const families = ["write", "bash", "network", "secrets", "rules", "ci"] as const;
-  const mergedLevels: Required<NonNullable<PolicyRuleset["levels"]>> = {
+  const families = ["write", "bash", "network", "secrets", "rules", "ci", "holdout"] as const;
+  const mergedLevels: NonNullable<PolicyRuleset["levels"]> = {
     write: "prevent",
     bash: "prevent",
     network: "prevent",
@@ -173,6 +173,7 @@ export function enforceMonotonicPolicy(
   for (const fam of families) {
     const orgLvl = orgBaseline.levels?.[fam];
     const repoLvl = repoPolicy.levels?.[fam];
+    if (fam === "holdout" && !orgLvl && !repoLvl) continue;
     if (orgLvl && repoLvl && LEVEL_RANK[repoLvl] < LEVEL_RANK[orgLvl]) {
       violations.push({
         field: `levels.${fam}`,

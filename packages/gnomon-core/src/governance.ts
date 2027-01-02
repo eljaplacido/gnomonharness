@@ -35,7 +35,7 @@ export const GOVERNANCE_LEVELS = ["observe", "advise", "prevent", "enforce"] as 
 export type GovernanceLevel = (typeof GOVERNANCE_LEVELS)[number];
 
 /** A published enumeration (`gnomon enumerations`, CONTRACTS.md §36). */
-export const GOVERNANCE_FAMILIES = ["write", "bash", "network", "secrets", "rules", "ci"] as const;
+export const GOVERNANCE_FAMILIES = ["write", "bash", "network", "secrets", "rules", "ci", "holdout"] as const;
 export type GovernanceFamily = (typeof GOVERNANCE_FAMILIES)[number];
 
 /** What every family resolves to when no layer says anything: today's behaviour. */
@@ -68,7 +68,7 @@ export function maxLevel(a: GovernanceLevel, b: GovernanceLevel): GovernanceLeve
  * the record: "repo", "role:<name>", and later "org:<name>".
  */
 export interface GovernanceLevels {
-  levels: Record<GovernanceFamily, GovernanceLevel>;
+  levels: Record<Exclude<GovernanceFamily, "holdout">, GovernanceLevel> & { holdout?: GovernanceLevel };
   layers: string[];
 }
 
@@ -153,10 +153,18 @@ export function declaredLayers(
  * Undefined when no layer is declared: the caller then behaves exactly as a
  * build without levels.
  */
-export function composeLevels(layers: readonly GovernanceLayer[]): GovernanceLevels | undefined {
+export function composeLevels(layers: readonly GovernanceLayer[], hasHoldouts = false): GovernanceLevels | undefined {
   if (layers.length === 0) return undefined;
-  const levels = {} as Record<GovernanceFamily, GovernanceLevel>;
+  const levels = {} as GovernanceLevels["levels"];
   for (const f of GOVERNANCE_FAMILIES) {
+    // A generic level is not permission to inspect a separate evaluator's data.
+    // The operator identifies permitted roles explicitly; an outer family floor wins.
+    if (f === "holdout") {
+      if (!hasHoldouts && !layers.some((l) => l.families.holdout)) continue;
+      const own = layers.find((l) => l.name.startsWith("role:"))?.families.holdout ?? "enforce";
+      levels.holdout = layers.reduce((floor, l) => maxLevel(floor, l.families.holdout ?? own), own);
+      continue;
+    }
     let effective: GovernanceLevel | undefined;
     for (const layer of layers) {
       const said = layer.families[f] ?? layer.level;
@@ -177,12 +185,14 @@ export function resolveLevels(
   config: { policy?: unknown; roles?: Record<string, unknown> },
   role: string
 ): GovernanceLevels | undefined {
+  const paths = (config.policy as { governance?: { paths?: unknown } } | undefined)?.governance?.paths;
   return composeLevels(
     declaredLayers(
       config.policy as Record<string, unknown> | undefined,
       role,
       config.roles?.[role] as Record<string, unknown> | undefined
-    )
+    ),
+    paths !== undefined && !!readGovernancePaths("[governance.paths]", paths).holdout?.length
   );
 }
 
@@ -233,7 +243,7 @@ export function governanceGaps(
     }
     for (const family of GOVERNANCE_FAMILIES) {
       const level = resolved.levels[family];
-      if (levelAtLeast(level, "prevent")) continue;
+      if (!level || levelAtLeast(level, "prevent")) continue;
       const row = out.below_prevent.find((b) => b.family === family && b.level === level);
       if (row) row.roles.push(role);
       else out.below_prevent.push({ family, level, roles: [role] });
@@ -286,7 +296,7 @@ export function adviseText(hits: ReadonlyArray<{ rule: string; verdict: "deny" |
 // ---------------------------------------------------------------------------
 
 /** The lists `[governance.paths]` declares, by family. */
-export const GOVERNANCE_PATH_KEYS = ["secrets", "ci"] as const;
+export const GOVERNANCE_PATH_KEYS = ["secrets", "ci", "holdout"] as const;
 export type GovernancePathKey = (typeof GOVERNANCE_PATH_KEYS)[number];
 
 /**
@@ -373,6 +383,7 @@ export const DEFAULT_CI_PATHS: readonly string[] = [
 export interface ProtectedPathLists {
   secrets: readonly string[];
   ci: readonly string[];
+  holdout?: readonly string[];
 }
 
 /**
@@ -394,6 +405,10 @@ export function readGovernancePaths(where: string, raw: unknown): Partial<Record
       throw new GovernanceError(`${where} ${key} must be a list of path patterns (strings), not ${JSON.stringify(v)}`);
     }
     out[key] = (v as string[]).map((p) => p.trim());
+    if (key === "holdout" && out[key]!.some((p) => {
+      const base = p.endsWith("/**") ? p.slice(0, -3) : p;
+      return !base.split("/").every((c) => /^[A-Za-z0-9._-]+$/.test(c) && c !== "." && c !== "..");
+    })) throw new GovernanceError(`${where} holdout requires canonical repository-relative literals or directory/**`);
   }
   return out;
 }
@@ -414,5 +429,6 @@ export function resolveProtectedPaths(
   if (!levels) return undefined;
   const gov = (config.policy as { governance?: { paths?: unknown } } | undefined)?.governance;
   const declared = readGovernancePaths(".gnomon/policy.toml [governance.paths]", gov?.paths);
-  return { secrets: declared.secrets ?? DEFAULT_SECRET_PATHS, ci: declared.ci ?? DEFAULT_CI_PATHS };
+  return { secrets: declared.secrets ?? DEFAULT_SECRET_PATHS, ci: declared.ci ?? DEFAULT_CI_PATHS,
+    ...(declared.holdout?.length ? { holdout: declared.holdout } : {}) };
 }

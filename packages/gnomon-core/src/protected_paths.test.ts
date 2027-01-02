@@ -242,7 +242,7 @@ describe("protectedPath absorbs the existing lists without changing them", () =>
         expect(protectedPath(ctx, p, ["record", "surface", "git_hooks", "host_hooks"])?.rule ?? null, p).toBe(expected);
       }
     }
-    expect([...PROTECTED_RULES]).toEqual(["record", "surface", "git_hooks", "host_hooks", "ci_path", "secret_path"]);
+    expect([...PROTECTED_RULES]).toEqual(["record", "surface", "git_hooks", "host_hooks", "ci_path", "secret_path", "holdout_path"]);
   });
 
   it("the rules family is asked first: a .pem inside .gnomon/ is the surface", () => {
@@ -564,7 +564,7 @@ describe("the surface audit: [governance.paths]", () => {
     expect(bad.some((p) => p.fatal && /secrets must be a list/.test(p.problem))).toBe(true);
     const typo = problems(`[governance]\nlevel = "prevent"\n\n[governance.paths]\nsecret = [".env"]\n`);
     expect(typo).toEqual([expect.objectContaining({ fatal: false, problem: expect.stringMatching(/Did you mean "secrets"/) })]);
-    expect([...GOVERNANCE_PATH_KEYS]).toEqual(["secrets", "ci"]);
+    expect([...GOVERNANCE_PATH_KEYS]).toEqual(["secrets", "ci", "holdout"]);
   });
 });
 

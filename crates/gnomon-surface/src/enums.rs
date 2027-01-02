@@ -55,6 +55,7 @@ impl Enumerations {
                 "secrets".into(),
                 "rules".into(),
                 "ci".into(),
+                "holdout".into(),
             ],
             audit_kind: vec![
                 "session_start".into(),
@@ -111,6 +112,7 @@ impl Enumerations {
                 "outside_root".into(),
                 "secret_path".into(),
                 "ci_path".into(),
+                "holdout_path".into(),
                 "network".into(),
                 "url".into(),
                 "repo_code".into(),
@@ -182,10 +184,10 @@ mod tests {
         assert_eq!(obj.get("approval").unwrap().as_array().unwrap().len(), 3);
         assert_eq!(obj.get("role_profile").unwrap().as_array().unwrap().len(), 3);
         assert_eq!(obj.get("governance_level").unwrap().as_array().unwrap().len(), 4);
-        assert_eq!(obj.get("governance_family").unwrap().as_array().unwrap().len(), 6);
+        assert_eq!(obj.get("governance_family").unwrap().as_array().unwrap().len(), 7);
         assert_eq!(obj.get("audit_kind").unwrap().as_array().unwrap().len(), 37);
         assert_eq!(obj.get("guard_decision").unwrap().as_array().unwrap().len(), 3);
-        assert_eq!(obj.get("guard_rule").unwrap().as_array().unwrap().len(), 20);
+        assert_eq!(obj.get("guard_rule").unwrap().as_array().unwrap().len(), 21);
         assert_eq!(obj.get("guard_tool").unwrap().as_array().unwrap().len(), 8);
         assert_eq!(obj.get("exec").unwrap().as_array().unwrap().len(), 3);
     }
@@ -227,7 +229,7 @@ mod tests {
 
         // governance_level, weakest first; governance_family
         assert_eq!(enums.governance_level, vec!["observe", "advise", "prevent", "enforce"]);
-        assert_eq!(enums.governance_family, vec!["write", "bash", "network", "secrets", "rules", "ci"]);
+        assert_eq!(enums.governance_family, vec!["write", "bash", "network", "secrets", "rules", "ci", "holdout"]);
         // exec values: config.ts EXEC_VALUES must say the same, and
         // os_sandbox.test.ts holds the two together through the golden.
         assert_eq!(enums.exec, vec!["off", "docker", "os"]);
