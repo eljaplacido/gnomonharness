@@ -1220,6 +1220,7 @@ nothing; `gnomon --help` prints all of it.
 | `gnomon check --install-hook claude-code` | Prints the Claude Code hooks JSON and writes nothing | Governing Claude Code |
 | `gnomon guard --tool T --input JSON [--role R \| --agent N]`, or `--from claude-code\|opencode\|cursor\|generic` with the call on stdin | Decides one tool call another harness is about to make, by the committed rules: exit 0 allow, 2 deny, 3 ask, 10 no decision (answered as ask) | Governing another agent at run time |
 | `gnomon guard install claude-code\|opencode\|cursor [--write [--local]]` | Prints the hook or plugin for that harness; `--write` adds it to this project's config, `--local` keeps it out of git. For Cursor, `--write` merges into an existing `.cursor/hooks.json` (your other hooks stay) and brings an older gnomon install up to date | Setting up `guard` |
+| `gnomon guard wrap [--network off\|on\|none] [--reads all\|scoped] [--probe] [--receipt FILE] -- CMD...` | Launches an external agent process inside `gnomon-exec`'s OS kernel sandbox (fail-closed exit 125) and verifies `.gnomon/` + hook integrity after exit (exit 2 on tamper) | Kernel containment for third-party CLIs |
 | `gnomon acp [--role R] [--profile N]` | Serves the Agent Client Protocol on stdin/stdout for an editor. Same surface, roles, approvals and audit as `prompt`. | Zed, JetBrains IDEs |
 | `gnomon trust [list \| grant \| revoke]` | What this project's `.gnomon/` grants beyond the defaults, and whether this machine trusts it | A repository you did not write |
 | `gnomon proposals [list \| show ID \| accept ID \| reject ID [--note N]] [--json]` | The pending proposals to change `.gnomon/` (a skill, a memory entry, an edit to `system.md`): `show` prints the exact diff, `accept` applies it (the surface hash moves; from the next session) and refuses if the files changed since, `reject` changes nothing. A person's decision: it refuses inside an agent session and without a terminal (exit 3). See 7.10 | Letting the harness learn without it editing itself |
@@ -1722,6 +1723,10 @@ ask into a deny there, except the `[approval]` gate's, which is left to Cursor's
 own approval flow. `gnomon guard status` lists each Cursor hook as `ok`,
 `missing` or `not_fail_closed`; an install from before these hooks shows as
 `outdated`, a warning, and `install cursor --write` updates it in place.
+To contain direct in-process file/network syscalls beyond client hooks, wrap
+the external agent with `gnomon guard wrap -- <command> [args...]` (requires
+`gnomon-exec`; fails closed with exit `125` if unsupported and exit `2` if a
+protected `.gnomon/` or hook file changes).
 
 **Skills for the other harnesses.** `gnomon skill export` writes your active
 skills as `<name>/SKILL.md` (YAML `name` and `description`, then the skill's

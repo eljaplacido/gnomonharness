@@ -1,7 +1,7 @@
 {
   "schema_version": "gnomon.site.benchmarks.v0625",
   "generated_date": "2026-12-31",
-  "release": "v0.6.25 (+ PR #447 Studybook, PR #448 OPTIMA_APEX --preset adaptive, Augur PR #48/#49, Gnomodian v2.0.1 / Relay v0.3.0)",
+  "release": "v0.6.25 (+ PR #447 Studybook, PR #448 OPTIMA_APEX --preset adaptive, Augur PR #48/#49, Gnomodian v2.0.1 / Gnomodian Relay v0.3.1)",
   "source_note": "Deterministic aggregation from master_3arm_summary_v0625.json + dated v0.6.20 peer refs + public leaderboard SOTA context. Losses and API errors disclosed.",
   "master_peer_and_sota_table": [
     {
@@ -12,15 +12,15 @@
       "what_en": "Python (dateutil, cattrs, fastapi), TS (clack), Go (expr), Rust (fd)",
       "what_fi": "Oikeita bugikorjaus-PR:iä: Python, TS, Go ja Rust",
       "gnomon_default": "5/6 (83.3%) v0.6.24 ($0.0529/PR) · 9/27 (33.3%) 8-family pool ($6.34)",
-      "gnomon_apex": "6/6 (100.0%, f2p=1.000, p2p=1.000) DeepSeek · 9/23 (39.1%*) 8-fam (-69% $)",
+      "gnomon_apex": "6/6 (100.0%, Wilson 95% CI [61.0%, 100.0%], f2p=1.000, p2p=1.000) DeepSeek · 9/23 (39.1%*) 8-fam (-69% $)",
       "peers": "oppi (#1 HF): 2/6 DS ($0.1114), 0/6 ML4 · mini-swe (#5): 0/6 DS · mistral-vibe: 1/6 ML4 ($0.6943)",
       "sota": "Gnomon OPTIMA_APEX (6/6 = 100%) is highest measured on this 6-repo ARM64 suite (Python SWE-bench Verified SOTA ~75–82% at $0.50–$2+/issue)",
-      "note_en": "Same 6 repos & models vs peers. *4 fast OpenRouter API errors (Grok 3, Mistral fd 1) disclosed.",
-      "note_fi": "Sama 6-repo & samat mallit vs. vertaisvaljaat. *4 nopeaa OpenRouter API-virhettä (Grok 3, Mistral fd 1) raportoitu.",
+      "note_en": "Same 6 repos & models vs peers (small-N CI [61.0%, 100.0%]; full 108-task HF run pending via #75). *4 fast OpenRouter API errors disclosed.",
+      "note_fi": "Sama 6-repo & samat mallit vs. vertaisvaljaat (pienen N:n CI [61,0 %, 100,0 %]; täysi 108 tehtävän HF-ajo jonossa #75). *4 nopeaa API-virhettä raportoitu.",
       "winner": "gnomon",
       "suite_pt": "Deep-SWE v1.1 (6 PRs reais multilíngues OSS, ARM64)",
       "what_pt": "Python (dateutil, cattrs, fastapi), TS (clack), Go (expr), Rust (fd)",
-      "note_pt": "Mesmos 6 repositórios e modelos vs. pares. *4 erros rápidos da API OpenRouter (Grok 3, Mistral fd 1) divulgados."
+      "note_pt": "Mesmos 6 repositórios e modelos vs. pares (IC 95% [61,0%, 100,0%]; execução completa de 108 tarefas pendente no HF #75). *4 erros rápidos de API divulgados."
     },
     {
       "id": "tb21_core10",
@@ -47,16 +47,34 @@
       "suite_fi": "Terminal-Bench 2.1 täysi 85 tehtävän ARM64 HF-sarja",
       "what_en": "Full official Harbor ARM64 split (85 buildable / 89 total tasks)",
       "what_fi": "Koko virallinen Harbor-ARM64-sarja (4/89 upstream Docker-build-virhettä)",
-      "gnomon_default": "53.0/85 (62.35%) on deepseek-v4.1-flash (~$1.02 tot / $0.012/task) · GLM 38.7/84 (46.04%)",
+      "gnomon_default": "53.0/85 (62.35%, Wilson 95% CI [51.7%, 71.9%]) on deepseek-v4.1-flash (~$1.02 tot / $0.012/task) · GLM 38.7/84 (46.04%)",
       "gnomon_apex": "Not yet re-run on full 85 split (core10 APEX cut tokens -48% / cost -66%)",
       "peers": "Open-harness core10 matched: Gnomon beats oppi (+5pp) & OpenCode (+16.6pp ML4)",
-      "sota": "tbench.ai frontier max: Copilot Fusion max 71.2%±2.9% · Claude Code+Opus 5.6 70.3%±2.3% (Sonnet 69.4%) · Codex+GPT-6.3 max 68.2%±2.1% (~$0.50–$2.50+/task)",
-      "note_en": "Budget flash model (~$0.012/task, 50–100× cheaper) vs frontier max reasoning models. Not an apples-to-apples model comparison.",
-      "note_fi": "Budjetti-flash-malli (~0,012 $/tehtävä, 50–100× halvempi) vs. kalleimmat frontier max-päättelymallit.",
+      "sota": "HF Harness Leaderboard TB 2.1 (87 tasks, DeepSeek-V4.1-Flash high-effort): top tied group 72.4%–78.2% ($0.09–$0.14/solved) · 5-model macro #1 Oppi & Copilot CLI 63.4%",
+      "note_en": "Apples-to-apples TB 2.1 HF Board reference (note: Gnomon ran lean default at ~$0.012/task, ~8–10× cheaper than high-effort). tbench.ai 71.2%/70.3% belong to TB 4.1 below.",
+      "note_fi": "Oikea TB 2.1 HF-vertailu (huom: Gnomon ajoi kevyellä default-tilalla ~$0,012/tehtävä, ~8–10× halvemmalla kuin high-effort). tbench.ai 71,2 %/70,3 % kuuluvat TB 4.1 -riville alla.",
       "winner": "frontier_cost",
       "suite_pt": "Terminal-Bench 2.1 completo (85 tarefas ARM64 HF)",
       "what_pt": "Split oficial Harbor ARM64 (85 compiláveis / 89 tarefas totais)",
-      "note_pt": "Modelo flash econômico (~$0,012/tarefa, 50–100× mais barato) vs. modelos frontier max."
+      "note_pt": "Referência correta do HF Board TB 2.1 (nota: Gnomon usou default econômico ~$0,012/tarefa, ~8–10× mais barato que high-effort). Os 71,2%/70,3% da tbench.ai pertencem ao TB 4.1 abaixo."
+    },
+    {
+      "id": "tb41_hybrid",
+      "category": "coding",
+      "suite_en": "Terminal-Bench 4.0 / 4.1 (66 hard multi-hour tasks)",
+      "suite_fi": "Terminal-Bench 4.0 / 4.1 (66 vaativaa monen tunnin tehtävää)",
+      "suite_pt": "Terminal-Bench 4.0 / 4.1 (66 tarefas difíceis de várias horas)",
+      "what_en": "RewardKit-hardened isolated verifiers (non-comparable to TB 2.1)",
+      "what_fi": "RewardKit-kovetetut eristetyt verifioijat (ei vertailukelpoinen TB 2.1:n kanssa)",
+      "what_pt": "Verificadores isolados endurecidos via RewardKit (não comparável ao TB 2.1)",
+      "gnomon_default": "Local 35B solo: 0/10 (sustained 728 steps / 44.7m, -75% disconnects)",
+      "gnomon_apex": "H7 Hybrid Local Augur + Opus rescue: 5/9 (55.6%, -52.3% to -68.5% cloud tok)",
+      "peers": "HarnessTax TB 4.0 (Claude Fable 5): Pi 33.3% ($12.24/run) vs Claude Code 28.6% ($26.26/run)",
+      "sota": "tbench.ai TB 4.1 (66 tasks): Copilot Fusion 71.2%±2.9% · Claude Opus 5.6 70.3%±2.3% · Codex+GPT-6.3 68.2%±2.1% ($30–$55+/run)",
+      "note_en": "Separates tbench.ai's 66-task TB 4.1 frontier board from TB 2.1 (tbench.ai explicitly warns versions are non-comparable).",
+      "note_fi": "Erottaa tbench.ai:n 66 tehtävän TB 4.1 -listan TB 2.1:stä (versiot eivät ole keskenään vertailukelpoisia).",
+      "note_pt": "Separa o ranking TB 4.1 de 66 tarefas da tbench.ai do TB 2.1 (versões não comparáveis entre si).",
+      "winner": "frontier_cost"
     },
     {
       "id": "tb21_local",
@@ -205,8 +223,8 @@
     {
       "id": "relay_c8",
       "category": "local",
-      "suite_en": "Gnomodian Relay v0.3.0 Multi-Node Burst (c=8)",
-      "suite_fi": "Gnomodian Relay v0.3.0 rinnakkaiskuorma (c=8)",
+      "suite_en": "Gnomodian Relay v0.3.1 Multi-Node Burst (c=8)",
+      "suite_fi": "Gnomodian Relay v0.3.1 rinnakkaiskuorma (c=8)",
       "what_en": "Sticky radix KV routing, InFlightGuard + BurstSibling overflow across 2 GPU nodes",
       "what_fi": "Liikenteen ohjaus & KV-välimuistin säilytys 2 GPU-solmun välillä",
       "gnomon_default": "v0.3.0 live on gx10: 32/32 (100%) OK · 99.24% warm KV hit · p50 = 0.289 s · 1,929 RFC 3161 entries",
@@ -216,7 +234,7 @@
       "note_en": "Verified live against Augur PR #49, Basalt v0.7.1, llama.cpp, Ollama, and TensorFold.",
       "note_fi": "Todennettu livenä: Augur PR #49, Basalt v0.7.1, llama.cpp, Ollama ja TensorFold.",
       "winner": "gnomon",
-      "suite_pt": "Gnomodian Relay v0.3.0 em rajada multinó (c=8)",
+      "suite_pt": "Gnomodian Relay v0.3.1 em rajada multinó (c=8)",
       "what_pt": "Roteamento sticky radix KV, InFlightGuard + BurstSibling entre 2 nós GPU",
       "note_pt": "Verificado ao vivo com Augur PR #49, Basalt v0.7.1, llama.cpp, Ollama e TensorFold."
     }

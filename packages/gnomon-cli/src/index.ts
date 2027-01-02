@@ -3716,7 +3716,7 @@ Commands:
   vault <check|sync|canvas> [--dir <path>] [--out <path>] [--json]
   mandate <keygen|create|verify|revoke|list> [--dir <path>] [--json]
     Signed, time-bounded, revocable Ed25519/HMAC agent mandates (local kill-switch).
-  policy impact <candidate.toml> [--dir <path>] [--audit-dir <path>] [--json]
+  policy impact <candidate.toml> [--dir <path>] [--audit-dir <path>] [--slice <prefix>] [--harness <host>] [--role <role>] [--tool <tool>] [--json]
     Replay historical .gnomon-audit/*.jsonl against current vs candidate policy.
   proof [--dir <path>] [--out <file>] [--format json|md|html] [--json]
     One-command offline Executive Proof Scorecard (zero API calls).

@@ -30,10 +30,11 @@ function parseFlags(argv: string[]): { sub?: string; positional: string[]; flags
 
 export function policyHelp(): string {
   return [
-    "Usage: gnomon policy impact <candidate.toml> [--dir <path>] [--audit-dir <path>] [--top <n>] [--json]",
+    "Usage: gnomon policy impact <candidate.toml> [--dir <path>] [--audit-dir <path>] [--slice <prefix>] [--harness <host>] [--role <role>] [--tool <tool>] [--top <n>] [--json]",
     "",
     "Replay historical .gnomon-audit/*.jsonl decisions against current vs",
     "candidate policy.toml to preview blast radius before tightening rules.",
+    "Use --slice, --harness, --role, or --tool to shadow-audit a single section.",
   ].join("\n");
 }
 
@@ -59,16 +60,31 @@ export async function cmdPolicy(argv: string[], cwd = process.cwd()): Promise<nu
   const auditDir = args.flags["audit-dir"] ? resolve(args.flags["audit-dir"]) : join(dir, ".gnomon-audit");
   const topN = args.flags.top ? Math.max(1, Math.min(100, Number(args.flags.top) || 10)) : 10;
   const calls = loadReplayableAuditCalls(auditDir);
-  const report = computePolicyImpact(currentPolicy, candidatePolicy, calls, topN);
+  const filter = {
+    ...(args.flags.slice ? { slice: args.flags.slice } : {}),
+    ...(args.flags.harness ? { harness: args.flags.harness } : {}),
+    ...(args.flags.role ? { role: args.flags.role } : {}),
+    ...(args.flags.tool ? { tool: args.flags.tool } : {}),
+  };
+  const report = computePolicyImpact(currentPolicy, candidatePolicy, calls, topN, { filter, repoRoot: dir });
 
   if (args.flags.json === "true") {
     console.log(JSON.stringify(report, null, 2));
     return 0;
   }
-  console.log(`Policy impact preview (${report.total_replayed} recorded call(s) replayed)`);
+  const filterParts = Object.entries(report.filter ?? {}).map(([k, v]) => `${k}=${v}`);
+  const filterLabel = filterParts.length > 0 ? ` [filter: ${filterParts.join(", ")}]` : "";
+  console.log(`Policy impact preview (${report.total_replayed} recorded call(s) replayed)${filterLabel}`);
   console.log(`  unchanged: ${report.unchanged}`);
   console.log(`  tightened: ${report.tightened}`);
   console.log(`  loosened:  ${report.loosened}`);
+  const slices = Object.entries(report.by_slice);
+  if (slices.length > 0) {
+    console.log("\nBy slice:");
+    for (const [s, stats] of slices) {
+      console.log(`  ${s.padEnd(20)} tightened=${stats.tightened} loosened=${stats.loosened} unchanged=${stats.unchanged}`);
+    }
+  }
   const harnesses = Object.entries(report.by_harness);
   if (harnesses.length > 0) {
     console.log("\nBy harness:");
@@ -79,7 +95,7 @@ export async function cmdPolicy(argv: string[], cwd = process.cwd()): Promise<nu
   if (report.top_affected.length > 0) {
     console.log("\nTop affected calls:");
     for (const d of report.top_affected) {
-      console.log(`  [${d.direction}] ${d.harness} ${d.tool}: ${d.before} -> ${d.after} (${d.reason}) ${d.subject}`);
+      console.log(`  [${d.direction}] ${d.harness} ${d.tool} (${d.slice}): ${d.before} -> ${d.after} (${d.reason}) ${d.subject}`);
     }
   }
   return 0;

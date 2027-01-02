@@ -129,8 +129,8 @@ does not. Behaviour is readable because something is holding still.
   <img src="docs/img/gnomon-sundial.jpg" alt="A sundial: the gnomon is the fixed blade whose shadow marks the hour" width="440">
 </p>
 
-> **Status: working, pre-1.0.** 5763 TypeScript tests (4639 core, 1098 cli, 18
-> natives, 8 tui) and 123 Rust tests — **5886 total**, verified against the
+> **Status: working, pre-1.0.** 5768 TypeScript tests (4639 core, 1103 cli, 18
+> natives, 8 tui) and 123 Rust tests — **5891 total**, verified against the
 > test runners on every `.gnomon/ci.sh` run. CI runs the full TypeScript suite
 > on **Linux, macOS and Windows**, and Rust tests plus `clippy` on Linux
 > ([.github/workflows/ci.yml](.github/workflows/ci.yml)). Interfaces may still
@@ -3331,6 +3331,14 @@ where the agent ran and add `--require-guard`. The role is `--role`, else `--age
 is appended to `.gnomon-audit/guard-<session>.jsonl`, one sealed hash chain per
 session that `gnomon audit verify` reads.
 
+**Outer-kernel wrapper (`gnomon guard wrap`).** Pre-tool hooks cannot stop an
+external agent binary that makes direct in-process file or network syscalls.
+`gnomon guard wrap [--from <host>] [--network off|on|none] [--reads all|scoped] [--write <dir>] [--receipt <path>] [--probe] [--json] -- <command> [args...]`
+runs the entire external CLI inside `gnomon-exec sandbox` (Landlock/seccomp on
+Linux, Seatbelt on macOS), failing closed (exit `125`) when the OS sandbox is
+unavailable and verifying post-run SHA-256 integrity of `.gnomon/` and hook
+configs (exit `2` on tamper).
+
 **Adapters.** `gnomon guard install <harness>` prints what to install, and
 `--write` adds it to this project's own config (never a user-wide one). Each
 hook names a checked absolute path to gnomon, so commit the hook files only if
@@ -3644,7 +3652,7 @@ target; never the text) when the surface keeps a trail. Contract:
 | `gnomon mcp serve [--board <name>] [--dir <path>]` | Unified zero-dependency stdio MCP server exposing Gnomon's shared team board, handoff packets, and governed `.gnomon/memory/` notes to Claude Code, Cursor, OpenCode, Codex, Goose, Hermes, Antigravity, and Copilot. |
 | `gnomon vault <check|sync|canvas> [--dir <path>] [--out <path>] [--json]` | Obsidian-native Second Brain tooling: validate YAML Properties frontmatter & `[[wikilinks]]`, sync `.gnomon-audit/` & `.gnomon/memory/` into `wiki/Gnomon-MOC.md`, and export JSON Canvas v1.0 maps without touching `.obsidian/`. |
 | `gnomon mandate <keygen|create|verify|revoke|list> [--dir <path>] [--json]` | Create, verify, revoke, and list signed, time-bounded Ed25519/HMAC agent mandates (`gnomon.mandate/1`). Optional `--mandate <file>` or `GNOMON_MANDATE` enforces mandates fail-closed in `gnomon mcp serve`. |
-| `gnomon policy impact <candidate.toml> [--dir <path>] [--audit-dir <path>] [--json]` | Replay historical `.gnomon-audit/*.jsonl` decisions against current vs candidate `policy.toml` to preview blast radius (`tightened`, `loosened`, `by_harness`, `top_affected`) before enforcing a rule change. |
+| `gnomon policy impact <candidate.toml> [--dir <path>] [--audit-dir <path>] [--slice <prefix>] [--harness <host>] [--role <role>] [--tool <tool>] [--json]` | Replay historical `.gnomon-audit/*.jsonl` decisions against current vs candidate `policy.toml` to preview blast radius (`tightened`, `loosened`, `by_slice`, `by_harness`, `top_affected`) across the whole repo or a single slice before enforcing a rule change. |
 | `gnomon proof [--dir <path>] [--out <file>] [--format json|md|html] [--json]` | Offline Executive Proof Scorecard summarizing surface SHA-256, sandbox mode, audit trail, guard host coverage, signed mandates, and declarative `[data_classes]` PII redaction (zero API calls). |
 | `gnomon browser [install\|status\|mcp\|native-host\|uninstall] [--chrome-id <id>] [--firefox-id <id>] [--unpack <dir>] [--dir <path>] [--json]` | Register the zero-authority Chrome/Firefox MV3 Native Messaging host (`packages/gnomon-browser-ext/`), unpack extension bundles, check host/session status, or run the loopback-isolated stdio MCP broker binding one user-shared Tab Group to `.gnomon/`. |
 | `gnomon sessions` | Saved sessions. |
@@ -3658,7 +3666,7 @@ target; never the text) when the surface keeps a trail. Contract:
 | `gnomon audit export [--trail <trail-stem>\\|--since <trail-stem>:<seq>] [--format jsonl\|otlp]` | Offline verified incremental export. JSONL preserves originals and chain fields; OTLP projects metadata only. Stderr JSON summary reports current head and local proof coverage. A cursor is exclusive. Exit 2 with no stdout on invalid data. [Contract §66](docs/CONTRACTS.md#66-incremental-audit-export--gnomon-audit-export-issue-271). |
 | `gnomon audit health [--last <n>] [--json]` | Metadata-only project health and sensemaking summary (`gnomon.health/1`) across rework hotspots, verification & failure recovery (excluding undetermined shell failures), context efficiency, governance integrity, and ranked next actions. Wire-level `provenance` (`observed`/`derived`/`proxy`) and honest `null` on empty denominators. Exit 2 when any finding is `action_needed`. [Contract §67](docs/CONTRACTS.md#67-project-health-and-sensemaking--gnomon-audit-health-gnomonhealth1-v-1). |
 | `gnomon check --base <rev> [--head <rev>] [--role <r> \| --agent <name>] [--transcript <file> --format <fmt>] [--json]` | Judge a change another harness made by this surface's rules as of `<rev>`. Exit 0 held, 2 failed, 10 no verdict. See [Governing other harnesses](#governing-other-harnesses). |
-| `gnomon guard [--from claude-code\|opencode\|cursor] [--tool <kind> --input <json>] [--role <r> \| --agent <name>]` | Decide one tool call another harness is about to make, by the committed rules: allow (0), deny (2), ask (3), no decision (10). `gnomon guard install claude-code\|opencode\|cursor [--write [--local]]` installs the hook (`--local` keeps it, which names this machine's gnomon by absolute path, out of git); `gnomon guard status` reports one missing, changed or switched off (0 none, 2 a finding), or `outdated` (an older gnomon's hook, a warning). See [Before the call](#before-the-call-gnomon-guard). |
+| `gnomon guard [--from claude-code\|opencode\|cursor] [--tool <kind> --input <json>] [--role <r> \| --agent <name>]` | Decide one tool call another harness is about to make, by the committed rules: allow (0), deny (2), ask (3), no decision (10). `gnomon guard install claude-code\|opencode\|cursor [--write [--local]]` installs the hook (`--local` keeps it, which names this machine's gnomon by absolute path, out of git); `gnomon guard status` reports one missing, changed or switched off (0 none, 2 a finding), or `outdated` (an older gnomon's hook, a warning); `gnomon guard wrap [--network off\|on\|none] [--reads all\|scoped] [--probe] [--receipt <path>] -- <cmd...>` runs an external agent inside `gnomon-exec`'s OS kernel sandbox with fail-closed exit `125` and post-run `.gnomon/` tamper detection (exit `2`). See [Before the call](#before-the-call-gnomon-guard). |
 | `gnomon dashboard [--port <n>] [--no-open] [--dir <path>]` | A command center in the browser, on 127.0.0.1 only: projects, sessions as a timeline, what the policy refused, audit-chain verification, contracts, token measurements; setup, check, trust and endpoint test as buttons that run those commands, asking first before anything that writes, downloads or spends. Alias: `ui`. See [The command center](#the-command-center--gnomon-dashboard). |
 | `gnomon remote [--via auto\|tailscale\|funnel\|cloudflared\|ssh] [--port <n>] [--host <h>] [--dir <path>] [--no-qr] [--dry-run] [--json]` | One-link remote control over `gnomon dashboard`: wraps the loopback server in an explicitly consented HTTPS tunnel (Tailscale Serve/Funnel, Cloudflared, or an SSH hint), whitelists only that single HTTPS host, and prints a one-use `#k=` sign-in link plus a scannable terminal QR code for phone, tablet, or remote browser steering. |
 | `gnomon network [--watch] [--interval <sec>] [--nodes <url,...>] [--dir <path>] [--local-only] [--json]` | Unified live agent-network monitor across all trusted projects on this host (and optional peer Gnomon nodes over Tailscale/LAN): durable 4–24h worktree jobs, multi-agent team workers, active local agents & subagents, and external guarded harnesses. |
