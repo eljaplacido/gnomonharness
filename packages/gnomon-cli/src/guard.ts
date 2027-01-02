@@ -57,6 +57,7 @@ export const GUARD_USAGE = `Usage: gnomon guard --tool <${GUARD_TOOLS.join("|")}
        gnomon guard [--from generic|claude-code|opencode|cursor|codex|qwen-code|copilot|antigravity|mistral-vibe|grok] [options] < call.json
        gnomon guard install claude-code|opencode|cursor|codex|qwen-code|copilot|antigravity|mistral-vibe|grok [--write [--local]] [--dir <path>] [--bin <path>]
        gnomon guard status [--dir <path>] [--expect claude-code,opencode,cursor,codex,qwen-code,copilot,antigravity,mistral-vibe,grok] [--json]
+       gnomon guard wrap [--from <host>] [--dir <path>] [--network off|on|none] [--reads all|scoped] [--write <dir>] [--receipt <path>] [--probe] [--allow-ungoverned] [--json] -- <command> [args...]
 
 Options:
   --base <rev>         read the rules from <rev> (default: the session's recorded base, else HEAD)
@@ -85,6 +86,8 @@ export interface GuardArgs {
   sub?: string;
   positional: string[];
   flags: Record<string, string>;
+  writes?: string[];
+  command?: string[];
 }
 
 /** Flags only; values never start with "--". Kept local so this file needs nothing else. */
@@ -92,14 +95,22 @@ export function parseGuardArgs(argv: string[]): GuardArgs {
   const out: GuardArgs = { positional: [], flags: {} };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
+    if (a === "--") {
+      out.command = argv.slice(i + 1);
+      break;
+    }
     if (a.startsWith("--")) {
       const key = a.slice(2);
       const next = argv[i + 1];
       if (next !== undefined && !next.startsWith("--")) {
         out.flags[key] = next;
+        if (key === "write") {
+          if (!out.writes) out.writes = [];
+          out.writes.push(next);
+        }
         i++;
       } else out.flags[key] = "true";
-    } else if (out.sub === undefined && out.positional.length === 0 && (a === "install" || a === "status")) out.sub = a;
+    } else if (out.sub === undefined && out.positional.length === 0 && (a === "install" || a === "status" || a === "wrap")) out.sub = a;
     else out.positional.push(a);
   }
   return out;
@@ -120,6 +131,7 @@ export async function cmdGuard(
   }
   if (args.sub === "install") return installGuard(args, out);
   if (args.sub === "status") return statusGuard(args, out);
+  if (args.sub === "wrap") return wrapGuard(args, out);
 
   const from = (args.flags.from ?? "generic") as GuardHarness;
   if (!(GUARD_HARNESSES as readonly string[]).includes(from)) {
@@ -1926,4 +1938,234 @@ function statusGuard(args: GuardArgs, out: (s: string) => void): number {
   }
   if (!st.governed) return 10;
   return st.findings.length ? 2 : 0;
+}
+
+const WRAP_PROTECTED_PATHS = [
+  ".gnomon",
+  ".git/config",
+  ".git/hooks",
+  ".claude/settings.json",
+  ".claude/settings.local.json",
+  ".cursor/hooks.json",
+  "opencode.json",
+] as const;
+
+function hashFileEntry(filePath: string): string {
+  const h = createHash("sha256");
+  h.update(readFileSync(filePath));
+  return h.digest("hex");
+}
+
+function collectProtectedHashes(root: string, rel: string, acc: Map<string, string>): void {
+  const abs = join(root, rel);
+  if (!existsSync(abs)) return;
+  let st;
+  try {
+    st = statSync(abs);
+  } catch {
+    return;
+  }
+  if (st.isFile()) {
+    acc.set(rel.split(sep).join("/"), hashFileEntry(abs));
+    return;
+  }
+  if (st.isDirectory()) {
+    const entries = readdirSync(abs).sort();
+    if (entries.length === 0) {
+      acc.set(`${rel.split(sep).join("/")}/`, "dir:empty");
+      return;
+    }
+    for (const name of entries) {
+      collectProtectedHashes(root, join(rel, name), acc);
+    }
+  }
+}
+
+export function snapshotProtectedPaths(projectRoot: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const rel of WRAP_PROTECTED_PATHS) {
+    collectProtectedHashes(projectRoot, rel, out);
+  }
+  return out;
+}
+
+export function diffSnapshots(before: Map<string, string>, after: Map<string, string>): string[] {
+  const changed = new Set<string>();
+  for (const [k, v] of before) {
+    if (!after.has(k) || after.get(k) !== v) changed.add(k);
+  }
+  for (const k of after.keys()) {
+    if (!before.has(k)) changed.add(k);
+  }
+  return [...changed].sort();
+}
+
+/**
+ * Outer-process OS kernel wrapper for external coding agents.
+ * Lazily imports `gnomon-natives` so `gnomon guard --from ...` cold-path startup
+ * pays zero overhead on per-tool hook invocations.
+ */
+async function wrapGuard(args: GuardArgs, out: (s: string) => void): Promise<number> {
+  const projectRoot = resolve(args.flags.dir ?? process.cwd());
+  const repoInfo = guardRepo(projectRoot);
+  const governed = Boolean(repoInfo);
+  const asJson = args.flags.json === "true";
+  const isProbe = args.flags.probe === "true";
+  const allowUngoverned = args.flags["allow-ungoverned"] === "true";
+  const host = args.flags.from ?? "generic";
+
+  if (!governed && !allowUngoverned && !isProbe) {
+    const msg = `gnomon guard wrap: ${projectRoot} is not governed (.gnomon/ missing). ${GOVERNANCE_FIX}`;
+    console.error(msg);
+    if (asJson) {
+      out(
+        JSON.stringify({
+          schema: "gnomon.wrap/1",
+          host,
+          project: projectRoot,
+          governed: false,
+          surface_hash: null,
+          exit_code: 10,
+          error: msg,
+        })
+      );
+    }
+    return 10;
+  }
+
+  const { osSandbox, surfaceHash: computeSurfaceHash } = await import("gnomon-natives");
+  let surfaceHash: string | null = null;
+  if (repoInfo) {
+    try {
+      surfaceHash = computeSurfaceHash(join(repoInfo.toplevel, ".gnomon"));
+    } catch {
+      surfaceHash = null;
+    }
+  }
+  const sb = osSandbox([projectRoot]);
+  const existingReadonly = WRAP_PROTECTED_PATHS.map((rel) => join(projectRoot, rel)).filter((p) => existsSync(p));
+
+  if (isProbe) {
+    const supported = !("error" in sb) && sb.probe.supported;
+    const payload = {
+      schema: "gnomon.wrap.probe/1",
+      project: projectRoot,
+      governed,
+      surface_hash: surfaceHash,
+      supported,
+      error: "error" in sb ? sb.error : null,
+      probe: "error" in sb ? null : sb.probe,
+      protected_paths: WRAP_PROTECTED_PATHS.filter((rel) => existsSync(join(projectRoot, rel))),
+    };
+    if (asJson) {
+      out(JSON.stringify(payload, null, 2));
+    } else {
+      out(
+        supported
+          ? `gnomon guard wrap: supported (${projectRoot}, governed=${governed}, readonly=${existingReadonly.length})`
+          : `gnomon guard wrap: unsupported — ${"error" in sb ? sb.error : sb.probe.reason ?? "OS sandbox unavailable"}`
+      );
+    }
+    return supported ? 0 : 125;
+  }
+
+  const cmd = args.command ?? [];
+  if (cmd.length === 0) {
+    console.error("gnomon guard wrap: missing command after `--` (see `gnomon guard --help`).");
+    return 10;
+  }
+
+  const networkMode = args.flags.network ?? "off";
+  if (networkMode !== "off" && networkMode !== "on" && networkMode !== "none") {
+    console.error(`gnomon guard wrap: --network must be off, on or none (got "${networkMode}")`);
+    return 10;
+  }
+  const readsMode = args.flags.reads ?? "all";
+  if (readsMode !== "all" && readsMode !== "scoped") {
+    console.error(`gnomon guard wrap: --reads must be all or scoped (got "${readsMode}")`);
+    return 10;
+  }
+
+  if ("error" in sb || !sb.probe.supported) {
+    const reason = "error" in sb ? sb.error : sb.probe.reason ?? "OS sandbox unavailable on this platform";
+    console.error(`gnomon guard wrap: refused (fail-closed, exit 125): ${reason}`);
+    if (asJson) {
+      out(
+        JSON.stringify({
+          schema: "gnomon.wrap/1",
+          host,
+          project: projectRoot,
+          governed,
+          surface_hash: surfaceHash,
+          network: networkMode,
+          reads: readsMode,
+          exit_code: 125,
+          error: reason,
+        })
+      );
+    }
+    return 125;
+  }
+
+  const extraWrites = (args.writes ?? []).map((w) => resolve(w));
+  const execArgs = [
+    "sandbox",
+    "--root",
+    projectRoot,
+    "--network",
+    networkMode,
+    "--reads",
+    readsMode,
+    ...extraWrites.flatMap((w) => ["--write", w]),
+    ...existingReadonly.flatMap((p) => ["--readonly", p]),
+    "--",
+    ...cmd,
+  ];
+
+  const before = snapshotProtectedPaths(projectRoot);
+  const started = Date.now();
+  const r = spawnSync(sb.bin, execArgs, {
+    cwd: projectRoot,
+    stdio: asJson ? ["inherit", "pipe", "pipe"] : "inherit",
+    encoding: asJson ? "utf-8" : undefined,
+  });
+  const durationMs = Date.now() - started;
+  const after = snapshotProtectedPaths(projectRoot);
+  const tamperedPaths = diffSnapshots(before, after);
+  const childExit = r.status ?? 125;
+  const protectedIntegrity = tamperedPaths.length === 0 ? "intact" : "tampered";
+  const finalExit = tamperedPaths.length > 0 ? 2 : childExit;
+
+  if (tamperedPaths.length > 0) {
+    console.error(
+      `gnomon guard wrap: TAMPER DETECTED — protected path(s) modified inside sandbox: ${tamperedPaths.join(", ")}`
+    );
+  }
+
+  const receipt = {
+    schema: "gnomon.wrap/1",
+    host,
+    project: projectRoot,
+    governed,
+    surface_hash: surfaceHash,
+    exec_bin: sb.bin,
+    network: networkMode,
+    reads: readsMode,
+    protected_integrity: protectedIntegrity,
+    tampered_paths: tamperedPaths,
+    child_exit_code: childExit,
+    exit_code: finalExit,
+    duration_ms: durationMs,
+  };
+
+  if (args.flags.receipt) {
+    const receiptPath = resolve(args.flags.receipt);
+    mkdirSync(dirname(receiptPath), { recursive: true });
+    writeFileSync(receiptPath, JSON.stringify(receipt, null, 2) + "\n", "utf-8");
+  }
+  if (asJson) {
+    if (r.stderr) process.stderr.write(String(r.stderr));
+    out(JSON.stringify(receipt));
+  }
+  return finalExit;
 }

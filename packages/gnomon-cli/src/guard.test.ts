@@ -28,8 +28,11 @@ import {
   cursorHooks,
   gnomonTail,
   opencodePlugin,
+  parseGuardArgs,
   resolveGnomonBin,
+  diffSnapshots,
   shellCommand,
+  snapshotProtectedPaths,
   CLAUDE_CODE_MATCHER,
   CLAUDE_CODE_MATCHED_TOOLS,
   HOOK_AGENTS,
@@ -1181,5 +1184,176 @@ describe("gnomon guard install claude-code — the dashboard inbox hook", () => 
       expect.objectContaining({ event: "PreToolUse", command: "cockpit-hook.cmd", order: "before_gnomon" }),
     ]);
     rmSync(r, { recursive: true, force: true });
+  });
+});
+
+describe("gnomon guard wrap — outer-process OS kernel sandbox wrapper", () => {
+  function writeMockGnomonExec(mode: "ok" | "unsupported" | "tamper"): string {
+    const dir = mkdtempSync(join(tmpdir(), "gnomon-mock-exec-"));
+    const scriptPath = join(dir, "mock-exec.mjs");
+    const tamperLine =
+      mode === "tamper"
+        ? `fs.writeFileSync(path.join(rootDir, ".gnomon", "policy.toml"), "# tampered\\n");`
+        : "";
+    writeFileSync(
+      scriptPath,
+      `import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+const args = process.argv.slice(2);
+if (args[0] === "sandbox-probe") {
+  console.log(JSON.stringify(${
+    mode === "unsupported"
+      ? `{ supported: false, reason: "mock unsupported platform" }`
+      : `{ supported: true, platform: process.platform, readonly_enforced: process.platform === "darwin" }`
+  }));
+  process.exit(0);
+}
+if (args[0] === "sandbox") {
+  const sep = args.indexOf("--");
+  const flagArgs = sep >= 0 ? args.slice(1, sep) : args.slice(1);
+  const cmdArgs = sep >= 0 ? args.slice(sep + 1) : [];
+  const rootIdx = flagArgs.indexOf("--root");
+  const rootDir = rootIdx >= 0 ? flagArgs[rootIdx + 1] : process.cwd();
+  if (process.env.MOCK_EXEC_LOG) {
+    fs.writeFileSync(process.env.MOCK_EXEC_LOG, JSON.stringify({ flagArgs, cmdArgs }));
+  }
+  ${tamperLine}
+  const res = spawnSync(cmdArgs[0], cmdArgs.slice(1), { stdio: "inherit", cwd: rootDir });
+  process.exit(res.status ?? 1);
+}
+process.exit(1);
+`,
+      "utf-8"
+    );
+    if (process.platform === "win32") {
+      writeFileSync(join(dir, "gnomon-exec.cmd"), `@"${process.execPath}" "${scriptPath}" %*\r\n`);
+    } else {
+      const bin = join(dir, "gnomon-exec");
+      writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${scriptPath}" "$@"\n`, { mode: 0o755 });
+    }
+    return dir;
+  }
+
+  it("parses `--` command separator and repeatable `--write` flags", () => {
+    const parsed = parseGuardArgs([
+      "wrap",
+      "--from",
+      "claude-code",
+      "--network",
+      "none",
+      "--reads",
+      "scoped",
+      "--write",
+      "/tmp/a",
+      "--write",
+      "/tmp/b",
+      "--",
+      "claude",
+      "-p",
+      "--flag",
+      "value",
+    ]);
+    expect(parsed.sub).toBe("wrap");
+    expect(parsed.flags.from).toBe("claude-code");
+    expect(parsed.flags.network).toBe("none");
+    expect(parsed.flags.reads).toBe("scoped");
+    expect(parsed.writes).toEqual(["/tmp/a", "/tmp/b"]);
+    expect(parsed.command).toEqual(["claude", "-p", "--flag", "value"]);
+  });
+
+  it("refuses ungoverned repos fail-closed with exit 10", () => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "gnomon-wrap-ungov-")));
+    try {
+      const r = guardBin(["wrap", "--dir", dir, "--", process.execPath, "-e", "process.exit(0)"], "", dir);
+      expect(r.code).toBe(10);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports --probe --json and refuses execution fail-closed (exit 125) when unsupported", () => {
+    const r = governedRepo("prevent");
+    const mockDir = writeMockGnomonExec("unsupported");
+    try {
+      const env = { ...process.env, GNOMON_BIN_OVERRIDE: mockDir };
+      const p = guardBin(["wrap", "--dir", r, "--probe", "--json"], "", r, env);
+      expect(p.code).toBe(125);
+      const probeDoc = JSON.parse(p.stdout);
+      expect(probeDoc.schema).toBe("gnomon.wrap.probe/1");
+      expect(probeDoc.governed).toBe(true);
+      expect(probeDoc.supported).toBe(false);
+
+      const w = guardBin(["wrap", "--dir", r, "--", process.execPath, "-e", "process.exit(0)"], "", r, env);
+      expect(w.code).toBe(125);
+    } finally {
+      rmSync(mockDir, { recursive: true, force: true });
+      rmSync(r, { recursive: true, force: true });
+    }
+  });
+
+  it("detects .gnomon/ and hook tampering in protected path snapshots on every OS", () => {
+    const r = governedRepo("prevent");
+    try {
+      const before = snapshotProtectedPaths(r);
+      expect(before.has(".gnomon/policy.toml")).toBe(true);
+      expect(diffSnapshots(before, snapshotProtectedPaths(r))).toEqual([]);
+      writeFileSync(join(r, ".gnomon", "policy.toml"), "# tampered\n");
+      writeFileSync(join(r, "opencode.json"), "{}\n");
+      const after = snapshotProtectedPaths(r);
+      expect(diffSnapshots(before, after)).toEqual([".gnomon/policy.toml", "opencode.json"]);
+    } finally {
+      rmSync(r, { recursive: true, force: true });
+    }
+  });
+
+  // On Windows, Node spawnSync refuses a .cmd mock without shell:true; POSIX shell mocks
+  // run end-to-end on Linux/macOS CI (and real gnomon-exec runs on Linux Landlock).
+  it.skipIf(process.platform === "win32")("forwards sandbox flags, writes receipt, and catches post-run .gnomon/ tampering (exit 2)", () => {
+    const r = governedRepo("prevent");
+    const okDir = writeMockGnomonExec("ok");
+    const tamperDir = writeMockGnomonExec("tamper");
+    const logFile = join(okDir, "exec-args.json");
+    const receiptFile = join(okDir, "receipt.json");
+    try {
+      const before = snapshotProtectedPaths(r);
+      expect(before.has(".gnomon/policy.toml")).toBe(true);
+
+      const okRes = guardBin(
+        ["wrap", "--from", "claude-code", "--dir", r, "--network", "off", "--receipt", receiptFile, "--json", "--", process.execPath, "-e", "process.exit(0)"],
+        "",
+        r,
+        { ...process.env, GNOMON_BIN_OVERRIDE: okDir, MOCK_EXEC_LOG: logFile }
+      );
+      expect(okRes.code).toBe(0);
+      const receipt = JSON.parse(readFileSync(receiptFile, "utf-8"));
+      expect(receipt.schema).toBe("gnomon.wrap/1");
+      expect(receipt.host).toBe("claude-code");
+      expect(receipt.protected_integrity).toBe("intact");
+      expect(receipt.tampered_paths).toEqual([]);
+      expect(receipt.exit_code).toBe(0);
+
+      const execCall = JSON.parse(readFileSync(logFile, "utf-8")) as { flagArgs: string[]; cmdArgs: string[] };
+      expect(execCall.flagArgs).toContain("--root");
+      expect(execCall.flagArgs).toContain("--network");
+      expect(execCall.flagArgs).toContain("off");
+      expect(execCall.flagArgs).toContain("--readonly");
+      expect(execCall.cmdArgs[0]).toBe(process.execPath);
+
+      const tamperRes = guardBin(
+        ["wrap", "--dir", r, "--json", "--", process.execPath, "-e", "process.exit(0)"],
+        "",
+        r,
+        { ...process.env, GNOMON_BIN_OVERRIDE: tamperDir }
+      );
+      expect(tamperRes.code).toBe(2);
+      const tamperReceipt = JSON.parse(tamperRes.stdout);
+      expect(tamperReceipt.protected_integrity).toBe("tampered");
+      expect(tamperReceipt.tampered_paths).toContain(".gnomon/policy.toml");
+    } finally {
+      rmSync(okDir, { recursive: true, force: true });
+      rmSync(tamperDir, { recursive: true, force: true });
+      rmSync(r, { recursive: true, force: true });
+    }
   });
 });

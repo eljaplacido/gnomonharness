@@ -14306,7 +14306,7 @@ const PROTECTED_KV_TOOLS = new Set(["task", "todo", "note"]);
 
 /**
  * Resolve endpoint auth headers for local `DELETE /v1/sessions/{id}` calls
- * (e.g. an enforcing local/LAN `meridian-relay`). Returns undefined for remote
+ * (e.g. an enforcing local/LAN `gnomodian-relay`). Returns undefined for remote
  * endpoints or dynamic auth schemes so credentials never leak off-host.
  */
 export function localReleaseAuthHeaders(target: {

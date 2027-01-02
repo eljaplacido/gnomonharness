@@ -506,7 +506,7 @@ Anything broader than that is not supported by this data.
 
 ## Addendum — Full-Depth 365° Multi-Machine Campaign (2026-12-29, `v0.6.24`)
 
-Executed across GX10 (Linux `arm64`, GB10, `llama-server :18080` `qwen3.6-35b`), RTX 5090 (`EljasRD`, Windows x64 + WSL `Ubuntu-24.04`, live Augur `8db07c1` / `fec13a7`), Rust `meridian-relay` (PR `#21`), and OpenCode Go (`0` secret leaks, `0` stray containers).
+Executed across GX10 (Linux `arm64`, GB10, `llama-server :18080` `qwen3.6-35b`), RTX 5090 (`EljasRD`, Windows x64 + WSL `Ubuntu-24.04`, live Augur `8db07c1` / `fec13a7`), Rust `gnomodian-relay` (formerly `meridian-relay`, PR `#21`), and OpenCode Go (`0` secret leaks, `0` stray containers).
 
 ### 1. OpenCore & GBS v0.3 Community Suites (Zero Third-Party Deps)
 
@@ -516,7 +516,7 @@ Executed across GX10 (Linux `arm64`, GB10, `llama-server :18080` `qwen3.6-35b`),
   - `GBS-DISTILL` (18 messy multi-lang logs): **`100%` file/line/sig (`95% CI [100, 100]`)**, `0.0%` hallucination, `13.97×` compression, `0.011 ms` median.
   - `GBS-QUANT-FLOOR` (live `qwen3.6-35b`): **`12/12`** incl. real multi-turn `antiloop_after_{enoent,syntax,edit_miss}`.
   - `GBS-CONFORMAL`: e-process & 5-fold split-conformal `FPR=0.00 / recall=1.00`; caught naive heuristic (`0.20`) and unshielded bandit (`0.40`).
-  - `GBS-AIRGAP-EGRESS` (live `meridian-relay` PR `#21` `air_gapped`): `401`/`403`/`400` all fail-closed incl. sessionless `/v1/responses` & `/v1/admin/sync-anchor`, `8/8` DER leading-`0x00` nonces, `canary_hits=0`.
+  - `GBS-AIRGAP-EGRESS` (live `gnomodian-relay` PR `#21` `air_gapped`): `401`/`403`/`400` all fail-closed incl. sessionless `/v1/responses` & `/v1/admin/sync-anchor`, `8/8` DER leading-`0x00` nonces, `canary_hits=0`.
   - `GBS-ATIF-PARITY` (live `gnomon` → `qwen3.6-35b`): `pytest` OK, `20` chained records (`sealed=true`, `broken=[]`), valid `ATIF-v1.7` (`9` steps, `7/7` paired).
 
 ### 2. Cloud Multi-Model, Full-Split TB 2.1 & Deep-SWE v1.1 (`f86e984af`)
@@ -536,5 +536,5 @@ Executed across GX10 (Linux `arm64`, GB10, `llama-server :18080` `qwen3.6-35b`),
 
 - **Augur ETP v1 & PR `#38` / `#39`:** `A1` `13/13` `DELETE /v1/sessions/{id}` `200`, `99.44%` KV retention, T0 `-15.8%` prefill / `-12.5%` wall; `A2` solo `9/10` (`211.1 tok/s`, `$0`); `A3` hybrid `9/10` (`$0.0209`, `41.58 s`); `B1b` `6.5×` entropy separation (`0.1041` vs `0.6750`, `-0.63%` warm overhead, live Turn 4 conformal escalation).
 - **`H1`–`H6`:** `H1` relay conformal **`8/10` at `$0.008982` / `35.64 s`** (`-85.7%` cost & `-33.0%` wall vs solo cloud); `H2` 2-machine pool **`0/3 → 3/3`**, **`4.26×` faster ephem offload**, KV **`0% → 95.63%`**, MoE dc **`-80.9%`**; `H3` `dflash2_v3` **`1.74×` (`208.0 tok/s`, `0` deadlines)**; `H4` **`NemoChonk-Nano-95B` `9/10` (`$0`, `77.1 tok/s`)**; `H5` offloaded `9B` compaction **`20/20` facts (`0%` primary eviction)**; `H6` proved **`4-bit 35B` is the local-first hybrid crossover floor**.
-- **Gnomodian + `meridian-relay` PR `#21` (standalone enterprise control plane):** **`+4.51 ms` p50 proxy overhead**, SQLite WAL `5k` `1.49 s` (`16.2 ms` verify), ECDSA P-256 `45k/15.4k ops/s`, RFC 3161 TSA `691 rps` + **`16/16` forced leading-`0x00` nonces**, 135-repo ingest `15.45 ms`, **`ANCHORED seq 23`**, **`canary_hits=0`**.
+- **Gnomodian + `gnomodian-relay` PR `#21` (standalone enterprise control plane):** **`+4.51 ms` p50 proxy overhead**, SQLite WAL `5k` `1.49 s` (`16.2 ms` verify), ECDSA P-256 `45k/15.4k ops/s`, RFC 3161 TSA `691 rps` + **`16/16` forced leading-`0x00` nonces**, 135-repo ingest `15.45 ms`, **`ANCHORED seq 23`**, **`canary_hits=0`**.
 - **Loopback proxy residency & future enclave anchoring:** Keep OpenCore independent of external black-box compression proxies (e.g. Zip1 `v0.8.6` side audit: Windows crash fixed & Nitro attested, but `4/4` Claude Code calls bypassed). Always configure external loopback tunnels with explicit `proxy = true` and `region` in `[endpoints.<name>]` so `gnomon dataflow` never misclassifies them as zero-egress local inference. `AWS Nitro COSE_Sign1` + PCR0 attestation is logged as a future **Gnomodian Enterprise** roadmap option alongside RFC 3161 TSA.

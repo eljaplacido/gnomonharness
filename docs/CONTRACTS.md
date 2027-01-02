@@ -6506,7 +6506,7 @@ already-sealed trails, and trails with a live writer lock.
 
 ETP v1 is the vendor-neutral HTTP wire contract between `gnomon-core` and any
 local/private inference engine or gateway (such as Augur, llama.cpp, vLLM,
-SGLang, or `meridian-relay`). All hints are strictly optional, degrade
+SGLang, or `gnomodian-relay`). All hints are strictly optional, degrade
 gracefully across three telemetry levels, and never emit to remote cloud APIs.
 
 ### Inbound request hints (loopback & private endpoints only)
