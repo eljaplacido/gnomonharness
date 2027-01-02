@@ -34,6 +34,20 @@ import { AUTO_ACCEPT_RULE, IMPROVE_DEFAULTS, autoAcceptVerdict, declaredImprove,
 import { listItems } from "./inbox.js";
 import { acceptProposal, listProposals, readProposal, rejectProposal, renderDiff, sha256Hex, writeProposal, ProposalRefusal, type Proposal } from "./proposals.js";
 
+// Only enabled by the late-conflict regression below; retain actual
+// publication behavior, including the competing creator's winning bytes.
+const proposalRace = vi.hoisted(() => ({ armed: false }));
+vi.mock("./root_fs.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./root_fs.js")>();
+  return { ...actual, createFileIfAbsentIn: (root: string, file: string, data: string | Uint8Array, mode?: number) => {
+    if (proposalRace.armed && file.includes(".gnomon-proposals") && file.endsWith(".json")) {
+      proposalRace.armed = false;
+      if (!actual.createFileIfAbsentIn(root, file, "competing record\n", mode)) throw new Error("test race target already existed");
+    }
+    return actual.createFileIfAbsentIn(root, file, data, mode);
+  } };
+});
+
 // Every eval cell clones a git repository and spawns the harness; on a hosted
 // Windows runner beside the rest of the suite that is 10-20 s a test, and
 // contention pushed different ones past 30 s on each run (train 5, 2026-11-22).
@@ -529,6 +543,24 @@ describe("a run: propose, probe, compose", () => {
     expect(composed.paths.sort()).toEqual(parts.flatMap((p) => p.paths).sort());
     expect(composed.probe).toMatchObject({ status: "probed", pass_delta: 1, improved: true, regressed: false });
     expect(readProposal(c, composed.id)!.improve!.composed_of).toHaveLength(2);
+  });
+
+  it("does not publish a probed composition when a component loses its ID at publication", async () => {
+    const c = project({ tasks: 1 });
+    refusalTrails(["check pass", "Make"]);
+    proposalRace.armed = true;
+    try {
+      const r = await withModel(() => runImprove(c, { run: true, k: 1, model: drafter(), runCell }));
+      expect(r.proposals).toHaveLength(1);
+      expect(r.proposals[0]!.candidate).toBe("skill");
+      expect(r.problems.some(p => p.includes("already exists; not replacing it"))).toBe(true);
+      expect(r.problems.some(p => p.includes("a component proposal was not written; the composition was not published"))).toBe(true);
+      expect(listProposals(c).proposals).toHaveLength(1);
+      const store = join(root, ".gnomon-proposals");
+      const records = readdirSync(store).filter(f => f.endsWith(".json")).map(f => readFileSync(join(store, f), "utf8"));
+      expect(records).toHaveLength(2);
+      expect(records).toContain("competing record\n");
+    } finally { proposalRace.armed = false; }
   });
 
   it("does not compose a candidate that regressed or was never probed", async () => {

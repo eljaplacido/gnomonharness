@@ -7,6 +7,7 @@ import {
   appendFileIn,
   containedReadonlyPaths,
   createExclusiveIn,
+  createFileIfAbsentIn,
   ensureDirIn,
   RootWriteError,
   writeFileIn,
@@ -41,6 +42,29 @@ describe("root_fs — host writes under a root", () => {
     expect(readFileSync(join(root, "a", "b", "f.json"), "utf-8")).toBe("1\n");
     expect(readFileSync(join(root, "a", "log"), "utf-8")).toBe("x\ny\n");
     expect(() => createExclusiveIn(root, join(root, "a", "lock"))).toThrow(/EEXIST/);
+  });
+
+  it("atomically creates a new file without replacing an occupied name", () => {
+    const root = dir("gnomon-rootfs-");
+    const path = join(root, "store", "p.json");
+    expect(createFileIfAbsentIn(root, path, "first", 0o600)).toBe(true);
+    expect(createFileIfAbsentIn(root, path, "second", 0o600)).toBe(false);
+    expect(readFileSync(path, "utf8")).toBe("first");
+    expect(lstatSync(path).nlink).toBe(1);
+    expect(readdirSync(join(root, "store"))).toEqual(["p.json"]);
+    expect(() => createFileIfAbsentIn(root, join(root, "..", "not-under-root"), "bad")).toThrow(RootWriteError);
+  });
+
+  it.skipIf(!posix)("exclusive publication preserves an existing symlink and its external target", () => {
+    const root = dir("gnomon-rootfs-");
+    const outside = join(dir("gnomon-rootfs-out-"), "keep");
+    writeFileSync(outside, "keep");
+    const path = join(root, "proposal.json");
+    symlinkSync(outside, path);
+    expect(createFileIfAbsentIn(root, path, "bad")).toBe(false);
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(readFileSync(outside, "utf8")).toBe("keep");
+    expect(readdirSync(root)).toEqual(["proposal.json"]);
   });
 
   it.skipIf(!posix)("replaces a symlink rather than writing through it, and refuses to append through one", () => {

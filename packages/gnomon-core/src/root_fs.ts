@@ -31,6 +31,7 @@ import {
   constants,
   fstatSync,
   lstatSync,
+  linkSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -213,13 +214,27 @@ export function appendFileIn(root: string, file: string, data: string | Uint8Arr
  * symlink included -- is replaced, never written through.
  */
 export function writeFileIn(root: string, file: string, data: string | Uint8Array, mode = 0o644): void {
+  writeWholeIn(root, file, data, mode, false);
+}
+
+/**
+ * Publish a complete new file under root, never replacing an existing name.
+ * A same-directory hard link makes publication atomic without rename-overwrite.
+ * False means only the destination already existed. Filesystems without hard
+ * links fail closed; an incomplete temporary file is not a published record.
+ */
+export function createFileIfAbsentIn(root: string, file: string, data: string | Uint8Array, mode = 0o644): boolean {
+  return writeWholeIn(root, file, data, mode, true);
+}
+
+function writeWholeIn(root: string, file: string, data: string | Uint8Array, mode: number, createOnly: boolean): boolean {
   const p = placed(root, file);
   // Eighth review: a target outside the root was written unchecked -- the
   // one fallback a path built from a model-made tree could reach. A caller
   // whose file may legitimately live elsewhere names that place as the root.
   if (!p) throw new RootWriteError(`${file} is not under ${root}; not writing it`);
   const existing = lstatOrNull(p.target);
-  if (existing && existing.isDirectory()) throw new RootWriteError(`${p.target} is a directory; not replacing it`);
+  if (!createOnly && existing && existing.isDirectory()) throw new RootWriteError(`${p.target} is a directory; not replacing it`);
   const tmp = join(p.dir, `.${basename(p.target)}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
   const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NOFOLLOW, mode);
   try {
@@ -235,6 +250,26 @@ export function writeFileIn(root: string, file: string, data: string | Uint8Arra
     throw e;
   }
   closeSync(fd);
+  if (createOnly) {
+    let published = false;
+    try {
+      linkSync(tmp, p.target);
+      published = true;
+    } catch (e) {
+      // Only a collision at the final name is safe to retry.
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    } finally {
+      // After a successful link the target is committed. A failed cleanup
+      // may leave an ignored temp alias, but must not report a failed create
+      // or trigger another publication under a new ID.
+      try {
+        unlinkSync(tmp);
+      } catch {
+        /* best-effort cleanup; the publication result is already determined */
+      }
+    }
+    return published;
+  }
   try {
     renameSync(tmp, p.target);
   } catch (e) {
@@ -245,6 +280,7 @@ export function writeFileIn(root: string, file: string, data: string | Uint8Arra
     }
     throw e;
   }
+  return true;
 }
 
 /**

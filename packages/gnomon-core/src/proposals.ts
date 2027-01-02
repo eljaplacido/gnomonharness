@@ -36,7 +36,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { ensureDirIn, identityOf, readExactIn, removeIn, sameIdentity, writeFileIn } from "./root_fs.js";
+import { createFileIfAbsentIn, ensureDirIn, identityOf, readExactIn, removeIn, sameIdentity, writeFileIn } from "./root_fs.js";
 import { recomputeManifest, manifestHash, parseToml, type GnomonConfig } from "./config.js";
 import {
   PROPOSED_DIR,
@@ -206,6 +206,8 @@ export const PROPOSAL_LIMITS = { title: 200, rationale: 2000, after: 20000, file
 export const PROPOSAL_ID = /^\d{8}T\d{9}Z-[0-9a-f]{4}$/;
 
 export class ProposalError extends Error {}
+/** An explicit proposal ID is already occupied: never replace it. */
+export class ProposalIdConflict extends ProposalError {}
 /** A proposal gnomon will not write or apply, and why. Exit 3 at the CLI. */
 export class ProposalRefusal extends SkillRefusal {}
 
@@ -217,6 +219,43 @@ export const sha256Hex = (s: string | Buffer): string => createHash("sha256").up
 
 const projectRoot = (config: GnomonConfig): string => resolve(config.gnomonDir, "..");
 export const proposalsDir = (config: GnomonConfig): string => join(projectRoot(config), PROPOSALS_DIR);
+
+// Preserve the v1 timestamp/four-hex identifier contract. ID suffixes are
+// not authentication tokens. Bounded retries avoid hanging on bad entropy.
+const MAX_ID_ATTEMPTS = 32;
+
+/** Reserve a new ID against both an in-memory batch and every on-disk name. */
+export function reserveProposalId(config: GnomonConfig, now: Date, reserved: Set<string>): string {
+  const dir = ensureDirIn(projectRoot(config), proposalsDir(config), 0o700);
+  for (let attempt = 0; attempt < MAX_ID_ATTEMPTS; attempt++) {
+    const id = newProposalId(now);
+    if (reserved.has(id)) continue;
+    try {
+      lstatSync(join(dir, `${id}.json`));
+      continue; // Even a malformed file, symlink or directory owns its name.
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    }
+    reserved.add(id);
+    return id;
+  }
+  throw new ProposalError("could not reserve a unique proposal id after 32 attempts");
+}
+
+/** Retry only a known collision at publication, rebuilding ID-bound data. */
+function withFreshProposalId(config: GnomonConfig, now: Date, make: (id: string) => Proposal): Proposal {
+  const reserved = new Set<string>();
+  for (let attempt = 0; attempt < MAX_ID_ATTEMPTS; attempt++) {
+    const id = reserveProposalId(config, now, reserved);
+    try {
+      return make(id);
+    } catch (e) {
+      if (!(e instanceof ProposalIdConflict)) throw e;
+    }
+  }
+  throw new ProposalError("could not create a unique proposal after 32 attempts");
+}
+
 
 // ---------------------------------------------------------------------------
 // Which paths a proposal may touch
@@ -390,12 +429,18 @@ function checkStored(config: GnomonConfig, p: Proposal): void {
   }
 }
 
-function save(config: GnomonConfig, p: Proposal): void {
+function save(config: GnomonConfig, p: Proposal, createOnly = false): void {
   const root = projectRoot(config);
   const dir = proposalsDir(config);
   ensureDirIn(root, dir, 0o700);
   const { legacy: _legacy, ...stored } = p;
-  writeFileIn(root, join(dir, `${p.id}.json`), `${JSON.stringify(stored, null, 2)}\n`, 0o600);
+  const file = join(dir, `${p.id}.json`);
+  const data = `${JSON.stringify(stored, null, 2)}\n`;
+  if (createOnly) {
+    if (!createFileIfAbsentIn(root, file, data, 0o600)) throw new ProposalIdConflict(`proposal id ${p.id} already exists; not replacing it`);
+  } else {
+    writeFileIn(root, file, data, 0o600);
+  }
 }
 
 function parseProposal(raw: string, expectId: string): Proposal | null {
@@ -509,14 +554,18 @@ export function readProposal(config: GnomonConfig, given: string): Proposal | nu
 }
 
 /**
- * Write a proposal. Atomic (a temporary file renamed over the target). Inert:
+ * Create a proposal atomically, never replacing an existing ID. Inert:
  * nothing under `.gnomon/` is touched, so the surface hash does not move.
  * `before_sha256` is read from the surface unless the caller names it.
  */
 export function writeProposal(config: GnomonConfig, input: NewProposal, now: Date = new Date()): Proposal {
+  if (input.id !== undefined) return writeProposalAtId(config, input, now, input.id);
+  return withFreshProposalId(config, now, (id) => writeProposalAtId(config, input, now, id));
+}
+
+function writeProposalAtId(config: GnomonConfig, input: NewProposal, now: Date, id: string): Proposal {
   if (!(PROPOSAL_KINDS as readonly string[]).includes(input.kind)) throw new ProposalError(`kind is one of ${PROPOSAL_KINDS.join(", ")}`);
   if (!(PROPOSAL_SOURCES as readonly string[]).includes(input.source)) throw new ProposalError(`source is one of ${PROPOSAL_SOURCES.join(", ")}`);
-  const id = input.id ?? newProposalId(now);
   if (!PROPOSAL_ID.test(id)) throw new ProposalError("a proposal id is YYYYMMDDTHHMMSSmmmZ-xxxx");
   const rawDiff = Array.isArray(input.diff) ? input.diff : [];
   const resolvedDiff: ProposalDiffEntry[] = rawDiff.map((d) => {
@@ -558,7 +607,7 @@ export function writeProposal(config: GnomonConfig, input: NewProposal, now: Dat
   if (p.source === "agent" && pending.filter((q) => q.source === "agent").length >= PROPOSAL_LIMITS.pending_per_agent) {
     throw new ProposalError(`${PROPOSAL_LIMITS.pending_per_agent} proposals from the agent are already pending; a person has to decide some first (gnomon proposals)`);
   }
-  save(config, p);
+  save(config, p, true);
   return p;
 }
 
@@ -584,31 +633,32 @@ export function proposeMemory(config: GnomonConfig, input: MemoryProposalInput, 
   const name = text(input.name, "name", MEMORY_LIMITS.name, true);
   const description = text(input.description, "description", MEMORY_LIMITS.description, true);
   const body = text(input.body, "body", MEMORY_LIMITS.body, true);
-  const id = newProposalId(now);
   const mid = memoryId(name);
-  const after = renderMemory({
-    name,
-    description,
-    body,
-    provenance: id,
-    created: now.toISOString(),
-    source_trail: input.source_trail,
-    source_seq: input.source_seq,
+  return withFreshProposalId(config, now, (id) => {
+    const after = renderMemory({
+      name,
+      description,
+      body,
+      provenance: id,
+      created: now.toISOString(),
+      source_trail: input.source_trail,
+      source_seq: input.source_seq,
+    });
+    const evidence = input.evidence ?? (input.source_trail ? [{ trail: input.source_trail, ...(input.source_seq !== undefined ? { seq: input.source_seq } : {}) }] : undefined);
+    return writeProposal(
+      config,
+      {
+        id,
+        kind: "memory",
+        title: name,
+        rationale: input.rationale ?? description,
+        source: input.source ?? "agent",
+        diff: [{ path: `memory/${mid}.md`, after }],
+        evidence,
+      },
+      now
+    );
   });
-  const evidence = input.evidence ?? (input.source_trail ? [{ trail: input.source_trail, ...(input.source_seq !== undefined ? { seq: input.source_seq } : {}) }] : undefined);
-  return writeProposal(
-    config,
-    {
-      id,
-      kind: "memory",
-      title: name,
-      rationale: input.rationale ?? description,
-      source: input.source ?? "agent",
-      diff: [{ path: `memory/${mid}.md`, after }],
-      evidence,
-    },
-    now
-  );
 }
 
 /** Propose an edit to an allowed surface file (`system.md` by default): the whole new content. */

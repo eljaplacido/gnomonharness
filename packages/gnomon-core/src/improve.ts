@@ -40,7 +40,7 @@ import {
   ProposalError,
   acceptProposal,
   listProposals,
-  newProposalId,
+  reserveProposalId,
   sha256Hex,
   writeProposal,
   type ImproveCandidate,
@@ -442,8 +442,7 @@ function readSurface(config: GnomonConfig, rel: string): string {
   }
 }
 
-function build(config: GnomonConfig, cand: MinedCandidate, draft: Draft | null, drafted_by: string, now: Date): Held | { skip: string } {
-  const id = newProposalId(now);
+function build(config: GnomonConfig, cand: MinedCandidate, draft: Draft | null, drafted_by: string, now: Date, id: string): Held | { skip: string } {
   const base = { cand, id, drafted_by, probe: { status: "unprobed" } as ProposalProbe };
   const why = `Mined by gnomon improve: ${cand.facts.join("; ")}.`;
   if (cand.family === "retire") {
@@ -574,6 +573,8 @@ export async function runImprove(config: GnomonConfig, opts: ImproveOptions = {}
 
   // PROPOSE: draft, lint.
   const held: Held[] = [];
+  const reserved = new Set<string>();
+  const allocate = () => reserveProposalId(config, now, reserved);
   const skips: string[] = [];
   const env: ProbeEnv = { config, spec: spec?.name ?? "default", k, budget, opts, log };
   for (const cand of todo) {
@@ -596,7 +597,7 @@ export async function runImprove(config: GnomonConfig, opts: ImproveOptions = {}
         }
       }
     }
-    const h = build(config, cand, draft, drafted_by, now);
+    const h = build(config, cand, draft, drafted_by, now, allocate());
     if ("skip" in h) {
       skips.push(`${cand.signature}: ${h.skip}`);
       continue;
@@ -625,7 +626,7 @@ export async function runImprove(config: GnomonConfig, opts: ImproveOptions = {}
   for (const kind of ["skill", "memory", "harness"] as const) {
     const group = held.filter((h) => h.kind === kind && h.candidate !== "retire" && h.probe.status === "probed" && h.probe.improved === true && h.probe.regressed === false);
     if (group.length < 2) continue;
-    const cid = newProposalId(now);
+    const cid = allocate();
     const diffFor = (pid: string) => {
       if (kind === "harness") {
         const after = group.reduce((text, g) => withNote(text, (g as Held & { note: string }).note), readSurface(config, "system.md"));
@@ -680,7 +681,10 @@ export async function runImprove(config: GnomonConfig, opts: ImproveOptions = {}
   };
   for (const h of held) write(h);
   for (const c of composed) {
-    if (c.h.probe.status === "probed" && c.h.probe.regressed === false) write(c.h, c.of.map((g) => g.id).filter((id) => written.has(id)));
+    if (c.h.probe.status === "probed" && c.h.probe.regressed === false) {
+      if (c.of.every((g) => written.has(g.id))) write(c.h, c.of.map((g) => g.id));
+      else problems.push(`${c.h.title}: a component proposal was not written; the composition was not published`);
+    }
     else problems.push(`${c.h.title}: the combination ${c.h.probe.status === "probed" ? "regressed" : "could not be probed"}, so only the individual proposals were written`);
   }
 

@@ -28,7 +28,7 @@ import { EvalAbort, recordEval, runEval, type EvalCell, type EvalCellRunner, typ
 import { Budget, ImproveRefusal, billedRoutes, candidateCommit, contrasts } from "./improve.js";
 import { lintProposal } from "./improve_lint.js";
 import { declaredImprove } from "./improve_policy.js";
-import { listProposals, newProposalId, writeProposal, type ProposalImprove, type ProposalKind, type ProposalProbe } from "./proposals.js";
+import { listProposals, writeProposal, type ProposalImprove, type ProposalKind, type ProposalProbe } from "./proposals.js";
 import { loadSkills } from "./skills.js";
 import { listTrialSpecs, loadTrialSpec, type TrialSpec } from "./skill_trial.js";
 import { writeFileIn } from "./root_fs.js";
@@ -762,7 +762,7 @@ function proposeRemovals(config: GnomonConfig, arms: AblateArm[], report: Ablate
     const improve: ProposalImprove = { v: 1, run: runId, candidate: arm.kind === "skill" ? "retire" : "harness", signal: "ablate_neutral", signature, counts: { families: rows.length }, drafted_by: "ablation", lint, probe };
     const why = `gnomon eval --ablate removed ${arm.label} on ${rows.map((r) => r.family).join(", ")}: pass ${rows.map((r) => `${r.delta!.pass >= 0 ? "+" : ""}${r.delta!.pass}`).join(", ")} (no change the eval can see) and fewer steps or tokens (${rows.map((r) => `steps ${r.delta!.steps ?? "n/a"}, tokens ${r.delta!.tokens ?? "n/a"}`).join("; ")}). Measured, not proven: a person decides.`;
     try {
-      const p = writeProposal(config, { id: newProposalId(now), kind, title: `Retire ${arm.label}`.slice(0, 120), rationale: why.slice(0, 1500), source: "improve", diff: arm.diff, improve }, now);
+      const p = writeProposal(config, { kind, title: `Retire ${arm.label}`.slice(0, 120), rationale: why.slice(0, 1500), source: "improve", diff: arm.diff, improve }, now);
       report.proposals.push({ component: c.component, id: p.id, status: "written" });
     } catch (err) {
       report.proposals.push({ component: c.component, status: "skipped", reason: err instanceof Error ? err.message : String(err) });
