@@ -47,7 +47,7 @@ brings the native binaries; see [Install](#install). Update with `gnomon update`
 
 <p align="center">
   <a href="https://www.youtube.com/watch?v=TfLuAAv0XfY">
-    <img src="site/assets/gnomon-overview-poster.png" alt="Watch the Gnomon v0.6.22 Walkthrough Video: Harness × Governance Layer × Open Protocol" width="820">
+    <img src="site/assets/gnomon-overview-poster.png" alt="Watch the Gnomon v0.6.26 Walkthrough Video: Harness × Governance Layer × Open Protocol" width="820">
   </a>
 </p>
 <p align="center"><sub>
@@ -56,7 +56,7 @@ brings the native binaries; see [Install](#install). Update with `gnomon update`
   <a href="https://gnomonharness.com/#overview-video">Watch inline on gnomonharness.com</a> ·
   <a href="https://github.com/eljaplacido/gnomonharness/releases/download/v0.6.21/gnomon-overview.mp4">Architectural MP4 (38.4 MB)</a> ·
   <a href="https://gnomonharness.com/whitepaper/gnomon-v0626-benchmarks-features-community-deck.pdf">v0.6.26 13-Slide Deck (PDF)</a> ·
-  <a href="https://eljaplacido.github.io/gnomonscoreboard/">Gnomon Scoreboard v1.0</a> ·
+  <a href="https://eljaplacido.github.io/gnomonscoreboard/">Gnomon Scoreboard v1.2</a> ·
   <a href="https://gnomonharness.com/whitepaper/gnomon-v0623-release-benchmarks-integrations-onepager.pdf">One-Pager (PDF)</a>
 </sub></p>
 

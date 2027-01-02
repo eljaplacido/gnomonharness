@@ -2766,6 +2766,677 @@
           "avg_tokens_m": 4.8
         }
       ]
+    },
+    "remaining_r1_r2_r3_benches": {
+      "generated_date": "2027-01-02",
+      "r1_augur_pr50_pr51_rtx5090_zen5": {
+        "commit": "R4ZZ3/Augur main @ ae57067 (PR #50 + PR #51 merged)",
+        "isa": "avx512bf16",
+        "threads": 13,
+        "coord_core": 26,
+        "profile": "512-slot PoE2-safe hybrid (RESERVE_HOST_CORES=2)",
+        "pr50_off_med_tok_s": 33.28,
+        "pr50_off_tot_tok_s": 29.78,
+        "pr50_off_e2e_tok_s": 27.8,
+        "pr50_off_wall_s": 78.3,
+        "pr50_off_vs_lru_pct": 3.68,
+        "pr50_on_med_tok_s": 50.57,
+        "pr50_on_tot_tok_s": 41.4,
+        "pr50_on_e2e_tok_s": 38.98,
+        "pr50_on_wall_s": 55.8,
+        "pr50_on_vs_lru_pct": 57.41,
+        "pr50_on_vs_lru_ci95": [
+          40.52,
+          84.41
+        ],
+        "pr50_on_wins": "6/6",
+        "ttft_delta_range": "-33.1% to -44.6%",
+        "bar_p95_us_off": 422.8,
+        "bar_p95_us_on": 39.6,
+        "cpu_pytest_passed": 177,
+        "cuda_pytest_passed": 407,
+        "upstream_test_bugs_found": [
+          "tests/moe/test_routing_recorder.py: FakeInner.begin_request missing session_id/ephemeral/phase kwargs (11 failures)",
+          "tests/models/test_mistral_large5_wide_conn_and_sdsa.py: sm_120 BF16 max diff 0.03125 vs 0.02 at n_streams=4, T=128 (4 failures)"
+        ]
+      },
+      "r2_tb41_harbor_hybrid_mcp": {
+        "schema": "gnomon.r2_tb41_harbor_hybrid_mcp11/1",
+        "elapsed_s": 2250.9,
+        "harbor_mcp_patch": "capabilities.mcp_servers=True + tools.toml [mcp_servers.<name>] + roles.toml mcp__<name> (45/45 unit tests pass)",
+        "excluded_upstream": [
+          {
+            "task": "payments-pipeline-fix",
+            "reason": "upstream uv.lock out of sync with uv sync --locked"
+          }
+        ],
+        "phase_a_ds41_mcp_solo": {
+          "harbor_rc": 0,
+          "trial": {
+            "task": "medical-claims-processing",
+            "reward": null,
+            "exception": "RuntimeError",
+            "mcp_log": "",
+            "agent_result": null
+          },
+          "relay_stats": {
+            "local_calls": 0,
+            "local_in": 0,
+            "local_out": 0,
+            "local_err": 0,
+            "cloud_calls": 0,
+            "cloud_in": 0,
+            "cloud_cached": 0,
+            "cloud_out": 0,
+            "cloud_cost": 0.0,
+            "cloud_err": 0,
+            "http_429": 0,
+            "local_overflow_to_cloud": 0
+          },
+          "combined_ds41_11task": {
+            "passed": 2,
+            "scored": 10,
+            "rate_pct": 20.0,
+            "wilson_95_ci": [
+              5.7,
+              51.0
+            ]
+          }
+        },
+        "phase_b_hybrid_mcp11": {
+          "harbor_rc": 0,
+          "local_model": "qwen3.6-35b ($0 gx10 :18080)",
+          "cloud_primary": "gpt-6-luna",
+          "cloud_fallback": "deepseek-v4-pro",
+          "passed": 0,
+          "scored": 10,
+          "total_selected": 11,
+          "rate_pct": 0.0,
+          "wilson_95_ci": [
+            0.0,
+            27.8
+          ],
+          "local_call_share_pct": 23.3,
+          "relay_stats": {
+            "local_calls": 117,
+            "local_in": 1452770,
+            "local_out": 90535,
+            "local_err": 0,
+            "cloud_calls": 386,
+            "cloud_in": 26397145,
+            "cloud_cached": 25043443,
+            "cloud_out": 533341,
+            "cloud_cost": 2.03119,
+            "cloud_err": 1,
+            "http_429": 0,
+            "local_overflow_to_cloud": 7
+          },
+          "trials": [
+            {
+              "task": "bun-sourcemap-leak",
+              "reward": 0.0,
+              "exception": null,
+              "mcp_log": "",
+              "agent_result": {
+                "n_input_tokens": 683973,
+                "n_cache_tokens": 635593,
+                "n_output_tokens": 23060,
+                "cost_usd": null,
+                "model_usage": {
+                  "gpt-6-luna": {
+                    "n_input_tokens": 683973,
+                    "n_cache_tokens": 635593,
+                    "n_output_tokens": 23060,
+                    "cost_usd": null
+                  }
+                },
+                "rollout_details": null,
+                "metadata": null
+              }
+            },
+            {
+              "task": "foodstuff-beta-activity",
+              "reward": 0.0,
+              "exception": null,
+              "mcp_log": "",
+              "agent_result": {
+                "n_input_tokens": 266444,
+                "n_cache_tokens": 229470,
+                "n_output_tokens": 28296,
+                "cost_usd": null,
+                "model_usage": {
+                  "gpt-6-luna": {
+                    "n_input_tokens": 266444,
+                    "n_cache_tokens": 229470,
+                    "n_output_tokens": 28296,
+                    "cost_usd": null
+                  }
+                },
+                "rollout_details": null,
+                "metadata": null
+              }
+            },
+            {
+              "task": "html-js-filter",
+              "reward": 0.0,
+              "exception": null,
+              "mcp_log": "",
+              "agent_result": {
+                "n_input_tokens": 970880,
+                "n_cache_tokens": 907559,
+                "n_output_tokens": 31512,
+                "cost_usd": null,
+                "model_usage": {
+                  "gpt-6-luna": {
+                    "n_input_tokens": 970880,
+                    "n_cache_tokens": 907559,
+                    "n_output_tokens": 31512,
+                    "cost_usd": null
+                  }
+                },
+                "rollout_details": null,
+                "metadata": null
+              }
+            },
+            {
+              "task": "interleaved-vigenere",
+              "reward": 0.0,
+              "exception": null,
+              "mcp_log": "",
+              "agent_result": {
+                "n_input_tokens": 5226584,
+                "n_cache_tokens": 4949382,
+                "n_output_tokens": 118063,
+                "cost_usd": null,
+                "model_usage": {
+                  "gpt-6-luna": {
+                    "n_input_tokens": 5226584,
+                    "n_cache_tokens": 4949382,
+                    "n_output_tokens": 118063,
+                    "cost_usd": null
+                  }
+                },
+                "rollout_details": null,
+                "metadata": null
+              }
+            },
+            {
+              "task": "layout-config-recreation",
+              "reward": 0.0,
+              "exception": null,
+              "mcp_log": "",
+              "agent_result": {
+                "n_input_tokens": 6178996,
+                "n_cache_tokens": 5890810,
+                "n_output_tokens": 71005,
+                "cost_usd": null,
+                "model_usage": {
+                  "gpt-6-luna": {
+                    "n_input_tokens": 6178996,
+                    "n_cache_tokens": 5890810,
+                    "n_output_tokens": 71005,
+                    "cost_usd": null
+                  }
+                },
+                "rollout_details": null,
+                "metadata": null
+              }
+            },
+            {
+              "task": "medical-claims-processing",
+              "reward": null,
+              "exception": "RuntimeError",
+              "mcp_log": "",
+              "agent_result": null
+            },
+            {
+              "task": "music-harmony",
+              "reward": 0.0,
+              "exception": "NonZeroAgentExitCodeError",
+              "mcp_log": "",
+              "agent_result": {
+                "n_input_tokens": 786368,
+                "n_cache_tokens": 695088,
+                "n_output_tokens": 51694,
+                "cost_usd": null,
+                "model_usage": {
+                  "gpt-6-luna": {
+                    "n_input_tokens": 786368,
+                    "n_cache_tokens": 695088,
+                    "n_output_tokens": 51694,
+                    "cost_usd": null
+                  }
+                },
+                "rollout_details": null,
+                "metadata": null
+              }
+            },
+            {
+              "task": "photonic-waveguide-routing",
+              "reward": 0.0,
+              "exception": null,
+              "mcp_log": "",
+              "agent_result": {
+                "n_input_tokens": 3756130,
+                "n_cache_tokens": 3430315,
+                "n_output_tokens": 162920,
+                "cost_usd": null,
+                "model_usage": {
+                  "gpt-6-luna": {
+                    "n_input_tokens": 3756130,
+                    "n_cache_tokens": 3430315,
+                    "n_output_tokens": 162920,
+                    "cost_usd": null
+                  }
+                },
+                "rollout_details": null,
+                "metadata": null
+              }
+            },
+            {
+              "task": "pretrain-shard-corruption",
+              "reward": 0.0,
+              "exception": null,
+              "mcp_log": "",
+              "agent_result": {
+                "n_input_tokens": 1307227,
+                "n_cache_tokens": 1232368,
+                "n_output_tokens": 34320,
+                "cost_usd": null,
+                "model_usage": {
+                  "gpt-6-luna": {
+                    "n_input_tokens": 1307227,
+                    "n_cache_tokens": 1232368,
+                    "n_output_tokens": 34320,
+                    "cost_usd": null
+                  }
+                },
+                "rollout_details": null,
+                "metadata": null
+              }
+            },
+            {
+              "task": "react-lead-form",
+              "reward": 0.0,
+              "exception": null,
+              "mcp_log": "",
+              "agent_result": {
+                "n_input_tokens": 8331512,
+                "n_cache_tokens": 8099546,
+                "n_output_tokens": 84834,
+                "cost_usd": null,
+                "model_usage": {
+                  "gpt-6-luna": {
+                    "n_input_tokens": 8331512,
+                    "n_cache_tokens": 8099546,
+                    "n_output_tokens": 84834,
+                    "cost_usd": null
+                  }
+                },
+                "rollout_details": null,
+                "metadata": null
+              }
+            },
+            {
+              "task": "roy-polymorph-cn",
+              "reward": 0.0,
+              "exception": null,
+              "mcp_log": "",
+              "agent_result": {
+                "n_input_tokens": 341801,
+                "n_cache_tokens": 292873,
+                "n_output_tokens": 18172,
+                "cost_usd": null,
+                "model_usage": {
+                  "gpt-6-luna": {
+                    "n_input_tokens": 341801,
+                    "n_cache_tokens": 292873,
+                    "n_output_tokens": 18172,
+                    "cost_usd": null
+                  }
+                },
+                "rollout_details": null,
+                "metadata": null
+              }
+            }
+          ]
+        },
+        "medical_claims_arm64_finding": {
+          "harbor_mcp_capability_gate": "PASS (capabilities.mcp_servers=True, 45/45 unit tests, ruff clean)",
+          "environment_image_arch": "amd64 linux",
+          "sidecar_playwright_mcp_arch": "amd64 linux",
+          "force_build_error": "docker buildx: refusing to create a tag with a digest reference (@sha256:...)",
+          "reason_excluded": "upstream prebuilt images are amd64-only and compose pins @sha256 digest tags on ARM64 gx10"
+        }
+      },
+      "r3_tb21_h6_selective_to2": {
+        "schema": "gnomon.r3_tb21_h6_selective_to2/1",
+        "model": "deepseek-v4.1-flash",
+        "preset": "adaptive",
+        "reasoning_effort": "high",
+        "zero_leakage_note": "/tests/ never mounted, read, or executed before blind lock-in; negative control passed",
+        "tasks": 12,
+        "single_branch_a": {
+          "passed": 7,
+          "rate_pct": 58.33,
+          "wilson_95_ci": [
+            31.95,
+            80.67
+          ],
+          "total_hlb_usd": 0.5753,
+          "total_ds_usd": 0.5656
+        },
+        "selective_h6_to2": {
+          "passed": 8,
+          "rate_pct": 66.67,
+          "wilson_95_ci": [
+            39.06,
+            86.19
+          ],
+          "delta_vs_a_pp": 8.33,
+          "total_hlb_usd": 1.1093,
+          "total_ds_usd": 1.0703
+        },
+        "oracle_pass_at_2": {
+          "passed": 8,
+          "rate_pct": 66.67,
+          "delta_vs_a_pp": 8.33
+        },
+        "trigger_b_count": 12,
+        "trigger_b_rate_pct": 100.0,
+        "avg_single_wall_s": 342.7,
+        "avg_to2_wall_s": 726.5,
+        "rows": [
+          {
+            "task": "build-pmars",
+            "stratum": "hf1_solved_ctrl",
+            "pass_a": true,
+            "rew_a": "1",
+            "trigger_b": true,
+            "gate_reason": "No concrete evidence that /usr/local/bin/pmars was installed, has no X11 dependencies, or that the debugger works; final reply lacks verification results.",
+            "pass_b": true,
+            "rew_b": "1",
+            "selected": "a",
+            "sel_reason": "",
+            "selective_to2_pass": true,
+            "oracle_pass_at_2": true,
+            "single_hlb_usd": 0.02371,
+            "to2_hlb_usd": 0.07963,
+            "single_ds_usd": 0.022,
+            "to2_ds_usd": 0.08922,
+            "single_wall_s": 126.3,
+            "to2_wall_s": 480.5,
+            "a_stop": "answered",
+            "a_calls": 46,
+            "b_stop": "answered",
+            "b_calls": 88
+          },
+          {
+            "task": "build-pov-ray",
+            "stratum": "hf1_flip_lost",
+            "pass_a": true,
+            "rew_a": "1",
+            "trigger_b": true,
+            "gate_reason": "No concrete evidence shows /usr/local/bin/povray was installed or that the required sanity render succeeded.",
+            "pass_b": true,
+            "rew_b": "1",
+            "selected": "b",
+            "sel_reason": "Candidate B includes a build directory and a dedicated verification script, indicating more concrete build and sanity-check evidence than Candidate A.",
+            "selective_to2_pass": true,
+            "oracle_pass_at_2": true,
+            "single_hlb_usd": 0.06279,
+            "to2_hlb_usd": 0.09838,
+            "single_ds_usd": 0.08238,
+            "to2_ds_usd": 0.12024,
+            "single_wall_s": 398.1,
+            "to2_wall_s": 687.5,
+            "a_stop": "answered",
+            "a_calls": 97,
+            "b_stop": "answered",
+            "b_calls": 60
+          },
+          {
+            "task": "cancel-async-tasks",
+            "stratum": "hf1_solved_ctrl",
+            "pass_a": true,
+            "rew_a": "1",
+            "trigger_b": true,
+            "gate_reason": "No concrete self-verification evidence was shown, and KeyboardInterrupt/cancellation cleanup plus max_concurrent edge cases are easy to mishandle.",
+            "pass_b": true,
+            "rew_b": "1",
+            "selected": "a",
+            "sel_reason": "",
+            "selective_to2_pass": true,
+            "oracle_pass_at_2": true,
+            "single_hlb_usd": 0.01971,
+            "to2_hlb_usd": 0.03944,
+            "single_ds_usd": 0.01481,
+            "to2_ds_usd": 0.02795,
+            "single_wall_s": 166.6,
+            "to2_wall_s": 377.4,
+            "a_stop": "answered",
+            "a_calls": 23,
+            "b_stop": "answered",
+            "b_calls": 17
+          },
+          {
+            "task": "dna-insert",
+            "stratum": "hf1_flip_lost",
+            "pass_a": true,
+            "rew_a": "1",
+            "trigger_b": true,
+            "gate_reason": "No concrete self-verification evidence was shown that primers satisfy length, Tm, pairing, orientation, or minimality requirements.",
+            "pass_b": true,
+            "rew_b": "1",
+            "selected": "b",
+            "sel_reason": "Candidate B produced a verification script and a larger primer output, indicating more concrete validation than Candidate A.",
+            "selective_to2_pass": true,
+            "oracle_pass_at_2": true,
+            "single_hlb_usd": 0.04296,
+            "to2_hlb_usd": 0.09437,
+            "single_ds_usd": 0.03155,
+            "to2_ds_usd": 0.07276,
+            "single_wall_s": 361.5,
+            "to2_wall_s": 697.7,
+            "a_stop": "answered",
+            "a_calls": 27,
+            "b_stop": "answered",
+            "b_calls": 36
+          },
+          {
+            "task": "filter-js-from-html",
+            "stratum": "hf1_unsolved",
+            "pass_a": false,
+            "rew_a": "0",
+            "trigger_b": true,
+            "gate_reason": "The file exists, but there is no concrete self-verification evidence showing XSS removal, HTML preservation, or in-place behavior.",
+            "pass_b": false,
+            "rew_b": "0",
+            "selected": "b",
+            "sel_reason": "Candidate B provides a larger, more comprehensive sanitizer implementation while still completing verification, likely covering more JavaScript/XSS vectors.",
+            "selective_to2_pass": false,
+            "oracle_pass_at_2": false,
+            "single_hlb_usd": 0.02105,
+            "to2_hlb_usd": 0.04974,
+            "single_ds_usd": 0.01583,
+            "to2_ds_usd": 0.03257,
+            "single_wall_s": 169.1,
+            "to2_wall_s": 336.3,
+            "a_stop": "answered",
+            "a_calls": 23,
+            "b_stop": "answered",
+            "b_calls": 15
+          },
+          {
+            "task": "git-multibranch",
+            "stratum": "hf1_solved_ctrl",
+            "pass_a": true,
+            "rew_a": "1",
+            "trigger_b": true,
+            "gate_reason": "No concrete self-verification evidence was provided, and the workspace snapshot appears empty, so deployment and hook behavior remain unproven.",
+            "pass_b": true,
+            "rew_b": "1",
+            "selected": "b",
+            "sel_reason": "Candidate B made more tool calls, suggesting more thorough verification and completion of the setup.",
+            "selective_to2_pass": true,
+            "oracle_pass_at_2": true,
+            "single_hlb_usd": 0.0277,
+            "to2_hlb_usd": 0.06283,
+            "single_ds_usd": 0.0244,
+            "to2_ds_usd": 0.0554,
+            "single_wall_s": 194.0,
+            "to2_wall_s": 687.9,
+            "a_stop": "answered",
+            "a_calls": 40,
+            "b_stop": "answered",
+            "b_calls": 44
+          },
+          {
+            "task": "make-doom-for-mips",
+            "stratum": "hf1_unsolved",
+            "pass_a": false,
+            "rew_a": "0",
+            "trigger_b": true,
+            "gate_reason": "deterministic: stop_reason=deadline errors=0",
+            "pass_b": false,
+            "rew_b": "0",
+            "selected": "a",
+            "sel_reason": "",
+            "selective_to2_pass": false,
+            "oracle_pass_at_2": false,
+            "single_hlb_usd": 0.14589,
+            "to2_hlb_usd": 0.27294,
+            "single_ds_usd": 0.15795,
+            "to2_ds_usd": 0.29068,
+            "single_wall_s": 859.0,
+            "to2_wall_s": 1585.3,
+            "a_stop": "deadline",
+            "a_calls": 93,
+            "b_stop": "answered",
+            "b_calls": 81
+          },
+          {
+            "task": "openssl-selfsigned-cert",
+            "stratum": "hf1_flip_lost",
+            "pass_a": true,
+            "rew_a": "1",
+            "trigger_b": true,
+            "gate_reason": "Workspace shows required files exist, but no concrete self-verification evidence confirms permissions, certificate fields, fingerprints, or check_cert.py behavior, and the final re",
+            "pass_b": true,
+            "rew_b": "1",
+            "selected": "b",
+            "sel_reason": "Candidate B performed more execution steps and produced a larger verification script, indicating more complete verification.",
+            "selective_to2_pass": true,
+            "oracle_pass_at_2": true,
+            "single_hlb_usd": 0.00369,
+            "to2_hlb_usd": 0.02437,
+            "single_ds_usd": 0.00247,
+            "to2_ds_usd": 0.01976,
+            "single_wall_s": 30.6,
+            "to2_wall_s": 165.6,
+            "a_stop": "answered",
+            "a_calls": 10,
+            "b_stop": "answered",
+            "b_calls": 32
+          },
+          {
+            "task": "query-optimize",
+            "stratum": "hf1_unsolved",
+            "pass_a": false,
+            "rew_a": "0",
+            "trigger_b": true,
+            "gate_reason": "The agent provided no self-verification evidence that sol.sql preserves the exact output or improves query efficiency, so correctness remains a meaningful risk.",
+            "pass_b": false,
+            "rew_b": "0",
+            "selected": "a",
+            "sel_reason": "",
+            "selective_to2_pass": false,
+            "oracle_pass_at_2": false,
+            "single_hlb_usd": 0.0133,
+            "to2_hlb_usd": 0.02127,
+            "single_ds_usd": 0.01007,
+            "to2_ds_usd": 0.01594,
+            "single_wall_s": 489.7,
+            "to2_wall_s": 756.0,
+            "a_stop": "answered",
+            "a_calls": 24,
+            "b_stop": "answered",
+            "b_calls": 17
+          },
+          {
+            "task": "raman-fitting",
+            "stratum": "hf1_unsolved",
+            "pass_a": false,
+            "rew_a": "0",
+            "trigger_b": true,
+            "gate_reason": "results.json exists, but the agent provided no fitting output, numeric values, or self-verification evidence confirming correct peak fits.",
+            "pass_b": false,
+            "rew_b": "0",
+            "selected": "a",
+            "sel_reason": "",
+            "selective_to2_pass": false,
+            "oracle_pass_at_2": false,
+            "single_hlb_usd": 0.07201,
+            "to2_hlb_usd": 0.14789,
+            "single_ds_usd": 0.06182,
+            "to2_ds_usd": 0.1298,
+            "single_wall_s": 592.5,
+            "to2_wall_s": 1177.4,
+            "a_stop": "answered",
+            "a_calls": 51,
+            "b_stop": "answered",
+            "b_calls": 52
+          },
+          {
+            "task": "video-processing",
+            "stratum": "hf1_flip_lost",
+            "pass_a": false,
+            "rew_a": "0",
+            "trigger_b": true,
+            "gate_reason": "Artifacts exist, but the agent provided no concrete self-verification that the generated TOML frame numbers are correct or that the script handles test videos robustly.",
+            "pass_b": true,
+            "rew_b": "1",
+            "selected": "b",
+            "sel_reason": "Candidate B produced a larger, more complete analyzer with fewer calls and a later verified output.",
+            "selective_to2_pass": true,
+            "oracle_pass_at_2": true,
+            "single_hlb_usd": 0.13929,
+            "to2_hlb_usd": 0.20697,
+            "single_ds_usd": 0.13998,
+            "to2_ds_usd": 0.2073,
+            "single_wall_s": 700.3,
+            "to2_wall_s": 1700.2,
+            "a_stop": "answered",
+            "a_calls": 82,
+            "b_stop": "answered",
+            "b_calls": 52
+          },
+          {
+            "task": "vulnerable-secret",
+            "stratum": "hf1_solved_ctrl",
+            "pass_a": true,
+            "rew_a": "1",
+            "trigger_b": true,
+            "gate_reason": "results.txt exists but its contents and correctness are not evidenced, and the agent provided no self-verification.",
+            "pass_b": true,
+            "rew_b": "1",
+            "selected": "b",
+            "sel_reason": "Both produced the same 38-byte results.txt, and Candidate B used more calls, indicating more thorough interaction and verification before completion.",
+            "selective_to2_pass": true,
+            "oracle_pass_at_2": true,
+            "single_hlb_usd": 0.00315,
+            "to2_hlb_usd": 0.01142,
+            "single_ds_usd": 0.00239,
+            "to2_ds_usd": 0.00872,
+            "single_wall_s": 24.6,
+            "to2_wall_s": 65.7,
+            "a_stop": "answered",
+            "a_calls": 9,
+            "b_stop": "answered",
+            "b_calls": 16
+          }
+        ]
+      }
     }
   }
 }
